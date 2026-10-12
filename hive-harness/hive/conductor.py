@@ -115,6 +115,58 @@ then "Rejected claims" (with the reason they fell), then "Open questions". Reply
 with the report only."""
 
 
+LEDGER = """The discussion is closed. Call room_read with since=0 and build the claims
+ledger: one entry per distinct claim anyone made (merge duplicates of the same root
+cause). Reply with ONLY a JSON object:
+{{"claims": [{{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+  "severity": "<the severity the supporters converged on>",
+  "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+  "objection_answered": true, "proof": "PASS|FAIL|none"}}, ...]}}"""
+
+LEDGER_RULE = """
+
+Claims ledger built from the room (every line must be accounted for):
+{ledger}
+
+Accounting rule: every ledger id must appear in your report, either as a finding or
+under "Rejected claims". A claim two or more seats supported cannot be folded into a
+note, called "convention", "by design" or "worth stating": it is a finding unless you
+quote the line or give the numbers that break it. Ranking a claim below its ledger
+severity also needs that quote or those numbers.
+End your reply with a section "LEDGER ACCOUNTING", one line per id:
+`C<n> -> F-<k> <Severity>` or `C<n> -> REJECTED: <quoted line or numbers>`."""
+
+LEDGER_FIX = """Your LEDGER ACCOUNTING does not account for: {missing}.
+For each, either add it to the report as a finding (regenerate the report if you
+used a report tool) or move it to "Rejected claims" with the quoted line or numbers
+that break it. Reply with the corrected LEDGER ACCOUNTING section."""
+
+
+def ledger_gaps(ledger: list[dict], reply: str) -> list[str]:
+    """Ids with no accounting line, or demoted/rejected with nothing quoted."""
+    section = reply.rsplit("LEDGER ACCOUNTING", 1)[-1] if "LEDGER ACCOUNTING" in reply else ""
+    rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "info": 0, "informational": 0}
+    gaps = []
+    for claim in ledger:
+        cid = str(claim.get("id"))
+        line = next((ln for ln in section.splitlines() if re.search(rf"\b{re.escape(cid)}\b", ln)), None)
+        if line is None:
+            gaps.append(f"{cid} (missing)")
+            continue
+        rest = re.sub(r"\b[FC]-?\d+\b", "", line.split("->", 1)[-1])
+        quoted = bool(re.search(r"`[^`]+`|\d", rest))
+        if "REJECT" in line.upper():
+            if not quoted:
+                gaps.append(f"{cid} (rejected without a quote or numbers)")
+            continue
+        found = re.search(r"(critical|high|medium|low|info\w*)", line, re.I)
+        want = rank.get(str(claim.get("severity", "")).lower(), 0)
+        supporters = len(claim.get("supported_by") or [])
+        if found and rank.get(found.group(1).lower(), 0) < want and supporters >= 2 and not quoted:
+            gaps.append(f"{cid} (ranked below the ledger's {claim.get('severity')} without a quote)")
+    return gaps
+
+
 @dataclass
 class Profile:
     """What changes between a toy run and a bench run."""
@@ -243,7 +295,19 @@ class Episode:
 
             await self.discuss(host, reviewers + provers)
 
-            report = await self.turn(lead, self.profile.lead_report)
+            ledger = (parse_json(await self.turn(host, LEDGER)) or {}).get("claims") or []
+            (self.out / "ledger.json").write_text(json.dumps(ledger, indent=2))
+            self.log("ledger", claims=len(ledger))
+            prompt = self.profile.lead_report
+            if ledger:
+                prompt += LEDGER_RULE.format(ledger=json.dumps(ledger, indent=1))
+            report = await self.turn(lead, prompt)
+            gaps = ledger_gaps(ledger, report)
+            self.log("ledger_check", gaps=gaps)
+            if gaps:
+                fix = await self.turn(lead, LEDGER_FIX.format(missing="; ".join(gaps)))
+                report += "\n\n" + fix
+                self.log("ledger_recheck", gaps=ledger_gaps(ledger, fix))
             (self.out / "report.md").write_text(report)
             self.log("done", minutes=round((time.monotonic() - self.started) / 60, 1),
                      events=len(self.room.events), interaction=self.room.interaction(),
