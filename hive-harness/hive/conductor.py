@@ -57,8 +57,7 @@ FINDINGS (each numbered: title, severity Critical/High/Medium/Low, file+function
 trigger steps, impact) and CHECKED-SOUND (what you checked and found safe, and the
 check you ran). Then reply "done"."""
 
-REVIEWER_CROSS = """You are seat "{name}". The blind round is over. Call room_read with
-since=0 and read every other reviewer's notes ({others}).
+REVIEWER_CROSS = """You are seat "{name}". The blind round is over. Call room_read with since=0 (page by page until it says END) and read every other reviewer's notes ({others}).
 
 Cross-review them. For EVERY finding another reviewer posted, re-check it against
 the code and post one room_post addressed to its author (`to`: [author]):
@@ -73,7 +72,7 @@ You may batch several verdicts for the same author into one post. Then reply "do
 
 TURN = """You are seat "{name}" ({role}). The host gives you this turn: {instruction}
 {pending}
-Call room_read with since={since} to see what is new. Act on the instruction. Use
+Call room_read with since={since} (page by page until it says END) to see what is new. Act on the instruction. Use
 room_post with `to` set to the seat you are replying to: kind "answer" to answer an
 objection against you (defend with a code line or numbers, or concede and say what
 changes), "object" to challenge a claim, "support" to back one with your own
@@ -88,7 +87,7 @@ with the reason."""
 
 HOST = """You are the host of an audit discussion between AI agents. You do not audit;
 you decide who speaks next and when the discussion is done. Seats: {seats}.
-Call room_read with since={since} to see what is new (you have read everything
+Call room_read with since={since} (page by page until it says END) to see what is new (you have read everything
 before that).
 
 Open objections (the conductor schedules these seats automatically): {pending}
@@ -107,7 +106,7 @@ Rules:
   supported or proven, and the last round added nothing new.
 Turn {tick} of at most {max_ticks}."""
 
-LEAD_REPORT = """The discussion is closed. Call room_read with since=0 and read the whole
+LEAD_REPORT = """The discussion is closed. Call room_read with since=0 (page by page until it says END) and read the whole
 room. Write the final audit report in markdown: one section per finding that
 survived challenge (severity, file+function, root cause, trigger, impact, proof
 status quoting the prover's result, which seats raised/challenged/supported it),
@@ -115,7 +114,7 @@ then "Rejected claims" (with the reason they fell), then "Open questions". Reply
 with the report only."""
 
 
-LEDGER = """The discussion is closed. Call room_read with since=0 and build the claims
+LEDGER = """The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
 ledger: one entry per distinct claim anyone made (merge duplicates of the same root
 cause). Reply with ONLY a JSON object:
 {{"claims": [{{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,

@@ -45,7 +45,7 @@ precedent echo. A claim you cannot reproduce is FAIL with the reason."""
 
 LEAD_BENCH = """The discussion is closed. The room holds the reviewers' blind notes, their
 cross-review (objections, support, answers) and the prover's test results: call
-room_read with since=0 and read all of it. Proofs already written are under
+room_read with since=0 (page by page until it says END) and read all of it. Proofs already written are under
 test/auditagent/proof-of-code/. You may write more proofs for strong candidates
 nobody proved.
 
