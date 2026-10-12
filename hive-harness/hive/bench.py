@@ -86,8 +86,10 @@ async def main_async(args) -> int:
         specs = [SeatSpec("lead", "lead", model="opus"), SeatSpec("host", "host", model="sonnet")]
         briefs = {}
         for f in facets:
-            specs.append(SeatSpec(f["id"], "reviewer", model=args.reviewer_model, slice=f["name"]))
-            briefs[f["id"]] = hb.facet_text(incident, f) + ROOM_NOTE.format(name=f["id"])
+            for k in range(1, args.per_facet + 1):
+                name = f["id"] if args.per_facet == 1 else f"{f['id']}{k}"
+                specs.append(SeatSpec(name, "reviewer", model=args.reviewer_model, slice=f["name"]))
+                briefs[name] = hb.facet_text(incident, f) + ROOM_NOTE.format(name=name)
         specs.append(SeatSpec("prover", "prover", model="opus"))
 
         def meta(spec: SeatSpec) -> dict:
@@ -110,7 +112,7 @@ async def main_async(args) -> int:
         episode = Episode(target, profile.brief, specs, run_dir, profile=profile,
                           max_ticks=args.max_ticks, width=args.width)
         meta_json = {"mode": "hive", "harness": "acp", "incident": incident["id"],
-                     "target": str(target), "model": "opus", "facet_model": args.reviewer_model,
+                     "target": str(target), "model": "opus", "facet_model": args.reviewer_model, "per_facet": args.per_facet,
                      "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
                      "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
                      "checklist_sha256": hb.checklist_sha256()}
@@ -142,6 +144,7 @@ def main() -> int:
     p.add_argument("--max-ticks", type=int, default=6)
     p.add_argument("--width", type=int, default=2)
     p.add_argument("--reviewer-model", default="sonnet")
+    p.add_argument("--per-facet", type=int, default=1, help="independent blind reviewers per slice")
     return asyncio.run(main_async(p.parse_args()))
 
 
