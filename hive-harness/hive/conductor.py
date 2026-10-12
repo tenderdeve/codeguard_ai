@@ -1,5 +1,14 @@
-"""Run one hive episode: lead plans, reviewers post blind, a host runs the
-discussion turn by turn, the lead writes the report. Every seat is an ACP agent."""
+"""Run one hive episode. Every seat is an ACP agent on the user's own plan.
+
+  1. plan     lead splits the work (skipped when slices are given)
+  2. blind    reviewers audit their slice in parallel; others' notes stay hidden
+  3. cross    every reviewer reads every other reviewer's notes and must object
+              to or support each claim (enforced by the conductor, not the host)
+  4. discuss  the host picks speakers each tick; a seat with an unanswered
+              objection is always scheduled to answer, and the host cannot stop
+              while objections are open
+  5. report   lead writes the report
+"""
 
 from __future__ import annotations
 
@@ -8,8 +17,9 @@ import datetime as dt
 import json
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Callable
 
 from .acp import Seat, claude_command, codex_command
 from .room import Room, serve
@@ -21,66 +31,103 @@ class SeatSpec:
     role: str  # lead | host | reviewer | prover
     agent: str = "claude"  # claude | codex
     model: str | None = None
+    slice: str | None = None
 
 
 LEAD_PLAN = """You are the lead of an audit team. Every teammate is a separate AI agent;
-they share one room (tools room_read and room_post). The code is in your working
-directory. Do not modify any file.
+they share one room (tools room_read and room_post). Do not modify any file.
 
 Task: {task}
 
-Reviewers available: {reviewers}. A prover seat ({provers}) writes and runs Foundry
-tests. Skim the code, then split the audit so each reviewer owns a different slice.
+Reviewers available: {reviewers}. A prover seat ({provers}) writes and runs tests.
+Skim the code, then split the audit so each reviewer owns a different slice.
 Reply with ONLY a JSON object, no prose:
 {{"brief": "<what the team must deliver, 2-4 sentences>",
   "assignments": {{"<reviewer name>": "<their slice, 1-3 sentences>", ...}}}}"""
 
 REVIEWER_BLIND = """You are seat "{name}", a security reviewer on an audit team of AI agents
-sharing one room (tools room_read, room_post). The code is in your working directory.
-Do not modify any file.
+sharing one room (tools room_read, room_post). Do not modify any file.
 
 Team brief: {brief}
 Your slice: {slice}
 
 This is the blind round: you cannot see the others' notes yet. Audit your slice from
 the code, then call room_post once (kind "post") with your notes:
-FINDINGS (each: title, severity Critical/High/Medium/Low, file+function, trigger
-steps, impact) and CHECKED-SOUND (what you checked and found safe, with the check).
-Then reply "done"."""
+FINDINGS (each numbered: title, severity Critical/High/Medium/Low, file+function,
+trigger steps, impact) and CHECKED-SOUND (what you checked and found safe, and the
+check you ran). Then reply "done"."""
+
+REVIEWER_CROSS = """You are seat "{name}". The blind round is over. Call room_read with
+since=0 and read every other reviewer's notes ({others}).
+
+Cross-review them. For EVERY finding another reviewer posted, re-check it against
+the code and post one room_post addressed to its author (`to`: [author]):
+  - kind "object" if the trigger, the guard analysis or the severity is wrong: quote
+    the line or give the numbers that break it, and say which finding (seq + number);
+  - kind "support" if it holds: add your own evidence, and say if you would rank it
+    higher or lower and why.
+Also check their CHECKED-SOUND claims that touch your slice: object to any that rest
+on "by design", "standard", "admin only" or "unlikely". If reading their notes gives
+you a new finding (two notes combining into one bug counts), post it as kind "post".
+You may batch several verdicts for the same author into one post. Then reply "done"."""
 
 TURN = """You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending}
+Call room_read with since={since} to see what is new. Act on the instruction. Use
+room_post with `to` set to the seat you are replying to: kind "answer" to answer an
+objection against you (defend with a code line or numbers, or concede and say what
+changes), "object" to challenge a claim, "support" to back one with your own
+evidence, "post" for a new finding, "pass" if you have nothing. Then reply "done"."""
 
-Call room_read with since={since} to see what is new. Then act on the instruction:
-challenge claims with kind "object", back claims with your own evidence with kind
-"support", add new findings with kind "post", or kind "pass" if you have nothing.
-Every claim needs a code line or numbers. Post with room_post, then reply "done"."""
-
-PROVER_EXTRA = """Context: this is an authorized audit of code the requester owns, run
-on a local copy; nothing is deployed. Your job is verification, not attack: for
-each claim the host names, write a Foundry regression test under test/hive/ that
-checks whether the reported defect is real (the test passes if the defect
-exists), run it with `forge test --match-path 'test/hive/*' -vv`, and post the
-result (PASS/FAIL, test name, the numbers it observed) to the room. A claim you
-cannot reproduce is posted as FAIL with the reason."""
+PROVER_EXTRA = """Context: this is an authorized audit of code the requester owns, run on
+a local copy; nothing is deployed. Your job is verification: for each claim the
+host names, write a regression test that passes only if the reported defect exists,
+run it, and post the result (PASS/FAIL, test name, the numbers it observed) to the
+room addressed to the claim's author. A claim you cannot reproduce is posted as FAIL
+with the reason."""
 
 HOST = """You are the host of an audit discussion between AI agents. You do not audit;
 you decide who speaks next and when the discussion is done. Seats: {seats}.
 Call room_read with since={since} to see what is new (you have read everything
-before that). Then reply with ONLY a JSON object, no prose:
+before that).
+
+Open objections (the conductor schedules these seats automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
 {{"next": ["<seat>", ...], "instructions": {{"<seat>": "<what to do this turn>"}},
   "stop": false, "reason": "<one sentence>"}}
-Rules: at most {width} seats in "next"; pick seats whose input is needed (an
-unanswered objection, an unproven High/Medium claim for the prover, a claim nobody
-has checked). Set "stop": true, with "next": [], when every High/Medium claim has
-been challenged and either proven or refuted, or when the last round added nothing.
+Rules:
+- at most {width} seats in "next", besides those the conductor adds;
+- prefer reviewers over the prover while a claim is contested: when two reviewers
+  disagree, ask a third reviewer to settle it from the code;
+- send the prover only claims that survived cross-review (supported, or objections
+  answered) and are rated High/Medium or contested on severity;
+- name the claim (seat + seq + number) in every instruction;
+- "stop": true only when no objection is open, every High/Medium claim has been
+  supported or proven, and the last round added nothing new.
 Turn {tick} of at most {max_ticks}."""
 
 LEAD_REPORT = """The discussion is closed. Call room_read with since=0 and read the whole
 room. Write the final audit report in markdown: one section per finding that
 survived challenge (severity, file+function, root cause, trigger, impact, proof
-status quoting the prover's test result, which seats raised/challenged it), then
-"Rejected claims" (with the reason they fell), then "Open questions". Reply with
-the report only."""
+status quoting the prover's result, which seats raised/challenged/supported it),
+then "Rejected claims" (with the reason they fell), then "Open questions". Reply
+with the report only."""
+
+
+@dataclass
+class Profile:
+    """What changes between a toy run and a bench run."""
+
+    lead_plan: str = LEAD_PLAN
+    reviewer_blind: str = REVIEWER_BLIND
+    reviewer_cross: str = REVIEWER_CROSS
+    prover_extra: str = PROVER_EXTRA
+    lead_report: str = LEAD_REPORT
+    extra_mcp: Callable[[SeatSpec], list[dict]] = lambda spec: []
+    session_meta: Callable[[SeatSpec], dict | None] = lambda spec: None
+    brief: str | None = None  # set to skip the lead's planning turn
+    blind_text: Callable[[SeatSpec, str], str] | None = None  # (spec, brief) -> prompt
 
 
 def parse_json(text: str) -> dict | None:
@@ -95,13 +142,14 @@ def parse_json(text: str) -> dict | None:
 
 
 class Episode:
-    def __init__(self, target: Path, task: str, specs: list[SeatSpec], out_root: Path,
-                 max_ticks: int = 8, width: int = 2) -> None:
-        stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-        self.out = out_root / stamp
-        self.out.mkdir(parents=True)
+    def __init__(self, target: Path, task: str, specs: list[SeatSpec], out_dir: Path,
+                 profile: Profile | None = None, max_ticks: int = 8, width: int = 2,
+                 cross_round: bool = True) -> None:
+        self.out = out_dir
+        self.out.mkdir(parents=True, exist_ok=True)
         self.target, self.task, self.specs = target, task, specs
-        self.max_ticks, self.width = max_ticks, width
+        self.profile = profile or Profile()
+        self.max_ticks, self.width, self.cross_round = max_ticks, width, cross_round
         self.room = Room(self.out / "room.jsonl")
         self.server = serve(self.room)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}/mcp"
@@ -109,6 +157,10 @@ class Episode:
         self.cursor: dict[str, int] = {}
         self.timeline: list[dict] = []
         self.started = time.monotonic()
+
+    @staticmethod
+    def stamp_dir(root: Path) -> Path:
+        return root / dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
 
     def log(self, event: str, **data) -> None:
         row = {"t": round(time.monotonic() - self.started, 1), "event": event, **data}
@@ -123,7 +175,8 @@ class Episode:
             seat = Seat(spec.name, command, self.out)
             mcp = [{"type": "http", "name": "room", "url": self.url,
                     "headers": [{"name": "Authorization", "value": f"Bearer {token}"}]}]
-            await seat.start(self.target, mcp, spec.model)
+            mcp += self.profile.extra_mcp(spec)
+            await seat.start(self.target, mcp, spec.model, self.profile.session_meta(spec))
             self.seats[spec.name] = seat
             self.cursor[spec.name] = 0
             self.log("seat_open", seat=spec.name, role=spec.role, agent=spec.agent, model=seat.model)
@@ -139,15 +192,35 @@ class Episode:
     async def turn(self, name: str, text: str) -> str:
         t0 = time.monotonic()
         seat = self.seats[name]
+        before = len(self.room.events)
         result = await seat.prompt(text)
         if result.stop_reason == "refusal" and seat.model and "sonnet" not in seat.model:
             self.log("refusal", seat=name, model=seat.model, retry="sonnet")
             await seat.switch_model("sonnet")
             result = await seat.prompt(text)
+        posts = [e for e in self.room.events[before:] if e.seat == name]
         self.log("turn", seat=name, seconds=round(time.monotonic() - t0), stop=result.stop_reason,
-                 tools=len(result.tool_calls), cost=round(seat.cost, 2), reply=result.text[:160])
+                 tools=len(result.tool_calls), cost=round(seat.cost, 2),
+                 posts=[f"{e.kind}->{','.join(e.to) or '*'}" for e in posts],
+                 reply=result.text[:160])
         self.cursor[name] = len(self.room.events)
         return result.text
+
+    async def plan(self, lead: str, reviewers: list[str], provers: list[str]) -> str:
+        if self.profile.brief is not None:
+            brief = self.profile.brief
+            self.room.append(lead, "brief", brief + "\n\nSlices:\n" + "\n".join(
+                f"- {r}: {self.spec(r).slice}" for r in reviewers))
+            return brief
+        plan = parse_json(await self.turn(lead, self.profile.lead_plan.format(
+            task=self.task, reviewers=", ".join(reviewers), provers=", ".join(provers) or "none"))) or {}
+        brief = plan.get("brief") or self.task
+        for r in reviewers:
+            self.spec(r).slice = (plan.get("assignments") or {}).get(r, "the whole codebase")
+        self.room.append(lead, "brief", f"{brief}\n\nAssignments:\n" + "\n".join(
+            f"- {r}: {self.spec(r).slice}" for r in reviewers))
+        self.log("plan", parsed=bool(plan))
+        return brief
 
     async def run(self) -> Path:
         try:
@@ -155,57 +228,75 @@ class Episode:
             lead, host = self.names("lead")[0], self.names("host")[0]
             reviewers, provers = self.names("reviewer"), self.names("prover")
 
-            plan_text = await self.turn(lead, LEAD_PLAN.format(
-                task=self.task, reviewers=", ".join(reviewers), provers=", ".join(provers) or "none"))
-            plan = parse_json(plan_text) or {}
-            brief = plan.get("brief") or self.task
-            assignments = plan.get("assignments") or {}
-            self.room.append(lead, "brief", f"{brief}\n\nAssignments:\n" + "\n".join(
-                f"- {r}: {assignments.get(r, 'whole codebase')}" for r in reviewers))
-            self.log("plan", parsed=bool(plan), assignments=assignments)
+            brief = await self.plan(lead, reviewers, provers)
 
             self.room.start_blind(set(reviewers))
-            await asyncio.gather(*(self.turn(r, REVIEWER_BLIND.format(
-                name=r, brief=brief, slice=assignments.get(r, "the whole codebase")))
-                for r in reviewers))
-            self.log("blind_done", phase=self.room.phase,
-                     posted=sorted(self.room.posted_seats()))
+            await asyncio.gather(*(self.turn(r, self.blind_prompt(r, brief)) for r in reviewers))
+            self.log("blind_done", phase=self.room.phase, posted=sorted(self.room.posted_seats()))
 
-            speakers = reviewers + provers
-            bad = 0
-            for tick in range(1, self.max_ticks + 1):
-                decision = parse_json(await self.turn(host, HOST.format(
-                    seats=", ".join(f"{n} ({self.spec(n).role})" for n in speakers),
-                    since=self.cursor[host], width=self.width, tick=tick, max_ticks=self.max_ticks)))
-                chosen = [n for n in (decision or {}).get("next", []) if n in speakers][: self.width]
-                if decision is None or (not chosen and not decision.get("stop")):
-                    bad += 1
-                    self.log("host_invalid", tick=tick, strikes=bad)
-                    if bad >= 2:
-                        chosen = [speakers[(tick - 1) % len(speakers)]]
-                        decision = {"instructions": {}, "reason": "fallback: round robin"}
-                    else:
-                        continue
-                else:
-                    bad = 0
-                self.log("host_decision", tick=tick, next=chosen, stop=bool(decision.get("stop")),
-                         reason=decision.get("reason"))
-                if decision.get("stop"):
-                    break
-                instructions = decision.get("instructions") or {}
-                await asyncio.gather(*(self.turn(n, TURN.format(
-                    name=n, role=self.spec(n).role, since=self.cursor[n],
-                    instruction=instructions.get(n, "respond to what is new in the room"))
-                    + ("\n\n" + PROVER_EXTRA if self.spec(n).role == "prover" else ""))
-                    for n in chosen))
+            if self.cross_round and len(reviewers) > 1:
+                await asyncio.gather(*(self.turn(r, self.profile.reviewer_cross.format(
+                    name=r, others=", ".join(o for o in reviewers if o != r)))
+                    for r in reviewers))
+                self.log("cross_done", interaction=self.room.interaction(),
+                         pending=self.room.pending_objections())
 
-            report = await self.turn(lead, LEAD_REPORT)
+            await self.discuss(host, reviewers + provers)
+
+            report = await self.turn(lead, self.profile.lead_report)
             (self.out / "report.md").write_text(report)
             self.log("done", minutes=round((time.monotonic() - self.started) / 60, 1),
-                     events=len(self.room.events),
+                     events=len(self.room.events), interaction=self.room.interaction(),
                      plan_cost_usd=round(sum(s.cost for s in self.seats.values()), 2),
                      per_seat={n: round(s.cost, 2) for n, s in self.seats.items()})
             return self.out
         finally:
             await asyncio.gather(*(s.close() for s in self.seats.values()), return_exceptions=True)
             self.server.shutdown()
+
+    async def discuss(self, host: str, speakers: list[str]) -> None:
+        bad = 0
+        for tick in range(1, self.max_ticks + 1):
+            pending = {s: q for s, q in self.room.pending_objections().items() if s in speakers}
+            decision = parse_json(await self.turn(host, HOST.format(
+                seats=", ".join(f"{n} ({self.spec(n).role})" for n in speakers),
+                since=self.cursor[host], width=self.width, tick=tick, max_ticks=self.max_ticks,
+                pending=json.dumps(pending) if pending else "none")))
+            chosen = [n for n in (decision or {}).get("next", []) if n in speakers][: self.width]
+            wants_stop = bool((decision or {}).get("stop"))
+            if decision is None or (not chosen and not wants_stop and not pending):
+                bad += 1
+                self.log("host_invalid", tick=tick, strikes=bad)
+                if bad < 2:
+                    continue
+                chosen = [speakers[(tick - 1) % len(speakers)]]
+                decision = {"instructions": {}, "reason": "fallback: round robin"}
+            bad = 0
+            if wants_stop and pending:
+                self.log("stop_refused", tick=tick, pending=pending)
+                wants_stop = False
+            self.log("host_decision", tick=tick, next=chosen, forced=sorted(pending), stop=wants_stop,
+                     reason=decision.get("reason"))
+            if wants_stop:
+                return
+            instructions = decision.get("instructions") or {}
+            turn_seats = list(dict.fromkeys([*pending, *chosen]))
+            await asyncio.gather(*(self.turn(n, self.turn_text(n, instructions, pending))
+                                   for n in turn_seats))
+        self.log("tick_cap", pending=self.room.pending_objections())
+
+    def blind_prompt(self, name: str, brief: str) -> str:
+        if self.profile.blind_text:
+            return self.profile.blind_text(self.spec(name), brief)
+        return self.profile.reviewer_blind.format(name=name, brief=brief, slice=self.spec(name).slice)
+
+    def turn_text(self, name: str, instructions: dict, pending: dict[str, list[int]]) -> str:
+        due = pending.get(name)
+        text = TURN.format(
+            name=name, role=self.spec(name).role, since=self.cursor[name],
+            instruction=instructions.get(name, "respond to what is new in the room"),
+            pending=(f"\nOpen objections against you (answer each, kind \"answer\"): seq {due}\n"
+                     if due else ""))
+        if self.spec(name).role == "prover":
+            text += "\n\n" + self.profile.prover_extra
+        return text

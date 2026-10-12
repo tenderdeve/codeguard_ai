@@ -18,6 +18,7 @@ def main() -> None:
     p.add_argument("--reviewer-model", default="sonnet")
     p.add_argument("--codex", action="store_true", help="make the last reviewer a Codex seat")
     p.add_argument("--max-ticks", type=int, default=8)
+    p.add_argument("--no-cross", action="store_true", help="skip the cross-review round")
     args = p.parse_args()
 
     specs = [SeatSpec("lead", "lead", model="opus"), SeatSpec("host", "host", model="sonnet")]
@@ -26,8 +27,9 @@ def main() -> None:
         specs.append(SeatSpec(f"reviewer{i}", "reviewer", "codex" if codex else "claude",
                               "gpt-5.5" if codex else args.reviewer_model))
     specs.append(SeatSpec("prover", "prover", model="opus"))
-    out = asyncio.run(Episode(args.target.resolve(), args.task, specs, Path("runs").resolve(),
-                              max_ticks=args.max_ticks).run())
+    out_dir = Episode.stamp_dir(Path("runs").resolve())
+    out = asyncio.run(Episode(args.target.resolve(), args.task, specs, out_dir,
+                              max_ticks=args.max_ticks, cross_round=not args.no_cross).run())
     print(f"run: {out}")
 
 

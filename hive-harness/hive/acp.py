@@ -54,7 +54,8 @@ class Seat:
         self._tools: list[str] = []
         self._reader: asyncio.Task | None = None
 
-    async def start(self, cwd: Path, mcp_servers: list[dict], model_hint: str | None) -> None:
+    async def start(self, cwd: Path, mcp_servers: list[dict], model_hint: str | None,
+                    meta: dict | None = None) -> None:
         self.proc = await asyncio.create_subprocess_exec(
             *self.command,
             stdin=asyncio.subprocess.PIPE,
@@ -71,7 +72,10 @@ class Seat:
                 "clientCapabilities": {"fs": {"readTextFile": False, "writeTextFile": False}, "terminal": False},
             },
         )
-        session = await self.request("session/new", {"cwd": str(cwd), "mcpServers": mcp_servers})
+        params = {"cwd": str(cwd), "mcpServers": mcp_servers}
+        if meta:
+            params["_meta"] = meta
+        session = await self.request("session/new", params)
         self.session_id = session["sessionId"]
         self._session = session
         if model_hint:

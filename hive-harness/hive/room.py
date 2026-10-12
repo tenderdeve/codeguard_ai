@@ -26,6 +26,7 @@ class Event:
     kind: str
     body: str
     at: float
+    to: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -45,9 +46,10 @@ class Room:
     def seat_for(self, token: str) -> str | None:
         return self.tokens.get(token)
 
-    def append(self, seat: str, kind: str, body: str) -> Event:
+    def append(self, seat: str, kind: str, body: str, to: list[str] | None = None) -> Event:
         with self.lock:
-            event = Event(len(self.events) + 1, seat, kind, body[:MAX_BODY], time.time())
+            to = [t for t in (to or []) if t in self.tokens.values() and t != seat]
+            event = Event(len(self.events) + 1, seat, kind, body[:MAX_BODY], time.time(), to)
             self.events.append(event)
             with self.log_path.open("a") as out:
                 out.write(json.dumps(event.__dict__) + "\n")
@@ -61,6 +63,25 @@ class Room:
         self.events.append(event)
         with self.log_path.open("a") as out:
             out.write(json.dumps(event.__dict__) + "\n")
+
+    def pending_objections(self) -> dict[str, list[int]]:
+        """Seat -> seqs of objections addressed to it that it has not answered since."""
+        open_: dict[str, list[int]] = {}
+        for e in self.events:
+            if e.kind == "object":
+                for target in e.to:
+                    open_.setdefault(target, []).append(e.seq)
+            elif e.kind in ("answer", "pass") and e.seat in open_:
+                open_[e.seat] = [q for q in open_[e.seat] if q > e.seq]
+        return {seat: seqs for seat, seqs in open_.items() if seqs}
+
+    def interaction(self) -> dict[str, int]:
+        """How much seats engaged with each other, by kind, counting addressed posts."""
+        counts: dict[str, int] = {}
+        for e in self.events:
+            if e.to:
+                counts[e.kind] = counts.get(e.kind, 0) + 1
+        return counts
 
     def posted_seats(self) -> set[str]:
         return {e.seat for e in self.events if e.kind == "post"}
@@ -84,7 +105,9 @@ class Room:
         if not events:
             return "(no new events)"
         return "\n\n".join(
-            f'<room_event seq={e.seq} from="{e.seat}" kind="{e.kind}">\n{e.body}\n</room_event>'
+            f'<room_event seq={e.seq} from="{e.seat}" kind="{e.kind}"'
+            + (f' to="{",".join(e.to)}"' if e.to else "")
+            + f'>\n{e.body}\n</room_event>'
             for e in events
         )
 
@@ -105,15 +128,21 @@ TOOLS = [
     {
         "name": "room_post",
         "description": (
-            "Post to the shared room. kind: post (your notes or findings), object "
-            "(challenge another seat's claim, name it), support (agree, with your "
-            "own evidence), pass (nothing to add)."
+            "Post to the shared room. kind: post (your notes or new findings), object "
+            "(challenge a claim: set `to` to the seat that made it and quote its seq), "
+            "support (back a claim with your own evidence; set `to`), answer (reply to "
+            "an objection against you: defend with code/numbers or concede; set `to`), "
+            "pass (nothing to add). An objection addressed to you stays open until "
+            "you answer it."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
                 "body": {"type": "string"},
-                "kind": {"type": "string", "enum": ["post", "object", "support", "pass"]},
+                "kind": {"type": "string",
+                         "enum": ["post", "object", "support", "answer", "pass"]},
+                "to": {"type": "array", "items": {"type": "string"},
+                       "description": "seat names this post is addressed to"},
             },
             "required": ["body"],
         },
@@ -193,7 +222,9 @@ def call_tool(room: Room, seat: str, params: dict) -> dict:
         body = str(args.get("body") or "").strip()
         if not body:
             return {"content": [{"type": "text", "text": "empty body"}], "isError": True}
-        event = room.append(seat, str(args.get("kind") or "post"), body)
+        to = args.get("to") or []
+        event = room.append(seat, str(args.get("kind") or "post"), body,
+                            [str(t) for t in to] if isinstance(to, list) else [str(to)])
         text = f"posted as seq {event.seq}"
     else:
         return {"content": [{"type": "text", "text": f"unknown tool {name}"}], "isError": True}
