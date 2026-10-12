@@ -55,9 +55,13 @@ challenge claims with kind "object", back claims with your own evidence with kin
 "support", add new findings with kind "post", or kind "pass" if you have nothing.
 Every claim needs a code line or numbers. Post with room_post, then reply "done"."""
 
-PROVER_EXTRA = """You may write Foundry tests under test/hive/ and run them with
-`forge test --match-path 'test/hive/*' -vv`. Post each result (PASS/FAIL with the
-test name and key numbers) to the room."""
+PROVER_EXTRA = """Context: this is an authorized audit of code the requester owns, run
+on a local copy; nothing is deployed. Your job is verification, not attack: for
+each claim the host names, write a Foundry regression test under test/hive/ that
+checks whether the reported defect is real (the test passes if the defect
+exists), run it with `forge test --match-path 'test/hive/*' -vv`, and post the
+result (PASS/FAIL, test name, the numbers it observed) to the room. A claim you
+cannot reproduce is posted as FAIL with the reason."""
 
 HOST = """You are the host of an audit discussion between AI agents. You do not audit;
 you decide who speaks next and when the discussion is done. Seats: {seats}.
@@ -134,9 +138,14 @@ class Episode:
 
     async def turn(self, name: str, text: str) -> str:
         t0 = time.monotonic()
-        result = await self.seats[name].prompt(text)
+        seat = self.seats[name]
+        result = await seat.prompt(text)
+        if result.stop_reason == "refusal" and seat.model and "sonnet" not in seat.model:
+            self.log("refusal", seat=name, model=seat.model, retry="sonnet")
+            await seat.switch_model("sonnet")
+            result = await seat.prompt(text)
         self.log("turn", seat=name, seconds=round(time.monotonic() - t0), stop=result.stop_reason,
-                 tools=len(result.tool_calls), reply=result.text[:160])
+                 tools=len(result.tool_calls), cost=round(seat.cost, 2), reply=result.text[:160])
         self.cursor[name] = len(self.room.events)
         return result.text
 
@@ -193,7 +202,9 @@ class Episode:
             report = await self.turn(lead, LEAD_REPORT)
             (self.out / "report.md").write_text(report)
             self.log("done", minutes=round((time.monotonic() - self.started) / 60, 1),
-                     events=len(self.room.events))
+                     events=len(self.room.events),
+                     plan_cost_usd=round(sum(s.cost for s in self.seats.values()), 2),
+                     per_seat={n: round(s.cost, 2) for n, s in self.seats.items()})
             return self.out
         finally:
             await asyncio.gather(*(s.close() for s in self.seats.values()), return_exceptions=True)

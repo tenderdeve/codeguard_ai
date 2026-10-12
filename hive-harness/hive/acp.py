@@ -46,6 +46,8 @@ class Seat:
         self.proc: asyncio.subprocess.Process | None = None
         self.session_id: str | None = None
         self.model: str | None = None
+        self.cost = 0.0
+        self._session: dict = {}
         self._next_id = 0
         self._pending: dict[int, asyncio.Future] = {}
         self._chunks: list[str] = []
@@ -71,6 +73,7 @@ class Seat:
         )
         session = await self.request("session/new", {"cwd": str(cwd), "mcpServers": mcp_servers})
         self.session_id = session["sessionId"]
+        self._session = session
         if model_hint:
             await self._set_model(session, model_hint)
 
@@ -92,6 +95,9 @@ class Seat:
             {"sessionId": self.session_id, "configId": "model", "value": match},
         )
         self.model = match
+
+    async def switch_model(self, hint: str) -> None:
+        await self._set_model(self._session, hint)
 
     async def prompt(self, text: str, timeout: float = 1800) -> TurnResult:
         self._chunks, self._tools = [], []
@@ -148,6 +154,8 @@ class Seat:
             content = update.get("content") or {}
             if content.get("type") == "text":
                 self._chunks.append(content.get("text", ""))
+        elif kind == "usage_update" and isinstance(update.get("cost"), dict):
+            self.cost = max(self.cost, float(update["cost"].get("amount") or 0))
         elif kind == "tool_call":
             self._tools.append(update.get("title") or update.get("kind") or "tool")
 
