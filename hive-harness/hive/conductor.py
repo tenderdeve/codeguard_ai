@@ -114,9 +114,21 @@ then "Rejected claims" (with the reason they fell), then "Open questions". Reply
 with the report only."""
 
 
+SKEPTIC = """You are seat "{name}", the skeptic. Call room_read with since=0 (page by page
+until it says END) and read every reviewer's notes ({reviewers}).
+
+Your only job: break CHECKED-SOUND and N/A claims. For each one, list the sub-cases
+its checklist class names (call audit_checklist) and ask which sub-case the reviewer
+actually ran. Re-run the ones they skipped against the code. When a sub-case breaks
+the claim, post kind "object" addressed to the author (`to`: [author]) quoting the
+line and the sub-case; when a claim rests on "by design", "standard", "admin only"
+or "unlikely", object to it too. You may batch several objections per author.
+Then reply "done"."""
+
 LEDGER = """The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
 ledger: one entry per distinct claim anyone made (merge duplicates of the same root
-cause). Reply with ONLY a JSON object:
+cause). Include every CHECKED-SOUND claim that was overturned (its author conceded,
+or never answered the objection) as a claim. Reply with ONLY a JSON object:
 {{"claims": [{{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
   "severity": "<the severity the supporters converged on>",
   "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
@@ -131,7 +143,9 @@ Accounting rule: every ledger id must appear in your report, either as a finding
 under "Rejected claims". A claim two or more seats supported cannot be folded into a
 note, called "convention", "by design" or "worth stating": it is a finding unless you
 quote the line or give the numbers that break it. Ranking a claim below its ledger
-severity also needs that quote or those numbers.
+severity also needs that quote or those numbers. Ranking it ABOVE the ledger is
+allowed and expected when the case for the higher severity holds: the ledger is the
+team's floor, not a ceiling.
 End your reply with a section "LEDGER ACCOUNTING", one line per id:
 `C<n> -> F-<k> <Severity>` or `C<n> -> REJECTED: <quoted line or numbers>`."""
 
@@ -178,6 +192,8 @@ class Profile:
     extra_mcp: Callable[[SeatSpec], list[dict]] = lambda spec: []
     session_meta: Callable[[SeatSpec], dict | None] = lambda spec: None
     brief: str | None = None  # set to skip the lead's planning turn
+    coverage_text: str | None = None  # second blind pass, same session, before the room opens
+    skeptic_text: str | None = None  # skeptic's turn during cross-review
     blind_text: Callable[[SeatSpec, str], str] | None = None  # (spec, brief) -> prompt
 
 
@@ -281,18 +297,30 @@ class Episode:
 
             brief = await self.plan(lead, reviewers, provers)
 
-            self.room.start_blind(set(reviewers))
-            await asyncio.gather(*(self.turn(r, self.blind_prompt(r, brief)) for r in reviewers))
+            two_pass = self.profile.coverage_text is not None
+            self.room.start_blind(set(reviewers), auto_open=not two_pass)
+
+            async def blind(r: str) -> None:
+                await self.turn(r, self.blind_prompt(r, brief))
+                if two_pass:
+                    await self.turn(r, self.profile.coverage_text.format(name=r))
+
+            await asyncio.gather(*(blind(r) for r in reviewers))
+            self.room.reveal()
             self.log("blind_done", phase=self.room.phase, posted=sorted(self.room.posted_seats()))
 
+            skeptics = self.names("skeptic")
             if self.cross_round and len(reviewers) > 1:
-                await asyncio.gather(*(self.turn(r, self.profile.reviewer_cross.format(
-                    name=r, others=", ".join(o for o in reviewers if o != r)))
-                    for r in reviewers))
+                await asyncio.gather(
+                    *(self.turn(r, self.profile.reviewer_cross.format(
+                        name=r, others=", ".join(o for o in reviewers if o != r)))
+                      for r in reviewers),
+                    *(self.turn(k, (self.profile.skeptic_text or SKEPTIC).format(
+                        name=k, reviewers=", ".join(reviewers))) for k in skeptics))
                 self.log("cross_done", interaction=self.room.interaction(),
                          pending=self.room.pending_objections())
 
-            await self.discuss(host, reviewers + provers)
+            await self.discuss(host, reviewers + skeptics + provers)
 
             ledger = (parse_json(await self.turn(host, LEDGER)) or {}).get("claims") or []
             (self.out / "ledger.json").write_text(json.dumps(ledger, indent=2))

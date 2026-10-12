@@ -54,6 +54,29 @@ Now act as the final reviewer and write the report under these rules:
 {refute}"""
 
 
+CARDS = Path(__file__).parent / "cards"
+
+COVERAGE = """Before the room opens, finish your coverage. Look at the coverage table you built
+(contract x class x named sub-case). For every cell you marked "not reached", or
+marked sound without naming the exact sub-case you ran, work it now against the
+code. Then post an ADDENDUM with room_post (kind "post"): new FOUND and LEADS, and
+corrected CHECKED-SOUND lines, each naming the sub-case run and the line read.
+Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
+
+
+def card(spec_name: str, role: str) -> str | None:
+    """Role card: common reviewer card + the slice card, or the role's own card."""
+    parts = []
+    if role == "reviewer":
+        parts.append(CARDS / "reviewer.md")
+        base = spec_name.rstrip("0123456789")
+        parts.append(CARDS / f"reviewer-{base}.md")
+    else:
+        parts.append(CARDS / f"{role}.md")
+    text = "\n\n".join(p.read_text() for p in parts if p.exists())
+    return text or None
+
+
 def bridge_mcp(env: dict) -> dict:
     return {"type": "http", "name": "codeguard", "url": os.environ["BRIDGE_URL"],
             "headers": [{"name": "Authorization", "value": f"Bearer {env['AUDIT_MCP_BEARER']}"}]}
@@ -92,16 +115,25 @@ async def main_async(args) -> int:
                 briefs[name] = hb.facet_text(incident, f) + ROOM_NOTE.format(name=name)
         specs.append(SeatSpec("prover", "prover", model="opus"))
 
+        if args.skeptic:
+            specs.append(SeatSpec("skeptic", "skeptic", model="opus"))
+
         def meta(spec: SeatSpec) -> dict:
-            if spec.role == "reviewer":
-                return locked(hb.FACET_DENIED)
-            if spec.role == "prover":
-                return locked(("generate_report",))
-            return locked()
+            if spec.role in ("reviewer", "skeptic"):
+                m = locked(hb.FACET_DENIED)
+            elif spec.role == "prover":
+                m = locked(("generate_report",))
+            else:
+                m = locked()
+            text = card(spec.name, spec.role) if args.cards else None
+            if text:
+                m["systemPrompt"] = {"append": text}
+            return m
 
         refute = hb.refute_text(incident, "(the notes, cross-review and proofs are in the room)")
         profile = Profile(
             blind_text=lambda spec, _brief: briefs[spec.name],
+            coverage_text=COVERAGE if args.coverage else None,
             prover_extra=PROVER_BENCH,
             lead_report=LEAD_BENCH.format(refute=refute),
             extra_mcp=lambda spec: [] if spec.role == "host" else [bridge_mcp(env)],
@@ -113,6 +145,7 @@ async def main_async(args) -> int:
                           max_ticks=args.max_ticks, width=args.width)
         meta_json = {"mode": "hive", "harness": "acp", "incident": incident["id"],
                      "target": str(target), "model": "opus", "facet_model": args.reviewer_model, "per_facet": args.per_facet,
+                     "cards": args.cards, "skeptic": args.skeptic, "coverage": args.coverage,
                      "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
                      "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
                      "checklist_sha256": hb.checklist_sha256()}
@@ -145,6 +178,9 @@ def main() -> int:
     p.add_argument("--width", type=int, default=2)
     p.add_argument("--reviewer-model", default="sonnet")
     p.add_argument("--per-facet", type=int, default=1, help="independent blind reviewers per slice")
+    p.add_argument("--cards", action="store_true", help="give every seat its role card (hive/cards)")
+    p.add_argument("--skeptic", action="store_true", help="add an Opus skeptic seat")
+    p.add_argument("--coverage", action="store_true", help="second blind pass over unreached cells")
     return asyncio.run(main_async(p.parse_args()))
 
 

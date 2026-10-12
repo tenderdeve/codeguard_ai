@@ -37,6 +37,7 @@ class Room:
     tokens: dict[str, str] = field(default_factory=dict)
     events: list[Event] = field(default_factory=list)
     phase: str = "open"
+    auto_open: bool = True
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     def add_seat(self, seat: str) -> str:
@@ -54,7 +55,7 @@ class Room:
             self.events.append(event)
             with self.log_path.open("a") as out:
                 out.write(json.dumps(event.__dict__) + "\n")
-            if self.phase == "blind" and self.blind_seats <= self.posted_seats():
+            if self.phase == "blind" and self.auto_open and self.blind_seats <= self.posted_seats():
                 self.phase = "open"
                 self._system("Blind round complete: every reviewer has posted. The room is open.")
             return event
@@ -87,11 +88,18 @@ class Room:
     def posted_seats(self) -> set[str]:
         return {e.seat for e in self.events if e.kind == "post"}
 
-    def start_blind(self, seats: set[str]) -> None:
+    def start_blind(self, seats: set[str], auto_open: bool = True) -> None:
         with self.lock:
             self.blind_seats = set(seats)
+            self.auto_open = auto_open
             self.phase = "blind"
             self._system(f"Blind round started for: {', '.join(sorted(seats))}.")
+
+    def reveal(self) -> None:
+        with self.lock:
+            if self.phase == "blind":
+                self.phase = "open"
+                self._system("Blind round complete. The room is open.")
 
     def visible(self, seat: str, since: int = 0) -> list[Event]:
         with self.lock:
