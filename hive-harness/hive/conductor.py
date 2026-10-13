@@ -127,6 +127,11 @@ line and the sub-case; when a claim rests on "by design", "standard", "admin onl
 or "unlikely", object to it too. You may batch several objections per author.
 Then reply "done"."""
 
+WRAP_UP = """Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
 LEDGER = """The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
 ledger: one entry per distinct claim anyone made (merge duplicates of the same root
 cause). Include every CHECKED-SOUND claim that was overturned (its author conceded,
@@ -226,6 +231,7 @@ class Episode:
         self.cursor: dict[str, int] = {}
         self.timeline: list[dict] = []
         self.started = time.monotonic()
+        self.turn_timeout: dict[str, int] = {"lead": 3600}
 
     @staticmethod
     def stamp_dir(root: Path) -> Path:
@@ -266,7 +272,14 @@ class Episode:
             text = f"{spec.card}\n\n---\n\n{text}"
             spec.card = None
         before = len(self.room.events)
-        result = await seat.prompt(text)
+        timeout = self.turn_timeout.get(spec.role, 1800)
+        try:
+            result = await seat.prompt(text, timeout=timeout)
+        except TimeoutError:
+            self.log("turn_timeout", seat=name, minutes=timeout // 60)
+            await seat.cancel()
+            await asyncio.sleep(5)
+            result = await seat.prompt(WRAP_UP, timeout=900)
         if result.stop_reason == "refusal" and seat.model and "sonnet" not in seat.model:
             self.log("refusal", seat=name, model=seat.model, retry="sonnet")
             await seat.switch_model("sonnet")

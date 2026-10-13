@@ -102,6 +102,11 @@ class Seat:
         )
         self.model = match
 
+    async def cancel(self) -> None:
+        """Ask the agent to stop the running turn (ACP session/cancel notification)."""
+        await self._write({"jsonrpc": "2.0", "method": "session/cancel",
+                           "params": {"sessionId": self.session_id}})
+
     async def switch_model(self, hint: str) -> None:
         await self._set_model(self._session, hint)
 
