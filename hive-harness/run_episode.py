@@ -25,7 +25,7 @@ def main() -> None:
     for i in range(1, args.reviewers + 1):
         codex = args.codex and i == args.reviewers
         specs.append(SeatSpec(f"reviewer{i}", "reviewer", "codex" if codex else "claude",
-                              "gpt-5.5" if codex else args.reviewer_model))
+                              "6-astra" if codex else args.reviewer_model))
     specs.append(SeatSpec("prover", "prover", model="opus"))
     out_dir = Episode.stamp_dir(Path("runs").resolve())
     out = asyncio.run(Episode(args.target.resolve(), args.task, specs, out_dir,

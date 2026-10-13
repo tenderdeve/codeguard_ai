@@ -197,7 +197,7 @@ def main() -> int:
     p.add_argument("--per-facet", type=int, default=1, help="independent blind reviewers per slice")
     p.add_argument("--cards", action="store_true", help="give every seat its role card (hive/cards)")
     p.add_argument("--skeptic", choices=["claude", "codex"], help="add a skeptic seat")
-    p.add_argument("--codex-model", default="6.1-sol", help="substring of the Codex model id")
+    p.add_argument("--codex-model", default="6-astra", help="substring of the Codex model id (gpt-6-astra)")
     p.add_argument("--coverage", action="store_true", help="second blind pass over unreached cells")
     return asyncio.run(main_async(p.parse_args()))
 
