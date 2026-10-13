@@ -20,7 +20,7 @@ def claude_command() -> list[str]:
 
 
 def codex_command() -> list[str]:
-    return ["npx", "-y", "@zed-industries/codex-acp"]
+    return ["npx", "-y", "@agentclientprotocol/codex-acp"]
 
 
 def plan_env() -> dict[str, str]:
@@ -39,9 +39,11 @@ class TurnResult:
 
 
 class Seat:
-    def __init__(self, name: str, command: list[str], log_dir: Path) -> None:
+    def __init__(self, name: str, command: list[str], log_dir: Path,
+                 env: dict[str, str] | None = None) -> None:
         self.name = name
         self.command = command
+        self.env_extra = env or {}
         self.log = (log_dir / f"acp-{name}.jsonl").open("a")
         self.proc: asyncio.subprocess.Process | None = None
         self.session_id: str | None = None
@@ -61,7 +63,7 @@ class Seat:
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=self.log,
-            env=plan_env(),
+            env={**plan_env(), **self.env_extra},
             limit=1 << 24,
         )
         self._reader = asyncio.create_task(self._read_loop())

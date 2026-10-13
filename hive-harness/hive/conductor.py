@@ -32,6 +32,8 @@ class SeatSpec:
     agent: str = "claude"  # claude | codex
     model: str | None = None
     slice: str | None = None
+    card: str | None = None  # prepended to the first prompt (agents without system-prompt support)
+    env: dict[str, str] = field(default_factory=dict)
 
 
 LEAD_PLAN = """You are the lead of an audit team. Every teammate is a separate AI agent;
@@ -239,7 +241,7 @@ class Episode:
         async def one(spec: SeatSpec) -> None:
             token = self.room.add_seat(spec.name)
             command = claude_command() if spec.agent == "claude" else codex_command()
-            seat = Seat(spec.name, command, self.out)
+            seat = Seat(spec.name, command, self.out, spec.env)
             mcp = [{"type": "http", "name": "room", "url": self.url,
                     "headers": [{"name": "Authorization", "value": f"Bearer {token}"}]}]
             mcp += self.profile.extra_mcp(spec)
@@ -259,6 +261,10 @@ class Episode:
     async def turn(self, name: str, text: str) -> str:
         t0 = time.monotonic()
         seat = self.seats[name]
+        spec = self.spec(name)
+        if spec.card:
+            text = f"{spec.card}\n\n---\n\n{text}"
+            spec.card = None
         before = len(self.room.events)
         result = await seat.prompt(text)
         if result.stop_reason == "refusal" and seat.model and "sonnet" not in seat.model:

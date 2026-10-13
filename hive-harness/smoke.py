@@ -23,7 +23,7 @@ async def main(model: str) -> int:
             Path.cwd(),
             [{"type": "http", "name": "room", "url": url,
               "headers": [{"name": "Authorization", "value": f"Bearer {token}"}]}],
-            "gpt-5.4" if codex else model,
+            "astra" if codex else model,
         )
         print("model:", seat.model)
         turn = await seat.prompt(

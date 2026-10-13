@@ -77,6 +77,18 @@ def card(spec_name: str, role: str) -> str | None:
     return text or None
 
 
+def codex_home() -> Path:
+    """The bench's isolated Codex home: no network, no web search, no memories."""
+    home = hb.CODEX_HOME
+    home.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (home / "config.toml").write_text((hb.SANDBOX / "codex-config.toml").read_text())
+    auth = Path.home() / ".codex" / "auth.json"
+    if auth.exists():
+        shutil.copy(auth, home / "auth.json")
+        (home / "auth.json").chmod(0o600)
+    return home
+
+
 def bridge_mcp(env: dict) -> dict:
     return {"type": "http", "name": "codeguard", "url": os.environ["BRIDGE_URL"],
             "headers": [{"name": "Authorization", "value": f"Bearer {env['AUDIT_MCP_BEARER']}"}]}
@@ -115,8 +127,13 @@ async def main_async(args) -> int:
                 briefs[name] = hb.facet_text(incident, f) + ROOM_NOTE.format(name=name)
         specs.append(SeatSpec("prover", "prover", model="opus"))
 
-        if args.skeptic:
+        if args.skeptic == "claude":
             specs.append(SeatSpec("skeptic", "skeptic", model="opus"))
+        elif args.skeptic == "codex":
+            codex_home()
+            specs.append(SeatSpec("skeptic", "skeptic", agent="codex", model=args.codex_model,
+                                  card=card("skeptic", "skeptic") if args.cards else None,
+                                  env={"CODEX_HOME": str(hb.CODEX_HOME)}))
 
         def meta(spec: SeatSpec) -> dict:
             if spec.role in ("reviewer", "skeptic"):
@@ -179,7 +196,8 @@ def main() -> int:
     p.add_argument("--reviewer-model", default="sonnet")
     p.add_argument("--per-facet", type=int, default=1, help="independent blind reviewers per slice")
     p.add_argument("--cards", action="store_true", help="give every seat its role card (hive/cards)")
-    p.add_argument("--skeptic", action="store_true", help="add an Opus skeptic seat")
+    p.add_argument("--skeptic", choices=["claude", "codex"], help="add a skeptic seat")
+    p.add_argument("--codex-model", default="6.1-sol", help="substring of the Codex model id")
     p.add_argument("--coverage", action="store_true", help="second blind pass over unreached cells")
     return asyncio.run(main_async(p.parse_args()))
 
