@@ -1,0 +1,409 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use hive_room::{Event, PAGE_CHARS, Phase, Room, RoomServer, call_tool};
+use serde_json::{Map, Value, json};
+
+fn room() -> (tempfile::TempDir, Room) {
+    let dir = tempfile::tempdir().unwrap();
+    let room = Room::new(dir.path().join("room.jsonl")).unwrap();
+    (dir, room)
+}
+
+fn args(value: Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+fn post(room: &Room, seat: &str, value: Value) -> String {
+    call_tool(room, seat, "room_post", &args(value)).unwrap()
+}
+
+fn seqs(text: &str) -> Vec<u64> {
+    text.match_indices("<room_event seq=")
+        .map(|(i, m)| {
+            let rest = &text[i + m.len()..];
+            rest[..rest.find(' ').unwrap()].parse().unwrap()
+        })
+        .collect()
+}
+
+fn next_since(text: &str) -> Option<u64> {
+    let i = text.find("since=")?;
+    let rest = &text[i + "since=".len()..];
+    let end = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..end].parse().ok()
+}
+
+#[test]
+fn paging_walks_every_event_once_with_since_and_end() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    let body = "x".repeat(9_000);
+    for _ in 0..12 {
+        room.append("a", "post", &body, &[], &[]).unwrap();
+    }
+    let mut since = 0;
+    let mut seen: Vec<u64> = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = call_tool(&room, "a", "room_read", &args(json!({"since": since}))).unwrap();
+        pages += 1;
+        let got = seqs(&page);
+        assert!(!got.is_empty());
+        assert!(page.chars().count() <= PAGE_CHARS + 1_000);
+        seen.extend(&got);
+        if page.ends_with("END of room.") {
+            assert!(!page.contains("MORE:"));
+            break;
+        }
+        assert!(page.contains("MORE: "), "{page}");
+        since = next_since(&page).unwrap();
+        assert_eq!(since, *got.last().unwrap());
+    }
+    assert_eq!(seen, (1..=12).collect::<Vec<_>>());
+    assert_eq!(pages, 3, "4 events of 9k+overhead fit in a 40k page");
+
+    let tail = call_tool(&room, "a", "room_read", &args(json!({"since": 12}))).unwrap();
+    assert_eq!(tail, "(no new events)\n\nEND of room.");
+}
+
+#[test]
+fn oversized_event_still_gets_its_own_page() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    room.append("a", "post", &"y".repeat(11_000), &[], &[])
+        .unwrap();
+    let page = call_tool(&room, "a", "room_read", &args(json!({"since": 0}))).unwrap();
+    assert_eq!(seqs(&page), [1]);
+    assert!(page.ends_with("END of room."));
+}
+
+#[test]
+fn body_is_capped_and_empty_posts_rejected() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    let event = room
+        .append("a", "post", &"é".repeat(20_000), &[], &[])
+        .unwrap();
+    assert_eq!(event.body.chars().count(), hive_room::MAX_BODY);
+    let err = call_tool(&room, "a", "room_post", &args(json!({"body": "   "}))).unwrap_err();
+    assert_eq!(err, "empty body");
+}
+
+#[test]
+fn seats_cannot_post_privileged_kinds() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    for kind in ["brief", "system", "host", "nonsense"] {
+        let err = call_tool(
+            &room,
+            "a",
+            "room_post",
+            &args(json!({"body": "x", "kind": kind})),
+        );
+        assert!(err.is_err(), "{kind} accepted");
+    }
+    assert!(room.is_empty());
+}
+
+#[test]
+fn blind_round_hides_peers_but_not_the_brief() {
+    let (_dir, room) = room();
+    for seat in ["lead", "r1", "r2"] {
+        room.add_seat(seat);
+    }
+    room.append("lead", "brief", "Audit the vault.", &[], &[])
+        .unwrap();
+    room.start_blind(&BTreeSet::from(["r1".into(), "r2".into()]), true)
+        .unwrap();
+    post(&room, "r1", json!({"body": "r1 finding"}));
+
+    let r2_view = call_tool(&room, "r2", "room_read", &args(json!({}))).unwrap();
+    assert!(
+        r2_view.contains("Audit the vault."),
+        "brief hidden: {r2_view}"
+    );
+    assert!(r2_view.contains("Blind round started"));
+    assert!(!r2_view.contains("r1 finding"));
+    assert!(r2_view.contains("(blind round:"));
+    let r2_index = call_tool(&room, "r2", "room_index", &Map::new()).unwrap();
+    assert!(r2_index.contains("lead/brief"));
+    assert!(!r2_index.contains("r1/post"));
+
+    let r1_view = call_tool(&room, "r1", "room_read", &args(json!({}))).unwrap();
+    assert!(r1_view.contains("r1 finding"));
+    let lead_view = call_tool(&room, "lead", "room_read", &args(json!({}))).unwrap();
+    assert!(lead_view.contains("r1 finding"), "non-blind seats see all");
+
+    post(&room, "r2", json!({"body": "r2 finding"}));
+    assert_eq!(room.phase(), Phase::Open);
+    let r2_view = call_tool(&room, "r2", "room_read", &args(json!({}))).unwrap();
+    assert!(r2_view.contains("r1 finding"));
+    assert!(r2_view.contains("every reviewer has posted"));
+    assert!(!r2_view.contains("(blind round:"));
+}
+
+#[test]
+fn manual_reveal_when_auto_open_is_off() {
+    let (_dir, room) = room();
+    room.add_seat("r1");
+    room.add_seat("r2");
+    room.start_blind(&BTreeSet::from(["r1".into(), "r2".into()]), false)
+        .unwrap();
+    post(&room, "r1", json!({"body": "one"}));
+    post(&room, "r2", json!({"body": "two"}));
+    assert_eq!(room.phase(), Phase::Blind);
+    assert!(!room.visible("r1", 0).iter().any(|e| e.body == "two"));
+    room.reveal().unwrap();
+    assert_eq!(room.phase(), Phase::Open);
+    assert!(room.visible("r1", 0).iter().any(|e| e.body == "two"));
+}
+
+#[test]
+fn answer_clears_only_the_objection_it_answers() {
+    let (_dir, room) = room();
+    for seat in ["a", "b", "c"] {
+        room.add_seat(seat);
+    }
+    post(&room, "a", json!({"body": "claim"}));
+    let from_b = room
+        .append("b", "object", "wrong", &["a".into()], &[])
+        .unwrap();
+    let from_c = room
+        .append("c", "object", "also wrong", &["a".into()], &[])
+        .unwrap();
+    assert_eq!(room.pending_objections()["a"], [from_b.seq, from_c.seq]);
+
+    post(
+        &room,
+        "a",
+        json!({"body": "fine, I concede", "kind": "pass"}),
+    );
+    assert_eq!(
+        room.pending_objections()["a"],
+        [from_b.seq, from_c.seq],
+        "a bare pass answers nothing"
+    );
+
+    post(
+        &room,
+        "a",
+        json!({"body": "see line 4", "kind": "answer", "to": ["b"]}),
+    );
+    assert_eq!(room.pending_objections()["a"], [from_c.seq]);
+
+    let again = room
+        .append("b", "object", "still wrong", &["a".into()], &[])
+        .unwrap();
+    post(
+        &room,
+        "a",
+        json!({"body": "ok", "kind": "answer", "to": ["b", "c"], "re": [from_c.seq]}),
+    );
+    assert_eq!(
+        room.pending_objections()["a"],
+        [again.seq],
+        "re wins over to"
+    );
+
+    post(
+        &room,
+        "a",
+        json!({"body": "ok", "kind": "pass", "re": [again.seq.to_string()]}),
+    );
+    assert!(room.pending_objections().is_empty());
+}
+
+#[test]
+fn objection_targets_are_narrowed_to_known_other_seats() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    room.add_seat("b");
+    let e = room
+        .append(
+            "a",
+            "object",
+            "x",
+            &["a".into(), "ghost".into(), "b".into(), "b".into()],
+            &[99],
+        )
+        .unwrap();
+    assert_eq!(e.to, ["b"]);
+    assert!(e.re.is_empty());
+    assert_eq!(room.interaction()["object"], 1);
+}
+
+#[test]
+fn concurrent_posts_keep_seq_order_in_memory_and_on_disk() {
+    let (dir, room) = room();
+    let room = Arc::new(room);
+    let seats: Vec<String> = (0..8).map(|i| format!("s{i}")).collect();
+    for seat in &seats {
+        room.add_seat(seat);
+    }
+    let threads: Vec<_> = seats
+        .iter()
+        .cloned()
+        .map(|seat| {
+            let room = room.clone();
+            std::thread::spawn(move || {
+                for n in 0..50 {
+                    post(&room, &seat, json!({"body": format!("{seat}-{n}")}));
+                }
+            })
+        })
+        .collect();
+    for t in threads {
+        t.join().unwrap();
+    }
+    let events = room.events();
+    assert_eq!(events.len(), 400);
+    assert!(
+        events
+            .iter()
+            .enumerate()
+            .all(|(i, e)| e.seq == i as u64 + 1)
+    );
+    for seat in &seats {
+        let mine: Vec<&str> = events
+            .iter()
+            .filter(|e| &e.seat == seat)
+            .map(|e| e.body.as_str())
+            .collect();
+        let expected: Vec<String> = (0..50).map(|n| format!("{seat}-{n}")).collect();
+        assert_eq!(mine, expected);
+    }
+    let disk: Vec<Event> = std::fs::read_to_string(dir.path().join("room.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(disk, events);
+}
+
+async fn rpc(
+    client: &reqwest::Client,
+    url: &str,
+    token: Option<&str>,
+    body: Value,
+) -> (u16, Value) {
+    let mut request = client
+        .post(url)
+        .header("Accept", "application/json, text/event-stream")
+        .json(&body);
+    if let Some(token) = token {
+        request = request.header("Authorization", format!("Bearer {token}"));
+    }
+    let response = request.send().await.unwrap();
+    let status = response.status().as_u16();
+    let text = response.text().await.unwrap();
+    (
+        status,
+        serde_json::from_str(&text).unwrap_or(Value::String(text)),
+    )
+}
+
+#[tokio::test]
+async fn http_identity_comes_from_the_bearer_token() {
+    let (_dir, room) = room();
+    let room = Arc::new(room);
+    let alice = room.add_seat("alice");
+    let bob = room.add_seat("bob");
+    let server = RoomServer::bind(room.clone(), 0).await.unwrap();
+    let url = server.url();
+    let client = reqwest::Client::new();
+
+    let (status, _) = rpc(
+        &client,
+        &url,
+        Some("nope"),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await;
+    assert_eq!(status, 401);
+    let (status, _) = rpc(
+        &client,
+        &url,
+        None,
+        json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+    )
+    .await;
+    assert_eq!(status, 401);
+
+    let (status, init) = rpc(
+        &client,
+        &url,
+        Some(&alice),
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+            "protocolVersion": "2025-03-26", "capabilities": {},
+            "clientInfo": {"name": "t", "version": "0"}}}),
+    )
+    .await;
+    assert_eq!(status, 200, "{init}");
+    assert_eq!(
+        init.pointer("/result/serverInfo/name").unwrap(),
+        "hive-room"
+    );
+
+    let (_, list) = rpc(
+        &client,
+        &url,
+        Some(&alice),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}),
+    )
+    .await;
+    let names: Vec<&str> = list
+        .pointer("/result/tools")
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["room_read", "room_index", "room_post"]);
+
+    for (token, body) in [(&alice, "from alice"), (&bob, "from bob")] {
+        let (status, reply) = rpc(
+            &client,
+            &url,
+            Some(token),
+            json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                   "params": {"name": "room_post", "arguments": {"body": body}}}),
+        )
+        .await;
+        assert_eq!(status, 200, "{reply}");
+        assert!(
+            reply
+                .pointer("/result/content/0/text")
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .starts_with("posted as seq")
+        );
+    }
+    let authors: Vec<(String, String)> = room
+        .events()
+        .into_iter()
+        .map(|e| (e.seat, e.body))
+        .collect();
+    assert_eq!(
+        authors,
+        [
+            ("alice".into(), "from alice".into()),
+            ("bob".into(), "from bob".into())
+        ]
+    );
+
+    let (_, reply) = rpc(
+        &client,
+        &url,
+        Some(&bob),
+        json!({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
+               "params": {"name": "room_post", "arguments": {"body": ""}}}),
+    )
+    .await;
+    assert_eq!(reply.pointer("/result/isError").unwrap(), true);
+    server.shutdown().await;
+}
