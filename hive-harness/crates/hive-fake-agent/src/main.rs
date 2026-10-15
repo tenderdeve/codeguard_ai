@@ -12,6 +12,10 @@
 //! - `model`: replies with the selected model.
 //! - `env {keys}`: replies with the subset of `keys` set in its environment.
 //! - `stderr {text}`: writes `text` to stderr and echoes it.
+//! - `garbage`: writes a non-UTF-8 line to stdout and to stderr, then echoes `ok`.
+//! - `deaf`: ends the turn, then never reads stdin again.
+//! - `flood {count}`: sends `count` permission requests without reading stdin
+//!   until all are written, then replies with how many were answered.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -29,16 +33,48 @@ struct State {
     next_id: u64,
     pending: HashMap<u64, oneshot::Sender<Value>>,
     cancel_waiters: Vec<oneshot::Sender<()>>,
+    flood: Vec<oneshot::Receiver<Value>>,
+    pause: Option<oneshot::Receiver<()>>,
+    deaf: bool,
+}
+
+enum Outgoing {
+    Frame(Value),
+    Raw(Vec<u8>),
+    Barrier(oneshot::Sender<()>),
 }
 
 type Shared = Rc<RefCell<State>>;
 
 #[derive(Clone)]
-struct Out(mpsc::UnboundedSender<Value>);
+struct Out(mpsc::UnboundedSender<Outgoing>);
 
 impl Out {
     fn send(&self, message: Value) {
-        let _ = self.0.send(message);
+        let _ = self.0.send(Outgoing::Frame(message));
+    }
+
+    fn raw(&self, bytes: &[u8]) {
+        let _ = self.0.send(Outgoing::Raw(bytes.to_vec()));
+    }
+
+    fn barrier(&self) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        let _ = self.0.send(Outgoing::Barrier(tx));
+        rx
+    }
+
+    fn request(&self, state: &Shared, method: &str, params: Value) -> oneshot::Receiver<Value> {
+        let (tx, rx) = oneshot::channel();
+        let id = {
+            let mut s = state.borrow_mut();
+            s.next_id += 1;
+            let id = s.next_id;
+            s.pending.insert(id, tx);
+            id
+        };
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        rx
     }
 
     fn reply(&self, id: &Value, result: Value) {
@@ -80,14 +116,24 @@ fn session_response(session_id: &str) -> Value {
 
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    let (tx, mut rx) = mpsc::unbounded_channel::<Value>();
+    let (tx, mut rx) = mpsc::unbounded_channel::<Outgoing>();
     let out = Out(tx);
     let writer = tokio::spawn(async move {
         let mut stdout = tokio::io::stdout();
-        while let Some(message) = rx.recv().await {
-            let mut line = message.to_string();
-            line.push('\n');
-            if stdout.write_all(line.as_bytes()).await.is_err() {
+        while let Some(item) = rx.recv().await {
+            let bytes = match item {
+                Outgoing::Frame(message) => {
+                    let mut line = message.to_string();
+                    line.push('\n');
+                    line.into_bytes()
+                }
+                Outgoing::Raw(bytes) => bytes,
+                Outgoing::Barrier(done) => {
+                    let _ = done.send(());
+                    continue;
+                }
+            };
+            if stdout.write_all(&bytes).await.is_err() {
                 break;
             }
             let _ = stdout.flush().await;
@@ -106,6 +152,13 @@ async fn main() {
                     continue;
                 };
                 handle(&state, &out, message);
+                let pause = state.borrow_mut().pause.take();
+                if let Some(pause) = pause {
+                    let _ = pause.await;
+                }
+                if state.borrow().deaf {
+                    std::future::pending::<()>().await;
+                }
             }
         })
         .await;
@@ -166,6 +219,28 @@ fn handle(state: &Shared, out: &Out, message: Value) {
                 .ok()
                 .filter(Value::is_object)
                 .unwrap_or_else(|| json!({"op": "echo", "text": text}));
+            match script.get("op").and_then(Value::as_str) {
+                Some("deaf") => state.borrow_mut().deaf = true,
+                Some("flood") => {
+                    let count = script.get("count").and_then(Value::as_u64).unwrap_or(1);
+                    let session_id = state.borrow().session_id.clone();
+                    let options =
+                        json!([{"optionId": "once", "name": "Once", "kind": "allow_once"}]);
+                    let waits: Vec<_> = (0..count)
+                        .map(|_| {
+                            out.request(
+                                state,
+                                "session/request_permission",
+                                json!({"sessionId": session_id, "toolCall": {"toolCallId": "t1"}, "options": options}),
+                            )
+                        })
+                        .collect();
+                    let mut s = state.borrow_mut();
+                    s.flood = waits;
+                    s.pause = Some(out.barrier());
+                }
+                _ => {}
+            }
             tokio::task::spawn_local(run_prompt(state.clone(), out.clone(), id, script));
         }
         (_, Some(id)) => out.send(json!({
@@ -227,19 +302,10 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
             "end_turn"
         }
         "permission" => {
-            let (tx, rx) = oneshot::channel();
-            let request_id = {
-                let mut s = state.borrow_mut();
-                s.next_id += 1;
-                let request_id = s.next_id;
-                s.pending.insert(request_id, tx);
-                request_id
-            };
-            out.send(json!({
-                "jsonrpc": "2.0",
-                "id": request_id,
-                "method": "session/request_permission",
-                "params": {
+            let rx = out.request(
+                &state,
+                "session/request_permission",
+                json!({
                     "sessionId": session_id,
                     "toolCall": {"toolCallId": "t1", "title": "Write file"},
                     "options": [
@@ -247,8 +313,8 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
                         {"optionId": "once", "name": "Once", "kind": "allow_once"},
                         {"optionId": "no", "name": "No", "kind": "reject_once"},
                     ],
-                },
-            }));
+                }),
+            );
             let outcome = rx.await.unwrap_or(Value::Null);
             out.text(&session_id, &outcome.to_string());
             "end_turn"
@@ -298,6 +364,29 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
             let text = field("text");
             eprintln!("{text}");
             out.text(&session_id, &text);
+            "end_turn"
+        }
+        "garbage" => {
+            out.raw(b"\xff\xfe not utf-8\n");
+            {
+                use std::io::Write;
+                let mut stderr = std::io::stderr();
+                let _ = stderr.write_all(b"\xff\xfe stderr not utf-8\n");
+                let _ = stderr.flush();
+            }
+            out.text(&session_id, "ok");
+            "end_turn"
+        }
+        "deaf" => "end_turn",
+        "flood" => {
+            let waits = std::mem::take(&mut state.borrow_mut().flood);
+            let mut answered = 0;
+            for wait in waits {
+                if wait.await.is_ok_and(|v| v.get("outcome").is_some()) {
+                    answered += 1;
+                }
+            }
+            out.text(&session_id, &answered.to_string());
             "end_turn"
         }
         other => {
