@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::fs::{File, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -44,7 +44,7 @@ struct Inner {
     blind_start: u64,
     auto_open: bool,
     tokens: HashMap<String, String>,
-    log: File,
+    log: Box<dyn Write + Send>,
 }
 
 /// A shared, append-only room. Every read and write takes the one lock, so a
@@ -61,7 +61,11 @@ impl Room {
             .create(true)
             .append(true)
             .open(&log_path)?;
-        Ok(Self {
+        Ok(Self::with_log(log_path, Box::new(log)))
+    }
+
+    fn with_log(log_path: PathBuf, log: Box<dyn Write + Send>) -> Self {
+        Self {
             log_path,
             inner: Mutex::new(Inner {
                 events: Vec::new(),
@@ -72,7 +76,7 @@ impl Room {
                 tokens: HashMap::new(),
                 log,
             }),
-        })
+        }
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -129,7 +133,10 @@ impl Room {
         inner.push(event.clone())?;
         if inner.phase == Phase::Blind && inner.auto_open && inner.blind_done() {
             inner.phase = Phase::Open;
-            inner.system("Blind round complete: every reviewer has posted. The room is open.")?;
+            let notice = "Blind round complete: every reviewer has posted. The room is open.";
+            if let Err(err) = inner.system(notice) {
+                eprintln!("hive-room: post seq {seq} stored but the open notice failed: {err}");
+            }
         }
         Ok(event)
     }
@@ -431,4 +438,44 @@ fn now() -> f64 {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct FailAfter {
+        ok_writes: usize,
+    }
+
+    impl Write for FailAfter {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            if self.ok_writes == 0 {
+                return Err(io::Error::other("disk full"));
+            }
+            self.ok_writes -= 1;
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn stored_post_succeeds_even_if_the_auto_open_notice_fails() {
+        let room = Room::with_log(
+            PathBuf::from("unused"),
+            Box::new(FailAfter { ok_writes: 3 }),
+        );
+        room.add_seat("r1");
+        room.add_seat("r2");
+        let seats = BTreeSet::from(["r1".to_string(), "r2".to_string()]);
+        room.start_blind(&seats, true).unwrap();
+        room.append("r1", "post", "one", &[], &[]).unwrap();
+        let last = room.append("r2", "post", "two", &[], &[]);
+        assert_eq!(last.map(|e| e.seq).ok(), Some(3), "the post was stored");
+        assert_eq!(room.phase(), Phase::Open);
+        assert_eq!(room.len(), 3);
+    }
 }
