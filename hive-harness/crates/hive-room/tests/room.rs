@@ -70,6 +70,33 @@ fn paging_walks_every_event_once_with_since_and_end() {
 }
 
 #[test]
+fn index_pages_long_rooms() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    let line = "z".repeat(200);
+    for _ in 0..1_000 {
+        room.append("a", "post", &line, &[], &[]).unwrap();
+    }
+    let mut since = 0;
+    let mut seen = 0;
+    loop {
+        let page = call_tool(&room, "a", "room_index", &args(json!({"since": since}))).unwrap();
+        assert!(page.chars().count() <= PAGE_CHARS + 200, "{}", page.len());
+        let lines: Vec<&str> = page.lines().filter(|l| l.starts_with("seq ")).collect();
+        assert!(!lines.is_empty());
+        seen += lines.len();
+        match next_since(&page) {
+            Some(next) => {
+                assert!(page.contains("MORE: "), "{page}");
+                since = next;
+            }
+            None => break,
+        }
+    }
+    assert_eq!(seen, 1_000);
+}
+
+#[test]
 fn oversized_event_still_gets_its_own_page() {
     let (_dir, room) = room();
     room.add_seat("a");

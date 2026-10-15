@@ -48,8 +48,12 @@ pub fn tools() -> Vec<Tool> {
         Tool::new(
             "room_index",
             "One line per event you may see: seq, author, kind, addressees and its first \
-             line. Use it to find what to read; then room_read with since=<seq - 1>.",
-            schema(json!({"type": "object", "properties": {}})),
+             line. Use it to find what to read; then room_read with since=<seq - 1>. \
+             If it ends with 'MORE', call again with the `since` it gives.",
+            schema(json!({
+                "type": "object",
+                "properties": {"since": {"type": "integer", "minimum": 0}},
+            })),
         ),
         Tool::new(
             "room_post",
@@ -84,7 +88,10 @@ pub fn call_tool(room: &Room, seat: &str, name: &str, args: &JsonObject) -> Resu
             let since = args.get("since").and_then(as_u64).unwrap_or(0);
             Ok(room.read_page(seat, since))
         }
-        "room_index" => Ok(room.index(seat)),
+        "room_index" => {
+            let since = args.get("since").and_then(as_u64).unwrap_or(0);
+            Ok(room.index(seat, since))
+        }
         "room_post" => {
             let body = args
                 .get("body")

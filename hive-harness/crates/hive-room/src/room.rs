@@ -253,11 +253,12 @@ impl Room {
         text
     }
 
-    /// The `room_index` tool: one line per visible event.
-    pub fn index(&self, seat: &str) -> String {
+    /// The `room_index` tool: one line per visible event after `since`, paged
+    /// like [`Room::read_page`].
+    pub fn index(&self, seat: &str, since: u64) -> String {
         let inner = self.lock();
-        let lines: Vec<String> = inner
-            .visible(seat, 0)
+        let lines: Vec<(u64, String)> = inner
+            .visible(seat, since)
             .map(|e| {
                 let first: String = e
                     .body
@@ -273,7 +274,7 @@ impl Room {
                 } else {
                     format!(" -> {}", e.to.join(","))
                 };
-                format!(
+                let line = format!(
                     "seq {} {}/{}{} ({} chars): {}",
                     e.seq,
                     e.seat,
@@ -281,14 +282,35 @@ impl Room {
                     to,
                     e.body.chars().count(),
                     first
-                )
+                );
+                (e.seq, line)
             })
             .collect();
         if lines.is_empty() {
-            "(empty room)".into()
-        } else {
-            lines.join("\n")
+            return "(empty room)".into();
         }
+        let mut size = 0;
+        let mut page = Vec::new();
+        for (seq, line) in &lines {
+            let cost = line.chars().count() + 1;
+            if !page.is_empty() && size + cost > PAGE_CHARS {
+                break;
+            }
+            page.push((*seq, line.as_str()));
+            size += cost;
+        }
+        let mut text = page
+            .iter()
+            .map(|(_, line)| *line)
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Some((last, _)) = page.last().filter(|_| page.len() < lines.len()) {
+            text.push_str(&format!(
+                "\n\nMORE: {} more events. Call room_index with since={last} to continue.",
+                lines.len() - page.len()
+            ));
+        }
+        text
     }
 }
 
