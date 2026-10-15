@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -182,8 +182,8 @@ impl Shared {
     }
 
     async fn read_loop(self: Arc<Self>, stdout: ChildStdout) {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
+        let mut reader = BufReader::new(stdout);
+        while let Some(line) = next_line(&mut reader).await {
             let Ok(message) = serde_json::from_str::<Value>(&line) else {
                 self.log.line("stdout", &line);
                 continue;
@@ -338,8 +338,8 @@ impl Seat {
         let reader = tokio::spawn(shared.clone().read_loop(stdout));
         let errlog = shared.clone();
         let stderr_task = tokio::spawn(async move {
-            let mut lines = BufReader::new(stderr).lines();
-            while let Ok(Some(line)) = lines.next_line().await {
+            let mut reader = BufReader::new(stderr);
+            while let Some(line) = next_line(&mut reader).await {
                 errlog.log.line("stderr", &line);
             }
         });
@@ -622,6 +622,23 @@ impl Drop for Seat {
         signal_group(self.pgid, libc::SIGKILL);
         for task in &self.tasks {
             task.abort();
+        }
+    }
+}
+
+/// The next line, invalid UTF-8 replaced; `None` only at EOF or on an IO error.
+async fn next_line<R: AsyncBufRead + Unpin>(reader: &mut R) -> Option<String> {
+    let mut buf = Vec::new();
+    match reader.read_until(b'\n', &mut buf).await {
+        Ok(0) | Err(_) => None,
+        Ok(_) => {
+            if buf.last() == Some(&b'\n') {
+                buf.pop();
+            }
+            if buf.last() == Some(&b'\r') {
+                buf.pop();
+            }
+            Some(String::from_utf8_lossy(&buf).into_owned())
         }
     }
 }

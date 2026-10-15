@@ -382,3 +382,36 @@ async fn seats_use_the_room_over_http_as_themselves() {
     }
     server.shutdown().await;
 }
+
+#[tokio::test]
+async fn non_utf8_output_does_not_kill_the_seat() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut seat = Seat::start(config("bytes", dir.path()), options(dir.path()))
+        .await
+        .unwrap();
+    let turn = seat
+        .prompt(&script(json!({"op": "garbage"})), LONG)
+        .await
+        .unwrap();
+    assert_eq!(turn.text, "ok");
+    let turn = seat
+        .prompt(&script(json!({"op": "stderr", "text": "still here"})), LONG)
+        .await
+        .unwrap();
+    assert_eq!(turn.text, "still here");
+    let path = seat.log_path().to_path_buf();
+    seat.close().await;
+
+    let log = std::fs::read_to_string(path).unwrap();
+    let rows: Vec<Value> = log
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let line = |dir: &str, needle: &str| {
+        rows.iter()
+            .any(|r| r["dir"] == dir && r["line"].as_str().unwrap_or("").contains(needle))
+    };
+    assert!(line("stdout", "\u{fffd}\u{fffd} not utf-8"), "{log}");
+    assert!(line("stderr", "\u{fffd}\u{fffd} stderr not utf-8"), "{log}");
+    assert!(line("stderr", "still here"), "stderr drain survived: {log}");
+}
