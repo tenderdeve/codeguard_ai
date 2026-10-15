@@ -115,6 +115,7 @@ impl Room {
         }
         let seq = inner.events.len() as u64 + 1;
         let mut refs: Vec<u64> = re.iter().copied().filter(|&q| q > 0 && q < seq).collect();
+        refs.sort_unstable();
         refs.dedup();
         let event = Event {
             seq,

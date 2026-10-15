@@ -306,6 +306,21 @@ fn objection_targets_are_narrowed_to_known_other_seats() {
 }
 
 #[test]
+fn re_drops_non_adjacent_duplicates() {
+    let (_dir, room) = room();
+    room.add_seat("a");
+    room.add_seat("b");
+    for body in ["one", "two", "three"] {
+        room.append("b", "object", body, &["a".into()], &[])
+            .unwrap();
+    }
+    let e = room
+        .append("a", "answer", "x", &["b".into()], &[2, 1, 2, 3, 1])
+        .unwrap();
+    assert_eq!(e.re, [1, 2, 3]);
+}
+
+#[test]
 fn concurrent_posts_keep_seq_order_in_memory_and_on_disk() {
     let (dir, room) = room();
     let room = Arc::new(room);
