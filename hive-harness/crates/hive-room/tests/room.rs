@@ -146,6 +146,30 @@ fn blind_round_hides_peers_but_not_the_brief() {
 }
 
 #[test]
+fn second_blind_round_waits_for_posts_made_in_that_round() {
+    let (_dir, room) = room();
+    room.add_seat("r1");
+    room.add_seat("r2");
+    let seats = BTreeSet::from(["r1".to_string(), "r2".to_string()]);
+    room.start_blind(&seats, true).unwrap();
+    post(&room, "r1", json!({"body": "round1 r1"}));
+    post(&room, "r2", json!({"body": "round1 r2"}));
+    assert_eq!(room.phase(), Phase::Open);
+
+    room.start_blind(&seats, true).unwrap();
+    post(&room, "r1", json!({"body": "ROUND2 r1"}));
+    assert_eq!(room.phase(), Phase::Blind, "r2 has not posted in round 2");
+    let r2_view = call_tool(&room, "r2", "room_read", &args(json!({}))).unwrap();
+    assert!(!r2_view.contains("ROUND2 r1"), "{r2_view}");
+    assert!(r2_view.contains("round1 r1"), "earlier rounds stay visible");
+
+    post(&room, "r2", json!({"body": "ROUND2 r2"}));
+    assert_eq!(room.phase(), Phase::Open);
+    let r2_view = call_tool(&room, "r2", "room_read", &args(json!({}))).unwrap();
+    assert!(r2_view.contains("ROUND2 r1"));
+}
+
+#[test]
 fn manual_reveal_when_auto_open_is_off() {
     let (_dir, room) = room();
     room.add_seat("r1");

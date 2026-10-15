@@ -40,6 +40,8 @@ struct Inner {
     events: Vec<Event>,
     phase: Phase,
     blind_seats: BTreeSet<String>,
+    /// Last seq before the current blind round started.
+    blind_start: u64,
     auto_open: bool,
     tokens: HashMap<String, String>,
     log: File,
@@ -65,6 +67,7 @@ impl Room {
                 events: Vec::new(),
                 phase: Phase::Open,
                 blind_seats: BTreeSet::new(),
+                blind_start: 0,
                 auto_open: true,
                 tokens: HashMap::new(),
                 log,
@@ -133,6 +136,7 @@ impl Room {
     pub fn start_blind(&self, seats: &BTreeSet<String>, auto_open: bool) -> io::Result<()> {
         let mut inner = self.lock();
         inner.blind_seats = seats.clone();
+        inner.blind_start = inner.events.len() as u64;
         inner.auto_open = auto_open;
         inner.phase = Phase::Blind;
         let names: Vec<&str> = seats.iter().map(String::as_str).collect();
@@ -319,7 +323,13 @@ impl Inner {
     }
 
     fn blind_done(&self) -> bool {
-        self.blind_seats.is_subset(&self.posted_seats())
+        let posted: BTreeSet<&String> = self
+            .events
+            .iter()
+            .filter(|e| e.seq > self.blind_start && e.kind == "post")
+            .map(|e| &e.seat)
+            .collect();
+        self.blind_seats.iter().all(|s| posted.contains(s))
     }
 
     fn is_blind_for(&self, seat: &str) -> bool {
@@ -327,9 +337,15 @@ impl Inner {
     }
 
     fn visible<'a>(&'a self, seat: &'a str, since: u64) -> impl Iterator<Item = &'a Event> + 'a {
-        let blind = self.is_blind_for(seat);
+        let hidden_after = self.is_blind_for(seat).then_some(self.blind_start);
         self.events.iter().filter(move |e| {
-            e.seq > since && (!blind || e.seat == seat || PUBLIC_KINDS.contains(&e.kind.as_str()))
+            e.seq > since
+                && match hidden_after {
+                    Some(start) => {
+                        e.seq <= start || e.seat == seat || PUBLIC_KINDS.contains(&e.kind.as_str())
+                    }
+                    None => true,
+                }
         })
     }
 }
