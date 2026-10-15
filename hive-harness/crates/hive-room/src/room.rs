@@ -368,10 +368,39 @@ pub fn render(events: &[&Event]) -> String {
                 let re: Vec<String> = e.re.iter().map(u64::to_string).collect();
                 head.push_str(&format!(" re=\"{}\"", re.join(",")));
             }
-            format!("{head}>\n{}\n</room_event>", e.body)
+            format!("{head}>\n{}\n</room_event>", escape_tags(&e.body))
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// Neutralises `<room_event` and `</room_event` (any case, with spaces after
+/// `<` or `/`) so a body cannot close its own event or open a forged one.
+fn escape_tags(body: &str) -> String {
+    const TAG: &[u8] = b"room_event";
+    let bytes = body.as_bytes();
+    let mut out = String::with_capacity(body.len());
+    let mut copied = 0;
+    for (i, _) in body.match_indices('<') {
+        let mut j = i + 1;
+        let skip_space = |mut j: usize| {
+            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            j
+        };
+        j = skip_space(j);
+        if bytes.get(j) == Some(&b'/') {
+            j = skip_space(j + 1);
+        }
+        if bytes.len() >= j + TAG.len() && bytes[j..j + TAG.len()].eq_ignore_ascii_case(TAG) {
+            out.push_str(&body[copied..i]);
+            out.push_str("&lt;");
+            copied = i + 1;
+        }
+    }
+    out.push_str(&body[copied..]);
+    out
 }
 
 fn now() -> f64 {
