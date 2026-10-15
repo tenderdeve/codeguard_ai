@@ -415,3 +415,23 @@ async fn non_utf8_output_does_not_kill_the_seat() {
     assert!(line("stderr", "\u{fffd}\u{fffd} stderr not utf-8"), "{log}");
     assert!(line("stderr", "still here"), "stderr drain survived: {log}");
 }
+
+#[tokio::test]
+async fn reader_keeps_draining_while_the_agent_is_not_reading_stdin() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config("flood", dir.path());
+    cfg.cancel_grace = Duration::from_millis(100);
+    let mut seat = Seat::start(cfg, options(dir.path())).await.unwrap();
+    let turn = tokio::time::timeout(
+        LONG,
+        seat.prompt(
+            &script(json!({"op": "flood", "count": 3000})),
+            Duration::from_secs(10),
+        ),
+    )
+    .await
+    .expect("seat deadlocked")
+    .unwrap();
+    assert_eq!(turn.text, "3000");
+    seat.close().await;
+}

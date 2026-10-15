@@ -148,6 +148,13 @@ pub enum AcpError {
 
 type Reply = Result<Value, Value>;
 
+enum Outbound {
+    /// A serialised frame; `id` is the request it carries, if any.
+    Frame { line: String, id: Option<u64> },
+    /// Close stdin so the agent sees EOF.
+    Close,
+}
+
 #[derive(Default)]
 struct TurnState {
     chunks: Vec<String>,
@@ -157,7 +164,7 @@ struct TurnState {
 struct Shared {
     name: String,
     log: FrameLog,
-    stdin: tokio::sync::Mutex<Option<ChildStdin>>,
+    outbound: mpsc::UnboundedSender<Outbound>,
     pending: Mutex<HashMap<u64, oneshot::Sender<Reply>>>,
     turn: Mutex<TurnState>,
     cost: Mutex<f64>,
@@ -170,15 +177,47 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Shared {
-    async fn write(&self, message: &Value) -> bool {
+    /// Queues a frame for the writer task. Never blocks; false once the
+    /// writer is gone.
+    fn write(&self, message: &Value, id: Option<u64>) -> bool {
         self.log.frame("out", message);
         let mut line = message.to_string();
         line.push('\n');
-        let mut guard = self.stdin.lock().await;
-        let Some(stdin) = guard.as_mut() else {
-            return false;
-        };
-        stdin.write_all(line.as_bytes()).await.is_ok() && stdin.flush().await.is_ok()
+        self.outbound.send(Outbound::Frame { line, id }).is_ok()
+    }
+
+    fn close_stdin(&self) {
+        let _ = self.outbound.send(Outbound::Close);
+    }
+
+    /// The only task that touches stdin. A request whose frame cannot be
+    /// written is failed so its caller sees the seat as exited.
+    async fn write_loop(
+        self: Arc<Self>,
+        stdin: ChildStdin,
+        mut rx: mpsc::UnboundedReceiver<Outbound>,
+    ) {
+        let mut stdin = Some(stdin);
+        while let Some(item) = rx.recv().await {
+            match item {
+                Outbound::Close => stdin = None,
+                Outbound::Frame { line, id } => {
+                    let written = match stdin.as_mut() {
+                        Some(pipe) => {
+                            pipe.write_all(line.as_bytes()).await.is_ok()
+                                && pipe.flush().await.is_ok()
+                        }
+                        None => false,
+                    };
+                    if !written {
+                        stdin = None;
+                        if let Some(id) = id {
+                            lock(&self.pending).remove(&id);
+                        }
+                    }
+                }
+            }
+        }
     }
 
     async fn read_loop(self: Arc<Self>, stdout: ChildStdout) {
@@ -191,7 +230,7 @@ impl Shared {
             self.log.frame("in", &message);
             let method = message.get("method").and_then(Value::as_str);
             match (method, message.get("id")) {
-                (Some(method), Some(id)) => self.answer(method, id, &message).await,
+                (Some(method), Some(id)) => self.answer(method, id, &message),
                 (Some(_), None) => self.notify(&message),
                 (None, Some(id)) => {
                     let sender = id.as_u64().and_then(|id| lock(&self.pending).remove(&id));
@@ -252,7 +291,7 @@ impl Shared {
         }
     }
 
-    async fn answer(&self, method: &str, id: &Value, message: &Value) {
+    fn answer(&self, method: &str, id: &Value, message: &Value) {
         let reply = if method == "session/request_permission" {
             let options = message
                 .pointer("/params/options")
@@ -263,7 +302,7 @@ impl Shared {
         } else {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": method}})
         };
-        self.write(&reply).await;
+        self.write(&reply, None);
     }
 
     fn take_turn(&self, stop_reason: String) -> TurnResult {
@@ -325,10 +364,12 @@ impl Seat {
             .ok_or_else(|| AcpError::Exited { seat: name.clone() })?;
         let stdout = child.stdout.take().expect("stdout is piped");
         let stderr = child.stderr.take().expect("stderr is piped");
+        let stdin = child.stdin.take().expect("stdin is piped");
+        let (outbound, outbound_rx) = mpsc::unbounded_channel();
         let shared = Arc::new(Shared {
             name: name.clone(),
             log,
-            stdin: tokio::sync::Mutex::new(child.stdin.take()),
+            outbound,
             pending: Mutex::new(HashMap::new()),
             turn: Mutex::new(TurnState::default()),
             cost: Mutex::new(0.0),
@@ -336,6 +377,7 @@ impl Seat {
             updates: config.updates,
         });
         let reader = tokio::spawn(shared.clone().read_loop(stdout));
+        let writer = tokio::spawn(shared.clone().write_loop(stdin, outbound_rx));
         let errlog = shared.clone();
         let stderr_task = tokio::spawn(async move {
             let mut reader = BufReader::new(stderr);
@@ -353,7 +395,7 @@ impl Seat {
             model: None,
             cancel_grace: config.cancel_grace,
             kill_grace: config.kill_grace,
-            tasks: vec![reader, stderr_task],
+            tasks: vec![reader, writer, stderr_task],
         };
         seat.request(
             "initialize",
@@ -496,12 +538,10 @@ impl Seat {
     pub async fn prompt(&mut self, text: &str, timeout: Duration) -> Result<TurnResult, AcpError> {
         let session_id = self.require_session()?;
         *lock(&self.shared.turn) = TurnState::default();
-        let mut reply = self
-            .send_request(
-                "session/prompt",
-                json!({"sessionId": session_id, "prompt": [{"type": "text", "text": text}]}),
-            )
-            .await?;
+        let mut reply = self.send_request(
+            "session/prompt",
+            json!({"sessionId": session_id, "prompt": [{"type": "text", "text": text}]}),
+        )?;
         let outcome = match tokio::time::timeout(timeout, &mut reply).await {
             Ok(outcome) => outcome,
             Err(_) => {
@@ -532,19 +572,20 @@ impl Seat {
     /// Asks the agent to stop the running turn (`session/cancel` notification).
     pub async fn cancel(&self) {
         if let Some(session_id) = &self.session_id {
-            self.shared
-                .write(&json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}}))
-                .await;
+            self.shared.write(
+                &json!({"jsonrpc": "2.0", "method": "session/cancel", "params": {"sessionId": session_id}}),
+                None,
+            );
         }
     }
 
     /// Sends a request and waits for its reply, with no timeout.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, AcpError> {
-        let reply = self.send_request(method, params).await?;
+        let reply = self.send_request(method, params)?;
         self.settle(method, reply.await)
     }
 
-    async fn send_request(
+    fn send_request(
         &self,
         method: &str,
         params: Value,
@@ -552,10 +593,10 @@ impl Seat {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = oneshot::channel();
         lock(&self.shared.pending).insert(id, tx);
-        let sent = self
-            .shared
-            .write(&json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))
-            .await;
+        let sent = self.shared.write(
+            &json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
+            Some(id),
+        );
         if !sent {
             lock(&self.shared.pending).remove(&id);
             return Err(self.exited());
@@ -582,7 +623,7 @@ impl Seat {
     /// SIGTERM to the process group, up to `kill_grace` for the agent to exit,
     /// then SIGKILL to the group so stragglers that ignored SIGTERM die too.
     pub async fn close(mut self) {
-        self.shared.stdin.lock().await.take();
+        self.shared.close_stdin();
         if self.child.try_wait().ok().flatten().is_none() {
             signal_group(self.pgid, libc::SIGTERM);
             let _ = tokio::time::timeout(self.kill_grace, self.child.wait()).await;
@@ -593,7 +634,7 @@ impl Seat {
     async fn kill(&mut self) {
         signal_group(self.pgid, libc::SIGKILL);
         let _ = self.child.wait().await;
-        self.shared.stdin.lock().await.take();
+        self.shared.close_stdin();
         lock(&self.shared.pending).clear();
     }
 
