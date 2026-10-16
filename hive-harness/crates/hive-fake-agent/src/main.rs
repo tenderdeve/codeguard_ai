@@ -16,6 +16,9 @@
 //! - `deaf`: ends the turn, then never reads stdin again.
 //! - `flood {count}`: sends `count` permission requests without reading stdin
 //!   until all are written, then replies with how many were answered.
+//!
+//! With `HIVE_FAKE_IGNORE=<method>` in its environment the agent never answers
+//! that method.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -178,6 +181,9 @@ fn handle(state: &Shared, out: &Out, message: Value) {
         return;
     };
     let params = message.get("params").cloned().unwrap_or(Value::Null);
+    if std::env::var("HIVE_FAKE_IGNORE").is_ok_and(|m| m == method) {
+        return;
+    }
     match (method, id) {
         ("initialize", Some(id)) => out.reply(
             &id,
