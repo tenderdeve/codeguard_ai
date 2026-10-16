@@ -13,6 +13,19 @@ reaches parity.
 
 `cargo test --workspace` runs everything with no agent CLI, login or network.
 
+## Known gaps
+
+Found in review, deliberately left for later:
+
+- **Seq gaps leak hidden-post counts in the blind round.** Seqs are global, so a blind
+  seat that sees seq 4 then seq 7 knows two hidden events landed in between.
+- **Objections to blind seats stay invisible until reveal.** An `object` addressed to a
+  seat that is still blind is hidden from it like any other peer post, so it cannot
+  answer until the round opens.
+- **External cancel while a prompt is in flight.** `Seat::prompt` takes `&mut self`, so
+  another task cannot call `cancel()` on the same seat mid-turn; only the prompt's own
+  timeout cancels.
+
 ## Next
 
 1. conductor: episode loop, phases, host decisions, timeline (`hive/conductor.py`)
