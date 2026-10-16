@@ -5,3 +5,5 @@ targets/*/out/
 targets/*/cache/
 targets/*/lib/
 targets/*/test/hive/
+
+target/
