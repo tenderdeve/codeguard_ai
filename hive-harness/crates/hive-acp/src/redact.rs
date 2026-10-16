@@ -2,20 +2,37 @@ use serde_json::Value;
 
 pub const REDACTED: &str = "[REDACTED]";
 
+const SECRET_PARTS: &[&str] = &[
+    "token",
+    "apikey",
+    "secret",
+    "password",
+    "passwd",
+    "auth",
+    "cookie",
+    "credential",
+    "privatekey",
+];
+
+/// Whether a key or header name names a secret. Case, `-` and `_` are
+/// ignored, so `apiKey`, `API_KEY` and `x-api-key` all match. Token counts
+/// (`inputTokens`) and `author` do not.
 fn is_secret_key(key: &str) -> bool {
-    let key = key.to_ascii_lowercase();
-    matches!(
-        key.as_str(),
-        "authorization" | "proxy-authorization" | "x-api-key" | "api-key" | "cookie"
-    ) || key.contains("api_key")
-        || key.contains("auth_token")
-        || key.contains("secret")
-        || key.contains("password")
+    let key: String = key
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_'))
+        .map(|c| c.to_ascii_lowercase())
+        .collect();
+    if key.ends_with("tokens") || key == "author" || key == "authors" {
+        return false;
+    }
+    SECRET_PARTS.iter().any(|part| key.contains(part))
 }
 
-/// Redacts secrets in place: values under secret-looking keys, the `value` of
-/// `{"name": "Authorization", "value": ...}` header pairs (the shape ACP uses
-/// for `mcpServers[].headers`), and any `Bearer <token>` inside a string.
+/// Redacts secrets in place: scalar values under secret-looking keys, the
+/// `value` of `{"name": "Authorization", "value": ...}` pairs (the shape ACP
+/// uses for `mcpServers[].headers` and `mcpServers[].env`), and any
+/// `Bearer <token>` inside a string.
 pub fn redact_value(value: &mut Value) {
     match value {
         Value::Object(map) => {
@@ -25,7 +42,7 @@ pub fn redact_value(value: &mut Value) {
                 .is_some_and(is_secret_key);
             for (key, child) in map.iter_mut() {
                 let secret = is_secret_key(key) || (named_secret && key == "value");
-                if secret && !child.is_null() {
+                if secret && (child.is_string() || child.is_number()) {
                     *child = Value::String(REDACTED.into());
                 } else {
                     redact_value(child);
@@ -79,6 +96,42 @@ pub fn redact_bearer(text: &str) -> Option<String> {
     Some(out)
 }
 
+/// A copy of `argv` with secrets replaced: `--key=value` and `KEY=value`
+/// values, `Name: value` header values, the argument after a secret flag
+/// such as `--token`, and any `Bearer <token>`.
+pub fn redact_argv(argv: &[String]) -> Vec<String> {
+    let mut out = Vec::with_capacity(argv.len());
+    let mut redact_next = false;
+    for arg in argv {
+        if std::mem::take(&mut redact_next) {
+            out.push(REDACTED.to_string());
+            continue;
+        }
+        if let Some((key, _)) = arg.split_once('=')
+            && is_secret_key(key.trim_start_matches('-'))
+        {
+            out.push(format!("{key}={REDACTED}"));
+        } else if let Some((name, _)) = arg.split_once(':')
+            && is_secret_key(name)
+        {
+            out.push(format!("{name}: {REDACTED}"));
+        } else if arg.starts_with('-') && is_secret_key(arg.trim_start_matches('-')) {
+            redact_next = true;
+            out.push(arg.clone());
+        } else {
+            out.push(redact_bearer(arg).unwrap_or_else(|| arg.clone()));
+        }
+    }
+    out
+}
+
+/// A redacted copy of `value`.
+pub fn redacted(value: &Value) -> Value {
+    let mut value = value.clone();
+    redact_value(&mut value);
+    value
+}
+
 fn is_token_end(byte: u8) -> bool {
     byte.is_ascii_whitespace() || matches!(byte, b'"' | b'\'' | b',' | b';' | b'\\' | b'}' | b']')
 }
@@ -128,5 +181,58 @@ mod tests {
         assert!(!text.contains("sk-1"), "{text}");
         assert!(text.contains("keep"));
         assert!(text.contains("/h"));
+    }
+
+    #[test]
+    fn key_spellings_and_env_pairs() {
+        let mut frame = json!({
+            "apiKey": "k-camel",
+            "accessToken": "k-access",
+            "token": "k-bare",
+            "access_token": "k-snake",
+            "X-Auth-Token": "k-header",
+            "clientSecret": "k-secret",
+            "db-password": "k-pw",
+            "usage": {"inputTokens": 12, "outputTokens": 3},
+            "mcpServers": [{
+                "name": "gh",
+                "command": "gh-mcp",
+                "env": [
+                    {"name": "GITHUB_TOKEN", "value": "k-env"},
+                    {"name": "LOG_LEVEL", "value": "debug"}
+                ],
+                "headers": [{"name": "X-Auth-Token", "value": "k-pair"}]
+            }]
+        });
+        redact_value(&mut frame);
+        let text = frame.to_string();
+        assert!(!text.contains("k-"), "{text}");
+        assert!(text.contains("debug"));
+        assert_eq!(frame["usage"]["inputTokens"], 12, "numbers are not secrets");
+        assert_eq!(frame["mcpServers"][0]["name"], "gh");
+    }
+
+    #[test]
+    fn argv_secrets() {
+        let argv: Vec<String> = [
+            "agent",
+            "--api-key=k-eq",
+            "--token",
+            "k-next",
+            "GITHUB_TOKEN=k-env",
+            "--header",
+            "Authorization: Bearer k-bearer",
+            "--verbose",
+            "file.txt",
+        ]
+        .map(String::from)
+        .to_vec();
+        let clean = redact_argv(&argv);
+        let text = clean.join(" ");
+        assert!(!text.contains("k-"), "{text}");
+        assert_eq!(clean[0], "agent");
+        assert_eq!(clean[1], "--api-key=[REDACTED]");
+        assert_eq!(clean[2], "--token");
+        assert_eq!(clean[7..], ["--verbose", "file.txt"]);
     }
 }

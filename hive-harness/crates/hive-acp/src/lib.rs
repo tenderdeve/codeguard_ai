@@ -10,7 +10,7 @@ use std::path::PathBuf;
 
 pub use env::{SCRUBBED_ENV, plan_env};
 pub use log::FrameLog;
-pub use redact::{REDACTED, redact_bearer, redact_value};
+pub use redact::{REDACTED, redact_argv, redact_bearer, redact_value, redacted};
 pub use seat::{
     AcpError, PermissionPolicy, Seat, SeatConfig, SeatUpdate, SessionOptions, TurnResult,
 };
