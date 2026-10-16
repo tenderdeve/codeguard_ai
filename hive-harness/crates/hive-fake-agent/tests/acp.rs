@@ -435,3 +435,37 @@ async fn reader_keeps_draining_while_the_agent_is_not_reading_stdin() {
     assert_eq!(turn.text, "3000");
     seat.close().await;
 }
+
+#[tokio::test]
+async fn prompt_timeout_covers_a_write_the_agent_never_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut seat = Seat::start(config("deaf", dir.path()), options(dir.path()))
+        .await
+        .unwrap();
+    let agent = seat.pid();
+    seat.prompt(&script(json!({"op": "deaf"})), LONG)
+        .await
+        .unwrap();
+    let huge = "x".repeat(4 << 20);
+    let started = Instant::now();
+    let err = tokio::time::timeout(LONG, seat.prompt(&huge, Duration::from_millis(300)))
+        .await
+        .expect("prompt blocked past its timeout")
+        .unwrap_err();
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(
+        matches!(
+            err,
+            AcpError::Timeout {
+                cancelled: false,
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert!(wait_dead(agent).await, "agent survived");
+}
