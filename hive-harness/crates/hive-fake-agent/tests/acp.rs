@@ -469,3 +469,26 @@ async fn prompt_timeout_covers_a_write_the_agent_never_reads() {
     );
     assert!(wait_dead(agent).await, "agent survived");
 }
+
+#[tokio::test]
+async fn startup_requests_time_out() {
+    let dir = tempfile::tempdir().unwrap();
+    for method in ["initialize", "session/new", "session/set_config_option"] {
+        let mut cfg = config("slow", dir.path());
+        cfg.startup_timeout = Duration::from_millis(300);
+        cfg.env.insert("HIVE_FAKE_IGNORE".into(), method.into());
+        let mut opts = options(dir.path());
+        opts.model_hint = Some("opus".into());
+        let started = Instant::now();
+        let err = tokio::time::timeout(LONG, Seat::start(cfg, opts))
+            .await
+            .unwrap_or_else(|_| panic!("{method} hung past the startup timeout"))
+            .err()
+            .unwrap();
+        assert!(started.elapsed() < Duration::from_secs(5));
+        match err {
+            AcpError::StartupTimeout { method: m, .. } => assert_eq!(m, method),
+            other => panic!("{method}: expected StartupTimeout, got {other}"),
+        }
+    }
+}

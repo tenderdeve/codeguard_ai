@@ -80,6 +80,9 @@ pub struct SeatConfig {
     pub cancel_grace: Duration,
     /// Between SIGTERM and SIGKILL when closing.
     pub kill_grace: Duration,
+    /// Bound on each startup request: `initialize`, `session/new` and the
+    /// model switch.
+    pub startup_timeout: Duration,
     pub updates: Option<mpsc::UnboundedSender<SeatUpdate>>,
 }
 
@@ -93,6 +96,7 @@ impl SeatConfig {
             permission: PermissionPolicy::default(),
             cancel_grace: Duration::from_secs(30),
             kill_grace: Duration::from_secs(10),
+            startup_timeout: Duration::from_secs(120),
             updates: None,
         }
     }
@@ -135,6 +139,12 @@ pub enum AcpError {
         /// seat is still usable; false when the seat had to be killed.
         cancelled: bool,
         partial: TurnResult,
+    },
+    #[error("{seat}: {method} got no reply within {after:?}")]
+    StartupTimeout {
+        seat: String,
+        method: String,
+        after: Duration,
     },
     #[error("{seat}: no model matching {hint:?} in {available:?}")]
     NoModel {
@@ -331,6 +341,7 @@ pub struct Seat {
     model: Option<String>,
     cancel_grace: Duration,
     kill_grace: Duration,
+    startup_timeout: Duration,
     tasks: Vec<JoinHandle<()>>,
 }
 
@@ -399,9 +410,10 @@ impl Seat {
             model: None,
             cancel_grace: config.cancel_grace,
             kill_grace: config.kill_grace,
+            startup_timeout: config.startup_timeout,
             tasks: vec![reader, writer, stderr_task],
         };
-        seat.request(
+        seat.startup_request(
             "initialize",
             json!({
                 "protocolVersion": 1,
@@ -424,7 +436,7 @@ impl Seat {
         if let Some(meta) = options.meta {
             params["_meta"] = meta;
         }
-        let session = self.request("session/new", params).await?;
+        let session = self.startup_request("session/new", params).await?;
         let session_id = session
             .get("sessionId")
             .and_then(Value::as_str)
@@ -527,7 +539,7 @@ impl Seat {
             });
         };
         let session_id = self.require_session()?;
-        self.request(
+        self.startup_request(
             "session/set_config_option",
             json!({"sessionId": session_id, "configId": "model", "value": choice}),
         )
@@ -542,7 +554,7 @@ impl Seat {
     pub async fn prompt(&mut self, text: &str, timeout: Duration) -> Result<TurnResult, AcpError> {
         let session_id = self.require_session()?;
         *lock(&self.shared.turn) = TurnState::default();
-        let mut reply = self.send_request(
+        let (_, mut reply) = self.send_request(
             "session/prompt",
             json!({"sessionId": session_id, "prompt": [{"type": "text", "text": text}]}),
         )?;
@@ -585,15 +597,30 @@ impl Seat {
 
     /// Sends a request and waits for its reply, with no timeout.
     pub async fn request(&self, method: &str, params: Value) -> Result<Value, AcpError> {
-        let reply = self.send_request(method, params)?;
+        let (_, reply) = self.send_request(method, params)?;
         self.settle(method, reply.await)
+    }
+
+    async fn startup_request(&self, method: &str, params: Value) -> Result<Value, AcpError> {
+        let (id, reply) = self.send_request(method, params)?;
+        match tokio::time::timeout(self.startup_timeout, reply).await {
+            Ok(outcome) => self.settle(method, outcome),
+            Err(_) => {
+                lock(&self.shared.pending).remove(&id);
+                Err(AcpError::StartupTimeout {
+                    seat: self.name().to_string(),
+                    method: method.to_string(),
+                    after: self.startup_timeout,
+                })
+            }
+        }
     }
 
     fn send_request(
         &self,
         method: &str,
         params: Value,
-    ) -> Result<oneshot::Receiver<Reply>, AcpError> {
+    ) -> Result<(u64, oneshot::Receiver<Reply>), AcpError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
         let (tx, rx) = oneshot::channel();
         lock(&self.shared.pending).insert(id, tx);
@@ -605,7 +632,7 @@ impl Seat {
             lock(&self.shared.pending).remove(&id);
             return Err(self.exited());
         }
-        Ok(rx)
+        Ok((id, rx))
     }
 
     fn settle(
