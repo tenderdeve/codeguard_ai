@@ -13,6 +13,7 @@ use tokio::task::JoinHandle;
 
 use crate::env::plan_env;
 use crate::log::FrameLog;
+use crate::redact::{redact_argv, redacted};
 
 /// How a seat answers `session/request_permission`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -114,13 +115,13 @@ pub struct SessionOptions {
 
 #[derive(Debug, thiserror::Error)]
 pub enum AcpError {
-    #[error("{seat}: cannot spawn {command:?}: {source}")]
+    #[error("{seat}: cannot spawn {:?}: {source}", redact_argv(.command))]
     Spawn {
         seat: String,
         command: Vec<String>,
         source: std::io::Error,
     },
-    #[error("{seat}: {method} failed: {error}")]
+    #[error("{seat}: {method} failed: {}", redacted(.error))]
     Rpc {
         seat: String,
         method: String,
@@ -742,6 +743,25 @@ mod tests {
     fn sh_agent(dir: &std::path::Path) -> SeatConfig {
         let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; cat >/dev/null"#;
         SeatConfig::new("sh", vec!["sh".into(), "-c".into(), script.into()], dir)
+    }
+
+    #[test]
+    fn error_display_redacts_secrets() {
+        let rpc = AcpError::Rpc {
+            seat: "s".into(),
+            method: "session/new".into(),
+            error: json!({"code": -1, "message": "bad", "data": {"apiKey": "k-rpc", "detail": "Bearer k-bear"}}),
+        };
+        let spawn = AcpError::Spawn {
+            seat: "s".into(),
+            command: vec!["agent".into(), "--token".into(), "k-argv".into()],
+            source: std::io::Error::other("nope"),
+        };
+        for err in [rpc, spawn] {
+            let text = err.to_string();
+            assert!(!text.contains("k-"), "{text}");
+            assert!(text.contains("[REDACTED]"), "{text}");
+        }
     }
 
     #[tokio::test]
