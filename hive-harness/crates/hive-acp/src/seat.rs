@@ -322,6 +322,9 @@ pub struct Seat {
     shared: Arc<Shared>,
     child: Child,
     pgid: i32,
+    /// Set once the group has been SIGKILLed and its leader reaped; the pgid
+    /// may then be reused by an unrelated process group.
+    group_gone: bool,
     next_id: AtomicU64,
     session_id: Option<String>,
     session: Value,
@@ -389,6 +392,7 @@ impl Seat {
             shared,
             child,
             pgid,
+            group_gone: false,
             next_id: AtomicU64::new(0),
             session_id: None,
             session: Value::Null,
@@ -625,17 +629,27 @@ impl Seat {
     pub async fn close(mut self) {
         self.shared.close_stdin();
         if self.child.try_wait().ok().flatten().is_none() {
-            signal_group(self.pgid, libc::SIGTERM);
+            self.signal(libc::SIGTERM);
             let _ = tokio::time::timeout(self.kill_grace, self.child.wait()).await;
         }
         self.kill().await;
     }
 
     async fn kill(&mut self) {
-        signal_group(self.pgid, libc::SIGKILL);
+        self.signal(libc::SIGKILL);
         let _ = self.child.wait().await;
+        self.group_gone = true;
         self.shared.close_stdin();
         lock(&self.shared.pending).clear();
+    }
+
+    /// Signals the seat's process group; false when it was not signalled.
+    fn signal(&self, signal: i32) -> bool {
+        if self.group_gone {
+            return false;
+        }
+        signal_group(self.pgid, signal);
+        true
     }
 
     fn require_session(&self) -> Result<String, AcpError> {
@@ -660,7 +674,7 @@ impl Seat {
 
 impl Drop for Seat {
     fn drop(&mut self) {
-        signal_group(self.pgid, libc::SIGKILL);
+        self.signal(libc::SIGKILL);
         for task in &self.tasks {
             task.abort();
         }
@@ -691,5 +705,29 @@ fn signal_group(pgid: i32, signal: i32) {
         unsafe {
             libc::killpg(pgid, signal);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sh_agent(dir: &std::path::Path) -> SeatConfig {
+        let script = r#"read l; echo '{"jsonrpc":"2.0","id":1,"result":{}}'; cat >/dev/null"#;
+        SeatConfig::new("sh", vec!["sh".into(), "-c".into(), script.into()], dir)
+    }
+
+    #[tokio::test]
+    async fn a_reaped_group_is_never_signalled_again() {
+        let dir = std::env::temp_dir().join(format!("hive-acp-pgid-{}", std::process::id()));
+        let mut seat = Seat::spawn(sh_agent(&dir)).await.unwrap();
+        assert!(seat.signal(0), "live group can be signalled");
+        seat.kill().await;
+        assert!(
+            !seat.signal(libc::SIGKILL),
+            "pgid may already belong to someone else"
+        );
+        drop(seat);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }
