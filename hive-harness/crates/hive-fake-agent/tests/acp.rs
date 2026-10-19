@@ -492,3 +492,28 @@ async fn startup_requests_time_out() {
         }
     }
 }
+
+#[tokio::test]
+async fn script_file_rules_answer_plain_prompts_in_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        json!([
+            {"match": "plan", "times": 1, "script": {"op": "echo", "text": "first plan"}},
+            {"match": "plan", "script": {"op": "echo", "text": "later plan"}},
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    let mut cfg = config("rules", dir.path());
+    cfg.env
+        .insert("HIVE_FAKE_SCRIPT".into(), rules.display().to_string());
+    let mut seat = Seat::start(cfg, options(dir.path())).await.unwrap();
+    let mut said = Vec::new();
+    for text in ["make a plan", "plan again", "something else"] {
+        said.push(seat.prompt(text, LONG).await.unwrap().text);
+    }
+    assert_eq!(said, ["first plan", "later plan", "something else"]);
+    seat.close().await;
+}
