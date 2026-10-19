@@ -187,7 +187,7 @@ fn blind_round_hides_peers_but_not_the_brief() {
     assert_eq!(room.phase(), Phase::Open);
     let r2_view = call_tool(&room, "r2", "room_read", &args(json!({}))).unwrap();
     assert!(r2_view.contains("r1 finding"));
-    assert!(r2_view.contains("every reviewer has posted"));
+    assert!(r2_view.contains("every blind seat has posted"));
     assert!(!r2_view.contains("(blind round:"));
 }
 
