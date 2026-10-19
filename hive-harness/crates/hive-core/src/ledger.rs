@@ -1,0 +1,298 @@
+//! Ledgers: a list of JSON entries a seat emits, and the check that every
+//! entry is accounted for in a later text.
+
+use regex::Regex;
+use serde_json::Value;
+
+use crate::jsonscan;
+use crate::playbook::PhaseSpec;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct LedgerSpec {
+    pub key: String,
+    pub id_field: String,
+    pub required: Vec<String>,
+    pub rank_field: Option<String>,
+    /// Highest first, compared case-insensitively.
+    pub rank_order: Vec<String>,
+    pub support_field: Option<String>,
+}
+
+impl LedgerSpec {
+    pub fn from_phase(phase: &PhaseSpec) -> Self {
+        Self {
+            key: phase.key.clone().unwrap_or_else(|| "items".into()),
+            id_field: phase.id_field.clone().unwrap_or_else(|| "id".into()),
+            required: phase.required.clone(),
+            rank_field: phase.rank_field.clone(),
+            rank_order: phase.rank_order.iter().map(|r| r.to_lowercase()).collect(),
+            support_field: phase.support_field.clone(),
+        }
+    }
+
+    fn rank_of(&self, word: &str) -> Option<usize> {
+        let word = word.to_lowercase();
+        self.rank_order.iter().position(|r| *r == word)
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Parsed {
+    pub entries: Vec<Value>,
+    /// Why entries were dropped.
+    pub dropped: Vec<String>,
+}
+
+pub fn id_of(entry: &Value, spec: &LedgerSpec) -> Option<String> {
+    match entry.get(&spec.id_field)? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    }
+}
+
+/// Entries from a reply, or `None` when no list could be found at all.
+/// Entries that are not objects, lack a required field or repeat an id are
+/// dropped and reported. With a rank field, entries are ordered by rank
+/// (unknown ranks last), stable otherwise.
+pub fn parse(text: &str, spec: &LedgerSpec) -> Option<Parsed> {
+    let items = jsonscan::list_under(text, &spec.key)?;
+    let mut parsed = Parsed::default();
+    let mut ids = std::collections::BTreeSet::new();
+    for (i, item) in items.into_iter().enumerate() {
+        if !item.is_object() {
+            parsed.dropped.push(format!("entry {i}: not an object"));
+            continue;
+        }
+        let Some(id) = id_of(&item, spec) else {
+            parsed
+                .dropped
+                .push(format!("entry {i}: no {:?}", spec.id_field));
+            continue;
+        };
+        let missing: Vec<&str> = spec
+            .required
+            .iter()
+            .filter(|f| item.get(f.as_str()).is_none_or(Value::is_null))
+            .map(String::as_str)
+            .collect();
+        if !missing.is_empty() {
+            parsed
+                .dropped
+                .push(format!("{id}: missing {}", missing.join(", ")));
+            continue;
+        }
+        if !ids.insert(id.clone()) {
+            parsed.dropped.push(format!("{id}: duplicate id"));
+            continue;
+        }
+        parsed.entries.push(item);
+    }
+    if let Some(field) = &spec.rank_field {
+        let rank = |e: &Value| {
+            e.get(field)
+                .and_then(Value::as_str)
+                .and_then(|r| spec.rank_of(r))
+                .unwrap_or(usize::MAX)
+        };
+        parsed.entries.sort_by_key(rank);
+    }
+    Some(parsed)
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct CheckSpec {
+    pub section: Option<String>,
+    pub reject_marker: Option<String>,
+    pub min_support: usize,
+}
+
+impl CheckSpec {
+    pub fn from_phase(phase: &PhaseSpec) -> Self {
+        Self {
+            section: phase.section.clone(),
+            reject_marker: phase.reject_marker.clone(),
+            min_support: phase.min_support.unwrap_or(2),
+        }
+    }
+}
+
+fn word(text: &str) -> Regex {
+    Regex::new(&format!(
+        r"(?i)(^|[^A-Za-z0-9_]){}($|[^A-Za-z0-9_])",
+        regex::escape(text)
+    ))
+    .expect("escaped pattern")
+}
+
+/// Ledger entries `text` does not account for, one description each.
+///
+/// An entry is accounted for when a line in the checked section names its
+/// id. With `reject_marker`, a line that rejects the entry must carry
+/// evidence (a backtick quote or a number). With a rank field, a line that
+/// ranks an entry below its ledger rank needs evidence too when at least
+/// `min_support` seats backed it.
+pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpec) -> Vec<String> {
+    let section = match &check.section {
+        Some(marker) => text.rsplit_once(marker.as_str()).map_or("", |(_, s)| s),
+        None => text,
+    };
+    let labels = Regex::new(r"\b[A-Za-z]+-?\d+\b").expect("static pattern");
+    let quoted = Regex::new(r"`[^`]+`|\d").expect("static pattern");
+    let mut out = Vec::new();
+    for entry in entries {
+        let Some(id) = id_of(entry, ledger) else {
+            continue;
+        };
+        let pattern = word(&id);
+        let Some(line) = section.lines().find(|l| pattern.is_match(l)) else {
+            out.push(format!("{id} (missing)"));
+            continue;
+        };
+        let after = line.split_once("->").map_or_else(
+            || pattern.replace(line, " ").into_owned(),
+            |(_, r)| r.to_string(),
+        );
+        let rest = labels.replace_all(&after, "");
+        let evidence = quoted.is_match(&rest);
+        if let Some(marker) = &check.reject_marker
+            && line.to_lowercase().contains(&marker.to_lowercase())
+        {
+            if !evidence {
+                out.push(format!("{id} (rejected without a quote or numbers)"));
+            }
+            continue;
+        }
+        let Some(field) = &ledger.rank_field else {
+            continue;
+        };
+        let want = entry
+            .get(field)
+            .and_then(Value::as_str)
+            .and_then(|r| ledger.rank_of(r));
+        let found = ledger
+            .rank_order
+            .iter()
+            .enumerate()
+            .filter_map(|(i, r)| word(r).find(line).map(|m| (m.start(), i)))
+            .min()
+            .map(|(_, i)| i);
+        let support = ledger
+            .support_field
+            .as_ref()
+            .and_then(|f| entry.get(f))
+            .and_then(Value::as_array)
+            .map_or(0, Vec::len);
+        if let (Some(want), Some(found)) = (want, found)
+            && found > want
+            && support >= check.min_support
+            && !evidence
+        {
+            let rank = &ledger.rank_order[want];
+            out.push(format!(
+                "{id} (ranked below the ledger's {rank} without a quote or numbers)"
+            ));
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn spec() -> LedgerSpec {
+        LedgerSpec {
+            key: "items".into(),
+            id_field: "id".into(),
+            required: vec!["title".into()],
+            rank_field: Some("weight".into()),
+            rank_order: vec!["must".into(), "should".into(), "could".into()],
+            support_field: Some("backed_by".into()),
+        }
+    }
+
+    #[test]
+    fn parse_drops_bad_entries_and_sorts_by_rank() {
+        let text = r#"Here you go:
+```json
+{"items": [
+  {"id": "P1", "title": "a", "weight": "could"},
+  {"id": "P2", "title": "b", "weight": "must"},
+  {"id": "P2", "title": "dup"},
+  {"id": "P3"},
+  {"title": "no id"},
+  7
+]}
+```
+Hope that {helps}."#;
+        let parsed = parse(text, &spec()).unwrap();
+        let ids: Vec<_> = parsed.entries.iter().map(|e| e["id"].clone()).collect();
+        assert_eq!(ids, [json!("P2"), json!("P1")]);
+        assert_eq!(
+            parsed.dropped,
+            [
+                "P2: duplicate id",
+                "P3: missing title",
+                "entry 4: no \"id\"",
+                "entry 5: not an object"
+            ]
+        );
+    }
+
+    #[test]
+    fn parse_without_any_list_is_none() {
+        assert!(parse("I could not build it.", &spec()).is_none());
+    }
+
+    #[test]
+    fn gaps_cover_missing_rejected_and_demoted_entries() {
+        let entries = vec![
+            json!({"id": "P1", "weight": "must", "backed_by": ["a", "b"]}),
+            json!({"id": "P2", "weight": "must", "backed_by": ["a", "b"]}),
+            json!({"id": "P3", "weight": "should"}),
+            json!({"id": "P4", "weight": "should"}),
+            json!({"id": "P10", "weight": "could"}),
+        ];
+        let report = "body mentions P4 but only above the section\n\
+                      ACCOUNTING\n\
+                      P1 -> item-2 could\n\
+                      P2 -> item-3 could: `retry() already exists`\n\
+                      P3 -> REJECTED: it is fine\n\
+                      P10 -> item-1 could";
+        let check = CheckSpec {
+            section: Some("ACCOUNTING".into()),
+            reject_marker: Some("rejected".into()),
+            min_support: 2,
+        };
+        assert_eq!(
+            gaps(&entries, report, &spec(), &check),
+            [
+                "P1 (ranked below the ledger's must without a quote or numbers)",
+                "P3 (rejected without a quote or numbers)",
+                "P4 (missing)",
+            ]
+        );
+    }
+
+    #[test]
+    fn ids_match_whole_words_only() {
+        let entries = vec![json!({"id": "P1"})];
+        let check = CheckSpec {
+            section: None,
+            reject_marker: None,
+            min_support: 2,
+        };
+        let plain = LedgerSpec {
+            rank_field: None,
+            rank_order: vec![],
+            ..spec()
+        };
+        assert_eq!(
+            gaps(&entries, "see P10 and P11", &plain, &check),
+            ["P1 (missing)"]
+        );
+        assert!(gaps(&entries, "see (P1).", &plain, &check).is_empty());
+    }
+}

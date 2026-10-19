@@ -3,6 +3,7 @@
 //! share one room.
 
 pub mod jsonscan;
+pub mod ledger;
 mod playbook;
 pub mod template;
 mod validate;
