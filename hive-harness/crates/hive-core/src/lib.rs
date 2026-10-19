@@ -5,9 +5,11 @@
 pub mod jsonscan;
 mod playbook;
 pub mod template;
+mod validate;
 
 pub use playbook::{
     AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,
     LoadError, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, RunDefaults, SCHEMA, SeatSettings,
     SeatSpec, allowed_fields,
 };
+pub use validate::{Validation, validate};
