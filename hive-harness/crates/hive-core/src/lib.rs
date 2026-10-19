@@ -3,3 +3,5 @@
 //! share one room.
 
 pub mod template;
+
+pub mod jsonscan;
