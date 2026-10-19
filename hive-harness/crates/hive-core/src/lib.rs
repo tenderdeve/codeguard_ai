@@ -2,6 +2,12 @@
 //! an ordered list of phases; [`run`] plays them against ACP agents that
 //! share one room.
 
+pub mod jsonscan;
+mod playbook;
 pub mod template;
 
-pub mod jsonscan;
+pub use playbook::{
+    AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,
+    LoadError, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, RunDefaults, SCHEMA, SeatSettings,
+    SeatSpec, allowed_fields,
+};

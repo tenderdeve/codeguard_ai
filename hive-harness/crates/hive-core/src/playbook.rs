@@ -1,0 +1,687 @@
+//! The `hive.playbook/1` schema: seats, roles, prompt templates and an
+//! ordered list of phases, loaded from TOML.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::template::Template;
+
+pub const SCHEMA: &str = "hive.playbook/1";
+
+pub const DEFAULT_WRAP_UP: &str = "Time is up for this turn. Stop starting new work. Using only \
+what you already have, finish what this turn asked for now: post your result to the room and \
+mark anything unfinished as unfinished. Then reply \"done\".";
+
+pub const DEFAULT_REPAIR: &str = "Your last reply could not be read as JSON. Reply again with \
+ONLY the JSON object, no prose and no code fence.";
+
+pub const PHASE_KINDS: &[&str] = &[
+    "prompt", "blind", "round", "discuss", "ledger", "report", "check",
+];
+
+#[derive(Debug, thiserror::Error)]
+pub enum LoadError {
+    #[error("cannot read {path}: {source}")]
+    Io {
+        path: PathBuf,
+        source: std::io::Error,
+    },
+    #[error("{path}: {message}")]
+    Parse { path: PathBuf, message: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentPreset {
+    Claude,
+    Codex,
+}
+
+/// How a seat's card reaches the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CardMode {
+    /// `session/new._meta.systemPrompt.append` (claude-agent-acp).
+    System,
+    /// Prepended to the seat's first prompt.
+    Prompt,
+}
+
+/// Settings a seat inherits: playbook defaults, then its role, then itself.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeatSettings {
+    pub agent: Option<AgentPreset>,
+    pub command: Option<Vec<String>>,
+    pub model: Option<String>,
+    pub fallback_model: Option<String>,
+    pub card: Option<String>,
+    pub card_file: Option<PathBuf>,
+    pub card_mode: Option<CardMode>,
+    /// Seconds.
+    pub turn_timeout: Option<f64>,
+    pub wrap_up_timeout: Option<f64>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    /// Extra `session/new.mcpServers` entries, passed through verbatim.
+    #[serde(default)]
+    pub mcp: Vec<toml::Value>,
+    /// `session/new._meta`, passed through verbatim (deep-merged role, then seat).
+    pub meta: Option<toml::Table>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Defaults {
+    pub seat: SeatSettings,
+    pub run: RunDefaults,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunDefaults {
+    /// Template sent after a timed-out turn.
+    pub wrap_up: Option<String>,
+    /// Seconds an agent gets to end a cancelled turn before it is killed.
+    pub cancel_grace: Option<f64>,
+    /// Seconds between SIGTERM and SIGKILL when closing a seat.
+    pub kill_grace: Option<f64>,
+    /// Seconds for each startup request.
+    pub startup_timeout: Option<f64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct SeatSpec {
+    pub name: String,
+    pub role: String,
+    pub settings: SeatSettings,
+    /// Template variables only this seat sees.
+    pub vars: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SeatIdentity {
+    name: String,
+    role: String,
+    #[serde(default)]
+    vars: BTreeMap<String, String>,
+}
+
+/// Splits `table` into the entries named in `keys` and the rest.
+fn split(table: &toml::Table, keys: &[&str]) -> (toml::Table, toml::Table) {
+    let (mut picked, mut rest) = (toml::Table::new(), toml::Table::new());
+    for (k, v) in table {
+        let side = if keys.contains(&k.as_str()) {
+            &mut picked
+        } else {
+            &mut rest
+        };
+        side.insert(k.clone(), v.clone());
+    }
+    (picked, rest)
+}
+
+fn parse_defaults(table: &toml::Table) -> Result<Defaults, String> {
+    let (run, seat) = split(
+        table,
+        &["wrap_up", "cancel_grace", "kill_grace", "startup_timeout"],
+    );
+    Ok(Defaults {
+        seat: SeatSettings::deserialize(toml::Value::Table(seat))
+            .map_err(|e| format!("defaults: {e}"))?,
+        run: RunDefaults::deserialize(toml::Value::Table(run))
+            .map_err(|e| format!("defaults: {e}"))?,
+    })
+}
+
+fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
+    let label = match table.get("name").and_then(toml::Value::as_str) {
+        Some(name) => format!("seats[{i}] ({name})"),
+        None => format!("seats[{i}]"),
+    };
+    let (identity, settings) = split(table, &["name", "role", "vars"]);
+    let identity = SeatIdentity::deserialize(toml::Value::Table(identity))
+        .map_err(|e| format!("{label}: {e}"))?;
+    let settings = SeatSettings::deserialize(toml::Value::Table(settings))
+        .map_err(|e| format!("{label}: {e}"))?;
+    Ok(SeatSpec {
+        name: identity.name,
+        role: identity.role,
+        settings,
+        vars: identity.vars,
+    })
+}
+
+/// One phase as written. Which fields apply depends on `kind`; see
+/// [`allowed_fields`].
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhaseSpec {
+    pub kind: String,
+    pub id: Option<String>,
+    pub seat: Option<String>,
+    #[serde(default)]
+    pub seats: Vec<String>,
+    #[serde(default)]
+    pub roles: Vec<String>,
+    pub prompt: Option<String>,
+    /// prompt: store the reply as a variable (parsed as JSON when it holds an object).
+    pub capture: Option<String>,
+    /// prompt: post the reply to the room with this kind.
+    pub post: Option<String>,
+    /// Bounded concurrency; for discuss, the most seats the host may pick per tick.
+    pub width: Option<usize>,
+    /// blind: prompts each seat gets after its first, before the room opens.
+    #[serde(default)]
+    pub followups: Vec<String>,
+    /// blind: "auto" opens the room once every seat has posted; "manual" when all turns end.
+    pub reveal: Option<String>,
+    /// round: a different prompt for seats of these roles.
+    #[serde(default)]
+    pub role_prompts: BTreeMap<String, String>,
+    /// round: skipped when fewer seats than this are selected.
+    pub min_seats: Option<usize>,
+    pub host: Option<String>,
+    pub host_prompt: Option<String>,
+    pub turn_prompt: Option<String>,
+    /// discuss: rendered into `{pending_note}` for a seat with open objections.
+    pub pending_prompt: Option<String>,
+    /// discuss: appended to the turn prompt of seats with these roles.
+    #[serde(default)]
+    pub role_extra: BTreeMap<String, String>,
+    pub max_ticks: Option<u32>,
+    /// discuss: schedule seats with open objections and refuse to stop while any are open.
+    pub force_objections: Option<bool>,
+    pub repair_prompt: Option<String>,
+    /// ledger: key of the list in the reply.
+    pub key: Option<String>,
+    pub id_field: Option<String>,
+    #[serde(default)]
+    pub required: Vec<String>,
+    pub rank_field: Option<String>,
+    /// ledger: rank values, highest first.
+    #[serde(default)]
+    pub rank_order: Vec<String>,
+    /// ledger: list field naming the seats that backed an entry.
+    pub support_field: Option<String>,
+    pub output: Option<String>,
+    /// report: appended to the prompt when the ledger has entries.
+    pub ledger_prompt: Option<String>,
+    pub fix_prompt: Option<String>,
+    /// check: only the text after the last occurrence of this marker is checked.
+    pub section: Option<String>,
+    /// check: a line with this word marks the entry as rejected; it needs evidence.
+    pub reject_marker: Option<String>,
+    /// check: entries backed by at least this many seats need evidence to rank lower.
+    pub min_support: Option<usize>,
+}
+
+pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "prompt" => &[
+            "kind", "id", "seat", "seats", "roles", "prompt", "capture", "post", "width",
+        ],
+        "blind" => &[
+            "kind",
+            "id",
+            "seat",
+            "seats",
+            "roles",
+            "prompt",
+            "followups",
+            "reveal",
+            "width",
+        ],
+        "round" => &[
+            "kind",
+            "id",
+            "seat",
+            "seats",
+            "roles",
+            "prompt",
+            "role_prompts",
+            "width",
+            "min_seats",
+        ],
+        "discuss" => &[
+            "kind",
+            "id",
+            "seats",
+            "roles",
+            "host",
+            "host_prompt",
+            "turn_prompt",
+            "pending_prompt",
+            "role_extra",
+            "max_ticks",
+            "width",
+            "force_objections",
+        ],
+        "ledger" => &[
+            "kind",
+            "id",
+            "seat",
+            "prompt",
+            "repair_prompt",
+            "key",
+            "id_field",
+            "required",
+            "rank_field",
+            "rank_order",
+            "support_field",
+            "output",
+        ],
+        "report" => &["kind", "id", "seat", "prompt", "ledger_prompt", "output"],
+        "check" => &[
+            "kind",
+            "id",
+            "seat",
+            "fix_prompt",
+            "section",
+            "reject_marker",
+            "min_support",
+        ],
+        _ => &[],
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPlaybook {
+    schema: String,
+    name: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    brief: String,
+    #[serde(default)]
+    defaults: toml::Table,
+    #[serde(default)]
+    vars: BTreeMap<String, String>,
+    #[serde(default)]
+    roles: BTreeMap<String, toml::Table>,
+    #[serde(default)]
+    seats: Vec<toml::Table>,
+    #[serde(default)]
+    prompts: BTreeMap<String, String>,
+    #[serde(default)]
+    phases: Vec<toml::Table>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Playbook {
+    pub path: PathBuf,
+    /// Directory relative paths (card files) resolve against.
+    pub base_dir: PathBuf,
+    pub sha256: String,
+    pub schema: String,
+    pub name: String,
+    pub description: String,
+    pub brief: String,
+    pub defaults: Defaults,
+    pub vars: BTreeMap<String, String>,
+    pub roles: BTreeMap<String, SeatSettings>,
+    pub seats: Vec<SeatSpec>,
+    pub prompts: BTreeMap<String, String>,
+    pub phases: Vec<PhaseSpec>,
+    /// Problems found while reading phases (unknown kinds, unknown fields),
+    /// reported by [`crate::validate`].
+    pub phase_errors: Vec<String>,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+impl Playbook {
+    pub fn load(path: impl AsRef<Path>) -> Result<Self, LoadError> {
+        let path = path.as_ref().to_path_buf();
+        let bytes = std::fs::read(&path).map_err(|source| LoadError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        let text = String::from_utf8_lossy(&bytes);
+        let base_dir = path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let mut playbook = Self::parse(&text, base_dir).map_err(|message| LoadError::Parse {
+            path: path.clone(),
+            message,
+        })?;
+        playbook.sha256 = sha256_hex(&bytes);
+        playbook.path = path;
+        Ok(playbook)
+    }
+
+    /// Parses TOML. Phase problems are collected in `phase_errors`, not failed on.
+    pub fn parse(text: &str, base_dir: PathBuf) -> Result<Self, String> {
+        let raw: RawPlaybook = toml::from_str(text).map_err(|e| e.to_string())?;
+        let defaults = parse_defaults(&raw.defaults)?;
+        let mut roles = BTreeMap::new();
+        for (role, table) in &raw.roles {
+            let settings = SeatSettings::deserialize(toml::Value::Table(table.clone()))
+                .map_err(|e| format!("roles.{role}: {e}"))?;
+            roles.insert(role.clone(), settings);
+        }
+        let seats = raw
+            .seats
+            .iter()
+            .enumerate()
+            .map(|(i, t)| parse_seat(i, t))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut phases = Vec::new();
+        let mut phase_errors = Vec::new();
+        for (i, table) in raw.phases.into_iter().enumerate() {
+            let at = format!("phases[{i}]");
+            let Some(kind) = table.get("kind").and_then(toml::Value::as_str) else {
+                phase_errors.push(format!("{at}: missing `kind`"));
+                phases.push(PhaseSpec::default());
+                continue;
+            };
+            if !PHASE_KINDS.contains(&kind) {
+                phase_errors.push(format!(
+                    "{at}: unknown phase kind {kind:?}; expected one of {}",
+                    PHASE_KINDS.join(", ")
+                ));
+                phases.push(PhaseSpec {
+                    kind: kind.to_string(),
+                    ..Default::default()
+                });
+                continue;
+            }
+            let allowed = allowed_fields(kind);
+            let stray: Vec<&String> = table
+                .keys()
+                .filter(|k| !allowed.contains(&k.as_str()))
+                .collect();
+            if !stray.is_empty() {
+                phase_errors.push(format!(
+                    "{at} ({kind}): field{} {} not allowed for kind {kind} (allowed: {})",
+                    if stray.len() == 1 { "" } else { "s" },
+                    stray
+                        .iter()
+                        .map(|s| format!("{s:?}"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    allowed[1..].join(", ")
+                ));
+            }
+            let mut clean = table.clone();
+            clean.retain(|k, _| allowed.contains(&k));
+            match PhaseSpec::deserialize(toml::Value::Table(clean)) {
+                Ok(spec) => phases.push(spec),
+                Err(e) => {
+                    phase_errors.push(format!("{at} ({kind}): {e}"));
+                    phases.push(PhaseSpec {
+                        kind: kind.to_string(),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+        Ok(Self {
+            path: PathBuf::new(),
+            base_dir,
+            sha256: sha256_hex(text.as_bytes()),
+            schema: raw.schema,
+            name: raw.name,
+            description: raw.description,
+            brief: raw.brief,
+            defaults,
+            vars: raw.vars,
+            roles,
+            seats,
+            prompts: raw.prompts,
+            phases,
+            phase_errors,
+        })
+    }
+
+    pub fn seat(&self, name: &str) -> Option<&SeatSpec> {
+        self.seats.iter().find(|s| s.name == name)
+    }
+
+    /// `id`, or `<kind><index>` when the phase has none.
+    pub fn phase_id(&self, index: usize) -> String {
+        let phase = &self.phases[index];
+        phase
+            .id
+            .clone()
+            .unwrap_or_else(|| format!("{}{}", phase.kind, index + 1))
+    }
+
+    /// Seats a phase addresses: `seat`, then `seats`, then every seat of each
+    /// role in `roles`, in playbook order, without repeats. Unknown names
+    /// are skipped here and reported by validation.
+    pub fn select(&self, phase: &PhaseSpec) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut push = |name: &str| {
+            if self.seat(name).is_some() && !out.iter().any(|n| n == name) {
+                out.push(name.to_string());
+            }
+        };
+        if let Some(seat) = &phase.seat {
+            push(seat);
+        }
+        for seat in &phase.seats {
+            push(seat);
+        }
+        for role in &phase.roles {
+            for seat in self.seats.iter().filter(|s| &s.role == role) {
+                push(&seat.name);
+            }
+        }
+        out
+    }
+
+    pub fn template(&self, name: &str) -> Option<Template> {
+        self.prompts.get(name).map(|t| Template::parse(t))
+    }
+
+    pub fn wrap_up(&self) -> Template {
+        Template::parse(
+            self.defaults
+                .run
+                .wrap_up
+                .as_deref()
+                .unwrap_or(DEFAULT_WRAP_UP),
+        )
+    }
+
+    /// Seat names by role, comma-separated (`{roster.<role>}`).
+    pub fn roster(&self) -> Value {
+        let mut roles: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for seat in &self.seats {
+            roles
+                .entry(seat.role.clone())
+                .or_default()
+                .push(seat.name.clone());
+        }
+        Value::Object(
+            roles
+                .into_iter()
+                .map(|(role, names)| (role, Value::String(names.join(", "))))
+                .collect(),
+        )
+    }
+
+    pub fn resolve_seat(&self, name: &str) -> Option<ResolvedSeat> {
+        self.seat(name).map(|spec| self.resolve(spec))
+    }
+
+    /// `spec` with defaults and its role's settings applied.
+    pub fn resolve(&self, spec: &SeatSpec) -> ResolvedSeat {
+        let layers: Vec<&SeatSettings> = [Some(&self.defaults.seat), self.roles.get(&spec.role)]
+            .into_iter()
+            .flatten()
+            .chain(std::iter::once(&spec.settings))
+            .collect();
+        let command: Option<Vec<String>> = pick(&layers, |l| l.command.clone());
+        let agent = pick(&layers, |l| l.agent).unwrap_or(AgentPreset::Claude);
+        let card_text = pick(&layers, |l| l.card.clone());
+        let card_file = pick(&layers, |l| l.card_file.clone());
+        let card = match (card_text, card_file) {
+            (Some(text), _) => Some(CardSource::Inline(text)),
+            (None, Some(file)) => Some(CardSource::File(self.base_dir.join(file))),
+            (None, None) => None,
+        };
+        let default_mode = if command.is_none() && agent == AgentPreset::Claude {
+            CardMode::System
+        } else {
+            CardMode::Prompt
+        };
+        let mut env = BTreeMap::new();
+        let mut mcp = Vec::new();
+        let mut meta = serde_json::Map::new();
+        for layer in &layers {
+            env.extend(layer.env.clone());
+            mcp.extend(layer.mcp.iter().map(toml_to_json));
+            if let Some(m) = &layer.meta
+                && let Value::Object(m) = toml_to_json(&toml::Value::Table(m.clone()))
+            {
+                deep_merge(&mut meta, m);
+            }
+        }
+        ResolvedSeat {
+            name: spec.name.clone(),
+            role: spec.role.clone(),
+            launch: match command {
+                Some(command) => Launch::Command(command),
+                None => Launch::Preset(agent),
+            },
+            model: pick(&layers, |l| l.model.clone()),
+            fallback_model: pick(&layers, |l| l.fallback_model.clone()),
+            card,
+            card_mode: pick(&layers, |l| l.card_mode).unwrap_or(default_mode),
+            turn_timeout: pick(&layers, |l| l.turn_timeout).unwrap_or(1800.0),
+            wrap_up_timeout: pick(&layers, |l| l.wrap_up_timeout).unwrap_or(900.0),
+            env,
+            mcp,
+            meta: (!meta.is_empty()).then_some(Value::Object(meta)),
+            vars: spec.vars.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Launch {
+    Preset(AgentPreset),
+    Command(Vec<String>),
+}
+
+impl Launch {
+    pub fn argv(&self) -> Vec<String> {
+        match self {
+            Self::Preset(AgentPreset::Claude) => hive_acp::claude_command(),
+            Self::Preset(AgentPreset::Codex) => hive_acp::codex_command(),
+            Self::Command(argv) => argv.clone(),
+        }
+    }
+
+    pub fn label(&self) -> String {
+        match self {
+            Self::Preset(AgentPreset::Claude) => "claude".into(),
+            Self::Preset(AgentPreset::Codex) => "codex".into(),
+            Self::Command(argv) => argv.join(" "),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum CardSource {
+    Inline(String),
+    File(PathBuf),
+}
+
+impl CardSource {
+    pub fn read(&self) -> std::io::Result<String> {
+        match self {
+            Self::Inline(text) => Ok(text.clone()),
+            Self::File(path) => std::fs::read_to_string(path),
+        }
+    }
+}
+
+/// A seat with defaults and role settings applied.
+#[derive(Debug, Clone)]
+pub struct ResolvedSeat {
+    pub name: String,
+    pub role: String,
+    pub launch: Launch,
+    pub model: Option<String>,
+    pub fallback_model: Option<String>,
+    pub card: Option<CardSource>,
+    pub card_mode: CardMode,
+    pub turn_timeout: f64,
+    pub wrap_up_timeout: f64,
+    pub env: BTreeMap<String, String>,
+    pub mcp: Vec<Value>,
+    pub meta: Option<Value>,
+    pub vars: BTreeMap<String, String>,
+}
+
+fn pick<T>(layers: &[&SeatSettings], f: impl Fn(&SeatSettings) -> Option<T>) -> Option<T> {
+    layers.iter().rev().find_map(|l| f(l))
+}
+
+pub fn toml_to_json(value: &toml::Value) -> Value {
+    match value {
+        toml::Value::String(s) => Value::String(s.clone()),
+        toml::Value::Integer(i) => Value::from(*i),
+        toml::Value::Float(f) => Value::from(*f),
+        toml::Value::Boolean(b) => Value::Bool(*b),
+        toml::Value::Datetime(d) => Value::String(d.to_string()),
+        toml::Value::Array(items) => Value::Array(items.iter().map(toml_to_json).collect()),
+        toml::Value::Table(t) => Value::Object(
+            t.iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
+        ),
+    }
+}
+
+pub fn deep_merge(into: &mut serde_json::Map<String, Value>, from: serde_json::Map<String, Value>) {
+    for (key, value) in from {
+        match (into.get_mut(&key), value) {
+            (Some(Value::Object(a)), Value::Object(b)) => deep_merge(a, b),
+            (_, value) => {
+                into.insert(key, value);
+            }
+        }
+    }
+}
+
+/// Names of every prompt a phase references, with the field it came from.
+pub fn phase_prompt_refs(phase: &PhaseSpec) -> Vec<(String, String)> {
+    let mut refs = Vec::new();
+    let mut add = |field: &str, name: &Option<String>| {
+        if let Some(name) = name {
+            refs.push((field.to_string(), name.clone()));
+        }
+    };
+    add("prompt", &phase.prompt);
+    add("host_prompt", &phase.host_prompt);
+    add("turn_prompt", &phase.turn_prompt);
+    add("pending_prompt", &phase.pending_prompt);
+    add("repair_prompt", &phase.repair_prompt);
+    add("ledger_prompt", &phase.ledger_prompt);
+    add("fix_prompt", &phase.fix_prompt);
+    for (i, name) in phase.followups.iter().enumerate() {
+        refs.push((format!("followups[{i}]"), name.clone()));
+    }
+    for (role, name) in &phase.role_prompts {
+        refs.push((format!("role_prompts.{role}"), name.clone()));
+    }
+    for (role, name) in &phase.role_extra {
+        refs.push((format!("role_extra.{role}"), name.clone()));
+    }
+    refs
+}
