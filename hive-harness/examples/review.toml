@@ -1,0 +1,171 @@
+schema = "hive.playbook/1"
+name = "review"
+description = """
+Several workers review the workspace (a design doc, a code directory) on their
+own, then challenge each other's points; a host runs a short discussion and a
+judge writes the result."""
+brief = "Review the documents in this workspace: what is unclear, wrong or missing?"
+
+[defaults]
+agent = "claude"
+model = "sonnet"
+fallback_model = "haiku"
+turn_timeout = 1200
+wrap_up_timeout = 300
+meta = { claudeCode = { options = { disallowedTools = ["Edit", "Write", "NotebookEdit"] } } }
+
+[roles.worker]
+card = """
+You are one of several independent reviewers. Read the material yourself; do not
+trust a claim you have not checked. Quote the line you rely on."""
+
+[roles.judge]
+model = "opus"
+turn_timeout = 1800
+
+[[seats]]
+name = "ada"
+role = "worker"
+vars = { lens = "correctness: does what it says hold up?" }
+
+[[seats]]
+name = "ben"
+role = "worker"
+vars = { lens = "clarity: could a newcomer act on it?" }
+
+[[seats]]
+name = "cy"
+role = "worker"
+vars = { lens = "gaps: what is missing or left undecided?" }
+
+[[seats]]
+name = "host"
+role = "host"
+model = "haiku"
+
+[[seats]]
+name = "judge"
+role = "judge"
+
+[prompts]
+independent = """
+You are seat "{name}" on a review team of AI agents sharing one room (tools
+room_read and room_post). Do not modify any file.
+
+Brief: {brief}
+Your lens: {lens}
+
+This is the independent round: you cannot see the others' notes yet. Work from the
+files in the workspace, then call room_post once (kind "post") with your notes:
+POINTS (numbered: one-line title, where in the material, why it matters) and
+CHECKED-FINE (what you looked at and found sound). Then reply "done"."""
+
+challenge = """
+You are seat "{name}". The independent round is over. Call room_read with since=0
+(page by page until it says END) and read the notes of {others}.
+
+For every point another seat made, check it against the material and post one
+room_post addressed to its author (`to`: [author]): kind "object" if it does not
+hold (quote what breaks it), kind "support" if it does (add your own evidence).
+You may batch several verdicts for one author into one post. Then reply "done"."""
+
+host = """
+You host a discussion between AI agents. You do not review; you decide who speaks
+next and when the discussion is done. Seats: {seats}.
+Call room_read with since={since} (page by page until it says END) to see what is new.
+
+Open objections (these seats are scheduled automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
+{"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+ "stop": false, "reason": "<one sentence>"}
+Pick at most {width} seats. Name the point (seat + seq) in every instruction.
+Set "stop": true only when no objection is open and the last turn added nothing.
+Turn {tick} of at most {max_ticks}."""
+
+turn = """
+You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending_note}
+Call room_read with since={since} (page by page until it says END). Act on the
+instruction with room_post, `to` set to the seat you reply to: kind "answer" to
+answer an objection against you, "object", "support", "post" for a new point, or
+"pass". Then reply "done"."""
+
+pending = """Open objections against you (answer each, kind "answer", `re` = its seq): {pending}"""
+
+ledger = """
+The discussion is closed. Call room_read with since=0 (page by page until it says
+END) and list every distinct point anyone made (merge duplicates). Reply with ONLY
+a JSON object:
+{"points": [{"id": "P1", "title": "<short>", "author": "<seat>",
+  "weight": "must|should|could", "backed_by": ["<seat>", ...],
+  "objected_by": ["<seat>", ...]}, ...]}"""
+
+result = """
+Call room_read with since=0 (page by page until it says END) and write the review
+result in markdown for the brief: the points that held up (most important first,
+with who raised and who backed them), then "Dropped points" with why they fell,
+then "Open questions". Reply with the result only."""
+
+result_ledger = """
+
+Points listed from the room (every one must be accounted for):
+{ledger}
+
+End your reply with a section "ACCOUNTING", one line per id:
+`P<n> -> kept <weight>` or `P<n> -> dropped: <quoted line or numbers>`."""
+
+fix = """
+Your ACCOUNTING does not account for: {gaps}.
+For each, keep it in the result or drop it with the quoted line or numbers that
+break it. Reply with the corrected ACCOUNTING section only."""
+
+[[phases]]
+kind = "blind"
+id = "independent"
+roles = ["worker"]
+prompt = "independent"
+
+[[phases]]
+kind = "round"
+id = "challenge"
+roles = ["worker"]
+prompt = "challenge"
+min_seats = 2
+
+[[phases]]
+kind = "discuss"
+id = "discussion"
+host = "host"
+roles = ["worker"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+max_ticks = 4
+width = 2
+
+[[phases]]
+kind = "ledger"
+id = "points"
+seat = "host"
+prompt = "ledger"
+key = "points"
+required = ["title", "author"]
+rank_field = "weight"
+rank_order = ["must", "should", "could"]
+support_field = "backed_by"
+
+[[phases]]
+kind = "report"
+id = "result"
+seat = "judge"
+prompt = "result"
+ledger_prompt = "result_ledger"
+output = "result.md"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "ACCOUNTING"
+reject_marker = "dropped"
