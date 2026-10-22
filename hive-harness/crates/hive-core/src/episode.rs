@@ -3,11 +3,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
+use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use futures::FutureExt;
 use futures::stream::{self, StreamExt};
 use hive_acp::{AcpError, Seat, SeatConfig, SessionOptions, TurnResult};
 use hive_room::{Room, RoomServer};
@@ -93,8 +95,22 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+fn panic_text(panic: &Box<dyn std::any::Any + Send>) -> String {
+    panic
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| panic.downcast_ref::<&str>().map(|s| s.to_string()))
+        .unwrap_or_else(|| "unknown".into())
+}
+
+/// Seconds as a duration; never panics. Negative and NaN become zero,
+/// anything past a week (including infinity) becomes a week.
 fn secs(value: f64) -> Duration {
-    Duration::from_secs_f64(value.max(0.0))
+    let cap = Duration::from_secs_f64(crate::validate::MAX_SECONDS);
+    if value.is_nan() || value <= 0.0 {
+        return Duration::ZERO;
+    }
+    Duration::try_from_secs_f64(value).map_or(cap, |d| d.min(cap))
 }
 
 fn preview(text: &str) -> String {
@@ -210,7 +226,10 @@ pub async fn run(
     let outcome = tokio::select! {
         biased;
         _ = stop.cancelled() => Err((StopReason::Interrupted, None)),
-        result = episode.play() => result.map_err(|e| (StopReason::Error, Some(e))),
+        result = AssertUnwindSafe(episode.play()).catch_unwind() => match result {
+            Ok(result) => result.map_err(|e| (StopReason::Error, Some(e))),
+            Err(panic) => Err((StopReason::Error, Some(format!("panic: {}", panic_text(&panic))))),
+        },
     };
     let (reason, error) = match outcome {
         Ok(()) => (StopReason::Completed, None),
@@ -1059,4 +1078,19 @@ pub fn run_dir(root: &Path, playbook: &Playbook) -> PathBuf {
         "{}-{name}",
         crate::telemetry::stamp(SystemTime::now())
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn secs_never_panics() {
+        let week = Duration::from_secs(7 * 24 * 3600);
+        assert_eq!(secs(f64::INFINITY), week);
+        assert_eq!(secs(1e300), week);
+        assert_eq!(secs(f64::NAN), Duration::ZERO);
+        assert_eq!(secs(-3.0), Duration::ZERO);
+        assert_eq!(secs(1.5), Duration::from_millis(1500));
+    }
 }

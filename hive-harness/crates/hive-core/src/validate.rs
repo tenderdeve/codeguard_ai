@@ -110,7 +110,28 @@ pub fn validate(pb: &Playbook) -> Validation {
     out
 }
 
+/// The longest any timeout or grace period may be.
+pub const MAX_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
+
+fn check_seconds(out: &mut Validation, at: &str, name: &str, value: f64) {
+    if !(value.is_finite() && value > 0.0 && value <= MAX_SECONDS) {
+        out.errors.push(format!(
+            "{at}: {name} must be a finite number of seconds > 0 and <= {MAX_SECONDS}, got {value:?}"
+        ));
+    }
+}
+
 fn check_seats(pb: &Playbook, out: &mut Validation) {
+    let run = &pb.defaults.run;
+    for (name, value) in [
+        ("cancel_grace", run.cancel_grace),
+        ("kill_grace", run.kill_grace),
+        ("startup_timeout", run.startup_timeout),
+    ] {
+        if let Some(value) = value {
+            check_seconds(out, "defaults", name, value);
+        }
+    }
     if pb.seats.is_empty() {
         out.errors
             .push("seats: at least one seat is required".into());
@@ -163,9 +184,7 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
             ("turn_timeout", seat.turn_timeout),
             ("wrap_up_timeout", seat.wrap_up_timeout),
         ] {
-            if value.is_nan() || value <= 0.0 {
-                out.errors.push(format!("{at}: {name} must be > 0"));
-            }
+            check_seconds(out, &at, name, value);
         }
         for (k, entry) in seat.mcp.iter().enumerate() {
             if entry.get("name").and_then(|n| n.as_str()).is_none() {

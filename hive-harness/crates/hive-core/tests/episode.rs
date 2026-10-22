@@ -523,3 +523,87 @@ prompt = "work"
     assert_eq!(run["stop_reason"], "interrupted");
     assert!(run["ended_at"].is_string());
 }
+
+#[tokio::test]
+async fn unvalidated_infinite_timeouts_do_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "inf"
+[[seats]]
+name = "a"
+role = "r"
+[prompts]
+p = "hello {name}"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    pb.defaults.seat.turn_timeout = Some(f64::INFINITY);
+    pb.defaults.seat.wrap_up_timeout = Some(1e300);
+    pb.defaults.run.startup_timeout = Some(f64::NAN);
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    pb.defaults.run.startup_timeout = Some(f64::INFINITY);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    assert_eq!(
+        find(&events(&run_dir), "turn")[0]["fields"]["reply"],
+        "hello a"
+    );
+}
+
+#[tokio::test]
+async fn a_panic_inside_a_phase_is_recorded_as_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "panic"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+p = "hello"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "p"
+turn_prompt = "p"
+"#,
+        dir.path(),
+    );
+    pb.phases[0].host = Some("ghost".into());
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Error);
+    assert!(
+        summary.error.as_deref().unwrap().starts_with("panic: "),
+        "{:?}",
+        summary.error
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "error");
+    assert!(all_dead(&seat_pids(&events(&run_dir))));
+}

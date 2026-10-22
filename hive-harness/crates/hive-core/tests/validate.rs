@@ -211,3 +211,28 @@ fn outputs_stay_inside_the_run_directory() {
         "phases[0] (report): output \"../out.md\" must be a plain file name inside the run directory"
     );
 }
+
+#[test]
+fn timeouts_must_be_finite_positive_and_at_most_a_week() {
+    let toml = BASE.replace(
+        "[[seats]]\nname = \"a\"",
+        "[defaults]\nturn_timeout = inf\nwrap_up_timeout = 1e300\ncancel_grace = -1.0\nkill_grace = nan\nstartup_timeout = 604801\n[[seats]]\nname = \"a\"",
+    );
+    let toml = format!("{toml}[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n");
+    let errs = hive_core::validate(&Playbook::parse(&toml, PathBuf::from(".")).unwrap()).errors;
+    let bound = "must be a finite number of seconds > 0 and <= 604800";
+    assert_eq!(
+        errs,
+        [
+            format!("defaults: cancel_grace {bound}, got -1.0"),
+            format!("defaults: kill_grace {bound}, got NaN"),
+            format!("defaults: startup_timeout {bound}, got 604801.0"),
+            format!("seats[0] (a): turn_timeout {bound}, got inf"),
+            format!("seats[0] (a): wrap_up_timeout {bound}, got 1e300"),
+            format!("seats[1] (b): turn_timeout {bound}, got inf"),
+            format!("seats[1] (b): wrap_up_timeout {bound}, got 1e300"),
+            format!("seats[2] (h): turn_timeout {bound}, got inf"),
+            format!("seats[2] (h): wrap_up_timeout {bound}, got 1e300"),
+        ]
+    );
+}
