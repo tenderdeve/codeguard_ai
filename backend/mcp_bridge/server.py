@@ -28,6 +28,7 @@ Run it::
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -36,6 +37,7 @@ import subprocess
 import urllib.error
 import urllib.request
 import uuid
+from datetime import UTC
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -187,10 +189,14 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     Soft-fails: if the corpus is unavailable, says so and tells the desk to
     proceed without it rather than erroring the audit.
     """
+    hypothesis = (args.get("hypothesis") or "").strip()
     code = (args.get("code") or "").strip()
     path = (args.get("path") or "").strip()
-    if not code and not path:
-        raise ToolError("Pass either `code` (a snippet) or `path` (a repo-relative file).")
+    if not hypothesis and not code and not path:
+        raise ToolError(
+            "Pass `hypothesis` (a plain-language bug description — preferred, matches "
+            "on vulnerability class), or `code`/`path` (a snippet or repo-relative file)."
+        )
     if path and not code:
         target = _resolve_in_root(path)
         if not target.is_file():
@@ -198,6 +204,7 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
         code = target.read_text(encoding="utf-8", errors="replace")
 
     payload = {
+        "hypothesis": hypothesis or None,
         "code": code[:60_000],
         "top_k": int(args.get("top_k") or 5),
     }
@@ -275,6 +282,28 @@ def tool_forge_test(args: dict[str, Any]) -> str:
     return _run(argv)
 
 
+def _evaluate_forge_output(result: str) -> tuple[bool, bool]:
+    """Judge a `forge test` run. Returns (passed, tests_executed).
+
+    Shared by the proof tool and verify_finding so BOTH decide "passed"
+    identically. A clean exit is NOT proof: `forge test` exits 0 even when it
+    compiles nothing and runs ZERO tests (wrong test/src path, missing deps, an
+    uninitialised forge-std submodule). Require a zero exit AND evidence at least
+    one test actually ran and passed. A zero-test summary is inconclusive.
+    """
+    exit_ok = result.startswith("exit_code: 0")
+    ran_match = re.search(r"(\d+)\s+passed", result)
+    tests_executed = bool(ran_match) and int(ran_match.group(1)) >= 1
+    no_tests = (
+        "Nothing to compile" in result
+        or "No tests to run" in result
+        or "0 tests" in result
+        or (re.search(r"\b0 passed\b", result) is not None)
+    )
+    passed = exit_ok and tests_executed and not no_tests
+    return passed, tests_executed
+
+
 def tool_create_proof_of_code(args: dict[str, Any]) -> str:
     """Write a Foundry test that proves a finding, then run only that test.
 
@@ -300,14 +329,428 @@ def tool_create_proof_of_code(args: dict[str, Any]) -> str:
 
     relative = target.relative_to(_repo_root())
     result = _run(["forge", "test", "-vvv", "--match-path", str(relative)])
-    passed = result.startswith("exit_code: 0")
+
+    passed, ran = _evaluate_forge_output(result)
+    exit_ok = result.startswith("exit_code: 0")
+
+    if exit_ok and not passed:
+        status_note = (
+            "\n\nWARNING: forge exited 0 but NO test executed (0 tests compiled/run). "
+            "This is NOT a pass — the proof is inconclusive. Likely the repo's "
+            "foundry test path/src differs from this file's location, deps/submodules "
+            "are missing, or nothing compiled. Do not rank the finding on this result."
+        )
+    else:
+        status_note = ""
 
     return (
         f"proof_file: {relative}\n"
         f"test_passed: {str(passed).lower()}\n"
-        f"rerun_command: forge test --match-path {relative}\n\n"
+        f"tests_executed: {str(ran).lower()}\n"
+        f"rerun_command: forge test --match-path {relative}{status_note}\n\n"
         f"{result}"
     )
+
+
+_CHROME_CANDIDATES = [
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "google-chrome",
+    "chromium",
+    "chromium-browser",
+]
+
+
+def _find_chrome() -> str | None:
+    """Locate a headless-capable Chrome/Chromium for PDF rendering."""
+    for cand in _CHROME_CANDIDATES:
+        if cand.startswith("/") and os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+        found = shutil.which(cand)
+        if found:
+            return found
+    return None
+
+
+def _markdown_to_html(md: str) -> str:
+    """Render a Markdown subset (headings, bold, code, lists, hr, tables) to HTML.
+
+    Stdlib-only, deliberately small. Everything is HTML-escaped first, so the
+    customer's finding text can never inject markup into the report.
+    """
+    lines = md.replace("\r\n", "\n").split("\n")
+    out: list[str] = []
+    in_code = False
+    in_list = False
+    in_table = False
+
+    def close_list() -> None:
+        nonlocal in_list
+        if in_list:
+            out.append("</ul>")
+            in_list = False
+
+    def close_table() -> None:
+        nonlocal in_table
+        if in_table:
+            out.append("</tbody></table></div>")
+            in_table = False
+
+    def inline(t: str) -> str:
+        t = html.escape(t)
+        t = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", t)
+        t = re.sub(r"`([^`]+?)`", r"<code>\1</code>", t)
+        return t
+
+    for raw in lines:
+        if raw.strip().startswith("```"):
+            if in_code:
+                out.append("</code></pre>")
+                in_code = False
+            else:
+                close_list()
+                close_table()
+                out.append('<pre><code>')
+                in_code = True
+            continue
+        if in_code:
+            out.append(html.escape(raw))
+            continue
+
+        stripped = raw.strip()
+        # table row: | a | b |
+        if stripped.startswith("|") and stripped.endswith("|") and stripped.count("|") >= 2:
+            cells = [c.strip() for c in stripped.strip("|").split("|")]
+            if set("".join(cells)) <= set("-: "):  # separator row
+                continue
+            if not in_table:
+                close_list()
+                out.append('<div class="tbl"><table><tbody>')
+                in_table = True
+            out.append("<tr>" + "".join(f"<td>{inline(c)}</td>" for c in cells) + "</tr>")
+            continue
+        close_table()
+
+        if not stripped:
+            close_list()
+            continue
+        if stripped in ("---", "***", "___"):
+            close_list()
+            out.append("<hr>")
+            continue
+        m = re.match(r"^(#{1,4})\s+(.*)$", stripped)
+        if m:
+            close_list()
+            lvl = len(m.group(1))
+            out.append(f"<h{lvl}>{inline(m.group(2))}</h{lvl}>")
+            continue
+        m = re.match(r"^[-*+]\s+(.*)$", stripped)
+        if m:
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{inline(m.group(1))}</li>")
+            continue
+        close_list()
+        out.append(f"<p>{inline(stripped)}</p>")
+
+    if in_code:
+        out.append("</code></pre>")
+    close_list()
+    close_table()
+    return "\n".join(out)
+
+
+_REPORT_CSS = """
+@page { size: A4; margin: 20mm 16mm 18mm; }
+* { box-sizing: border-box; }
+body { font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #141922;
+  font-size: 10.5pt; line-height: 1.5; margin: 0; }
+.cg-head { border-bottom: 3px solid #0f9d7a; padding-bottom: 10px; margin-bottom: 18px;
+  display: flex; justify-content: space-between; align-items: flex-end; }
+.cg-head .brand { font-weight: 800; font-size: 17pt; letter-spacing: -.02em; }
+.cg-head .brand span { color: #0f9d7a; }
+.cg-head .meta { font-size: 8.5pt; color: #5b6472; text-align: right; font-family: ui-monospace, Menlo, monospace; }
+h1 { font-size: 15pt; margin: 18px 0 6px; letter-spacing: -.02em; }
+h2 { font-size: 13pt; margin: 20px 0 6px; padding-top: 6px; border-top: 1px solid #e3e7ee; letter-spacing: -.01em; }
+h3 { font-size: 11pt; margin: 14px 0 4px; }
+h4 { font-size: 10pt; margin: 10px 0 3px; color: #0b7a5f; }
+p { margin: 5px 0; }
+ul { margin: 5px 0 5px 0; padding-left: 20px; }
+li { margin: 2px 0; }
+code { font-family: ui-monospace, 'SF Mono', Menlo, monospace; font-size: 9pt;
+  background: #f1f5f4; padding: 1px 4px; border-radius: 3px; }
+pre { background: #0f1620; color: #d7e0ea; border-radius: 6px; padding: 10px 12px;
+  overflow-x: auto; font-size: 8.5pt; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+pre code { background: none; color: inherit; padding: 0; font-size: 8.5pt; }
+hr { border: none; border-top: 1px solid #e3e7ee; margin: 14px 0; }
+.tbl { overflow-x: auto; margin: 8px 0; }
+table { width: 100%; border-collapse: collapse; font-size: 9pt; }
+td { border: 1px solid #e3e7ee; padding: 5px 8px; vertical-align: top; }
+tr:first-child td { background: #f8fafc; font-weight: 600; }
+.cg-foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #e3e7ee;
+  font-size: 7.5pt; color: #8a93a6; font-family: ui-monospace, monospace;
+  display: flex; justify-content: space-between; }
+"""
+
+
+def tool_generate_report(args: dict[str, Any]) -> str:
+    """Render the desk's findings into a branded PDF audit report.
+
+    This is the desk's own report writer: it takes the final findings (Markdown)
+    and produces a CodeGuard-branded PDF in the customer repo, rendered with a
+    local headless Chrome. No network, no external service.
+    """
+    body_md = args.get("report_markdown") or args.get("markdown") or ""
+    if not body_md.strip():
+        raise ToolError("report_markdown is required — pass the full findings report in Markdown.")
+    title = (args.get("title") or "Smart-Contract Security Audit").strip()
+    subtitle = (args.get("subtitle") or "").strip()
+
+    filename = (args.get("filename") or "audit-report.pdf").strip()
+    if not filename.endswith(".pdf"):
+        filename += ".pdf"
+    if "/" in filename or "\\" in filename:
+        raise ToolError("filename must be a bare file name, not a path.")
+
+    chrome = _find_chrome()
+    if chrome is None:
+        raise ToolError("No headless Chrome/Chromium found to render the PDF.")
+
+    from datetime import datetime
+
+    stamp = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+    body_html = _markdown_to_html(body_md)
+    sub_html = f'<h1>{html.escape(title)}</h1>' + (f'<p style="color:#5b6472;margin-top:-2px">{html.escape(subtitle)}</p>' if subtitle else "")
+    page = (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        f"<style>{_REPORT_CSS}</style></head><body>"
+        "<div class='cg-head'><div class='brand'>Code<span>Guard</span></div>"
+        f"<div class='meta'>AI Audit Desk<br>{html.escape(stamp)}</div></div>"
+        f"{sub_html}{body_html}"
+        "<div class='cg-foot'><span>CodeGuard AI Audit Desk</span>"
+        "<span>Every critical finding is backed by a re-runnable proof.</span></div>"
+        "</body></html>"
+    )
+
+    out_dir = _resolve_in_root("audit-report")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    html_path = out_dir / (filename[:-4] + ".html")
+    pdf_path = out_dir / filename
+    html_path.write_text(page, encoding="utf-8")
+
+    try:
+        subprocess.run(  # noqa: S603 - argv list, never a shell string
+            [
+                chrome, "--headless", "--disable-gpu", "--no-sandbox",
+                "--no-pdf-header-footer", f"--print-to-pdf={pdf_path}",
+                html_path.as_uri(),
+            ],
+            capture_output=True, timeout=120, check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError("Chrome timed out rendering the PDF.") from exc
+
+    if not pdf_path.exists() or pdf_path.stat().st_size == 0:
+        raise ToolError("PDF was not produced (Chrome rendered nothing).")
+
+    relative = pdf_path.relative_to(_repo_root())
+    size_kb = pdf_path.stat().st_size // 1024
+    return (
+        f"report_pdf: {relative}\n"
+        f"absolute_path: {pdf_path}\n"
+        f"size_kb: {size_kb}\n"
+        f"open_command: open \"{pdf_path}\"\n"
+        "The audit report PDF has been generated in the customer repo."
+    )
+
+
+_VERIFY_SYSTEM = (
+    "You are an adversarial second auditor. You are handed ONE finding another "
+    "auditor claims to have proven, plus its Foundry proof-of-concept, plus a "
+    "PROOF_STATUS line telling you whether the bridge itself just re-ran that "
+    "proof and saw it pass.\n\n"
+    "PROOF PRECEDENCE — read carefully. A proof the bridge re-ran and saw PASS "
+    "is the strongest evidence in this system. When PROOF_STATUS says the proof "
+    "passed, you may NOT downgrade the finding by arguing around it (e.g. 'the "
+    "harm isn't real', 'that's intended behaviour', 'an attacker wouldn't bother'). "
+    "You may downgrade a PASSING proof ONLY by invalidating the proof itself — "
+    "showing the test does not demonstrate what it claims. A plausible-sounding "
+    "counter-argument that leaves the passing test standing is NOT grounds to "
+    "refute; the proof wins.\n\n"
+    "To attack a passing proof you MUST fill proof_attack with a concrete defect:\n"
+    "  TAUTOLOGICAL_ASSERTION  — the assert is trivially true / doesn't test the claim\n"
+    "  UNREALISTIC_SETUP       — setup forces a state the real contract can't reach\n"
+    "  HARM_NOT_DEMONSTRATED   — the test passes but shows no loss/harm/invariant break\n"
+    "  MOCK_OR_CHEATCODE_ARTIFACT — the result comes from a mock/vm cheatcode, not the real code\n"
+    "  NONE                    — you could not find a concrete defect in the proof\n"
+    "and cited_evidence MUST quote the exact proof line/assert you attack. "
+    "defect_class=NONE (or no quoted line) means the proof stands — then CONFIRM.\n\n"
+    "When PROOF_STATUS says the proof did NOT pass (or there is no proof), review "
+    "normally and your verdict governs — call out tautologies, harness artifacts, "
+    "fork/pre-condition issues, and whether the claimed severity holds.\n\n"
+    "Respond with STRICT JSON only: "
+    '{"verdict": "CONFIRMED" | "WEAK" | "REFUTED", "severity_opinion": '
+    '"critical"|"high"|"medium"|"low"|"info", "reasoning": "<2-4 sentences>", '
+    '"proof_attack": {"defect_class": "TAUTOLOGICAL_ASSERTION"|"UNREALISTIC_SETUP"'
+    '|"HARM_NOT_DEMONSTRATED"|"MOCK_OR_CHEATCODE_ARTIFACT"|"NONE", '
+    '"cited_evidence": "<exact quoted proof line, or empty>"}, '
+    '"weaknesses": ["<each concrete hole, or empty>"]}'
+)
+
+
+def _run_claude_verify(prompt: str, timeout: int = 300) -> str:
+    """Run one headless Claude Code pass (fresh context) for adversarial review.
+
+    Uses the `claude` CLI in print mode — it runs on the operator's Claude
+    plan, so there is no API key here and no per-token cost. A fresh process
+    means the reviewer shares no context with the auditor that produced the
+    finding: genuinely independent.
+    """
+    binary = shutil.which("claude")
+    if binary is None:
+        raise ToolError("`claude` CLI not on PATH — cannot run independent review.")
+    model = os.environ.get("VERIFY_MODEL", "opus")
+    try:
+        completed = subprocess.run(  # noqa: S603 - argv list, never a shell string
+            [binary, "-p", prompt, "--model", model, "--output-format", "json"],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError(f"Independent review timed out after {timeout}s.") from exc
+    raw = (completed.stdout or "").strip()
+    if not raw:
+        return (completed.stderr or "(no output from reviewer)").strip()
+    # `claude -p --output-format json` wraps the reply; pull the result text out.
+    try:
+        obj = json.loads(raw)
+        return obj.get("result") or obj.get("text") or raw
+    except json.JSONDecodeError:
+        return raw
+
+
+def tool_verify_finding(args: dict[str, Any]) -> str:
+    """Adversarially review one proven finding with a fresh, independent Claude pass.
+
+    This closes the "single auditor, no review" gap: the lead proves a finding,
+    then calls this to have a second auditor — fresh context, same model — try to
+    break it. The proof file is read from the repo and shown to the reviewer in
+    full. Returns the reviewer's structured verdict (CONFIRMED / WEAK / REFUTED).
+    """
+    title = (args.get("finding_title") or "").strip()
+    desc = (args.get("finding_description") or "").strip()
+    if not title or not desc:
+        raise ToolError("finding_title and finding_description are required.")
+    severity = (args.get("severity") or "unspecified").strip()
+
+    # Ground truth: the bridge RE-RUNS the proof itself, so the proof-vs-review
+    # decision rests on an independently-observed pass, not on the caller's or
+    # the reviewer's word. A caller-supplied `proof_passed` is only a fallback
+    # when there is no proof_file to re-run.
+    proof_text = ""
+    proof_passed = False
+    proof_source = "none"
+    proof_rel = (args.get("proof_file") or "").strip()
+    if proof_rel:
+        target = _resolve_in_root(proof_rel)
+        if target.exists():
+            proof_text = target.read_text(encoding="utf-8", errors="replace")[:18000]
+            run_out = _run(["forge", "test", "-vvv", "--match-path", proof_rel])
+            proof_passed, _ran = _evaluate_forge_output(run_out)
+            proof_source = "bridge_reran"
+        else:
+            proof_text = f"(proof_file {proof_rel} not found in repo)"
+    if proof_source == "none" and "proof_passed" in args:
+        proof_passed = bool(args.get("proof_passed"))
+        proof_source = "caller_asserted"
+
+    proof_status = (
+        f"PROOF_STATUS: proof_passed={str(proof_passed).lower()} (source={proof_source}). "
+        + (
+            "The bridge re-ran this proof and it PASSED — treat it as the strongest "
+            "evidence; downgrade ONLY via a concrete proof_attack."
+            if proof_passed and proof_source == "bridge_reran"
+            else "No independently-passing proof — your verdict governs normally."
+        )
+    )
+
+    prompt = (
+        f"{_VERIFY_SYSTEM}\n\n"
+        f"{proof_status}\n\n"
+        f"CLAIMED FINDING\nTitle: {title}\nClaimed severity: {severity}\n\n"
+        f"Description / root cause:\n{desc[:8000]}\n\n"
+        f"FOUNDRY PROOF-OF-CONCEPT:\n```solidity\n{proof_text}\n```\n\n"
+        "Return the JSON verdict now, nothing else."
+    )
+    verdict_raw = _run_claude_verify(prompt)
+    disposition, note = _adjudicate(verdict_raw, proof_passed, proof_source, severity)
+    return (
+        f"independent_review_of: {title}\n"
+        f"reviewer_model: {os.environ.get('VERIFY_MODEL', 'opus')} (fresh context)\n"
+        f"proof_passed: {str(proof_passed).lower()} (source={proof_source})\n"
+        f"final_disposition: {disposition}\n"
+        f"adjudication: {note}\n\n"
+        f"{verdict_raw}"
+    )
+
+
+_VALID_DEFECTS = {
+    "TAUTOLOGICAL_ASSERTION",
+    "UNREALISTIC_SETUP",
+    "HARM_NOT_DEMONSTRATED",
+    "MOCK_OR_CHEATCODE_ARTIFACT",
+}
+
+
+def _adjudicate(
+    verdict_raw: str, proof_passed: bool, proof_source: str, severity: str
+) -> tuple[str, str]:
+    """Deterministic precedence: proof > rebuttal. Returns (disposition, note).
+
+    PROVEN_SEVERITY_HELD  — proof passed and the review did not land a concrete,
+                            cited proof_attack. Severity floor = claimed; a review
+                            may only RAISE it. Never silently dropped.
+    CONTESTED_NEEDS_HUMAN — proof passed but the review downgraded WITH a valid
+                            cited proof_attack. Goes to the operator, not auto-ship,
+                            not auto-drop.
+    REVIEW_GOVERNS        — no independently-passing proof; the reviewer's verdict
+                            stands (preserves its value on unproven findings and
+                            lets it correct false negatives).
+    """
+    # Only a bridge-observed pass earns precedence; a caller-asserted pass does not.
+    if not (proof_passed and proof_source == "bridge_reran"):
+        return (
+            "REVIEW_GOVERNS",
+            "no bridge-verified passing proof — reviewer verdict stands.",
+        )
+
+    try:
+        data = json.loads(verdict_raw)
+    except (json.JSONDecodeError, TypeError):
+        # Fail-safe: proof passed, verdict unparseable → proof stands.
+        return (
+            "PROVEN_SEVERITY_HELD",
+            "proof passed; verdict unparseable → proof treated as un-attacked.",
+        )
+
+    verdict = str(data.get("verdict", "")).upper()
+    attack = data.get("proof_attack") or {}
+    defect = str(attack.get("defect_class", "NONE")).upper()
+    cited = str(attack.get("cited_evidence", "")).strip()
+    valid_attack = defect in _VALID_DEFECTS and bool(cited)
+
+    if verdict in ("REFUTED", "WEAK") and valid_attack:
+        return (
+            "CONTESTED_NEEDS_HUMAN",
+            f"proof passed but review landed a cited {defect} — route to operator.",
+        )
+    # CONFIRMED, or a downgrade with no valid proof_attack → proof stands.
+    reason = (
+        "review confirmed the proof."
+        if verdict == "CONFIRMED"
+        else f"review downgraded ({verdict or 'unknown'}) but filed no valid proof_attack → proof stands."
+    )
+    return ("PROVEN_SEVERITY_HELD", f"severity_floor={severity}; {reason}")
 
 
 TOOLS: list[dict[str, Any]] = [
@@ -349,8 +792,9 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Repo-relative file to match, e.g. contracts/AppTreasury.sol"},
-                "code": {"type": "string", "description": "Alternatively, a raw code snippet to match."},
+                "hypothesis": {"type": "string", "description": "PREFERRED. Plain-language description of the suspected bug (e.g. 'liquidation fee charged on base collateral not the bonus — accounting error'). Matches on vulnerability class, not source syntax — far more useful than code matching."},
+                "path": {"type": "string", "description": "Repo-relative file to match, e.g. contracts/AppTreasury.sol (fallback: code-pattern match)."},
+                "code": {"type": "string", "description": "Alternatively, a raw code snippet to match (fallback: code-pattern match)."},
                 "top_k": {"type": "integer", "description": "Max precedents to return (default 5)."},
                 "min_score": {"type": "number", "description": "Optional similarity floor (0-1)."},
             },
@@ -413,6 +857,58 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["proof_code"],
         },
         "handler": tool_create_proof_of_code,
+    },
+    {
+        "name": "generate_report",
+        "description": (
+            "Render the desk's final findings into a branded CodeGuard PDF audit "
+            "report in the customer repo. Call this as the LAST step of an audit, "
+            "passing the complete findings write-up as Markdown. Returns the PDF path."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "report_markdown": {
+                    "type": "string",
+                    "description": "The complete audit report as Markdown (findings, severities, proofs, summary).",
+                },
+                "title": {"type": "string", "description": "Report title, e.g. 'Aave V3 Core — Security Audit'."},
+                "subtitle": {"type": "string", "description": "Optional subtitle (scope / commit)."},
+                "filename": {"type": "string", "description": "Optional bare PDF file name, e.g. aave-v3-audit.pdf"},
+            },
+            "required": ["report_markdown"],
+        },
+        "handler": tool_generate_report,
+    },
+    {
+        "name": "verify_finding",
+        "description": (
+            "Independently review ONE proven finding with a fresh Claude pass that "
+            "shares no context with the auditor. Pass the finding and its proof_file: "
+            "the bridge RE-RUNS that proof itself, then hands the reviewer the pass/fail "
+            "as ground truth. PROOF PRECEDENCE — a proof the bridge re-ran and saw pass "
+            "is the strongest evidence; the reviewer may downgrade it ONLY by filing a "
+            "concrete, cited proof_attack (not by arguing around a passing test). "
+            "Returns the adversarial verdict PLUS a final_disposition you MUST honor: "
+            "PROVEN_SEVERITY_HELD (proof stood — never ship below the claimed severity; "
+            "a review may only raise it), CONTESTED_NEEDS_HUMAN (proof passed but the "
+            "review landed a cited proof_attack — escalate to the operator, do not "
+            "silently drop), or REVIEW_GOVERNS (no passing proof — the reviewer's verdict "
+            "stands). Call this on every critical/high before finalizing; never drop a "
+            "PROVEN_SEVERITY_HELD finding on the reviewer's argument alone."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "finding_title": {"type": "string", "description": "Short title of the finding."},
+                "finding_description": {"type": "string", "description": "Root cause + impact, as written up."},
+                "proof_file": {"type": "string", "description": "Repo-relative path to the Foundry proof, e.g. test/auditagent/proof-of-code/ProofX.sol — the bridge re-runs it for ground truth."},
+                "severity": {"type": "string", "description": "Claimed severity (critical/high/medium/low)."},
+                "proof_passed": {"type": "boolean", "description": "Fallback ONLY when no proof_file is given — whether the proof passed. Ignored when proof_file is present (the bridge re-runs it)."},
+            },
+            "required": ["finding_title", "finding_description"],
+        },
+        "handler": tool_verify_finding,
     },
 ]
 

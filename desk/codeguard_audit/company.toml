@@ -1,0 +1,91 @@
+# CodeGuard Audit Desk — a desk of agents that audits submitted smart-contract
+# code and proves every critical finding with a passing Foundry test.
+#
+# The brain runs via local Claude Code over ACP (tiered senior/junior); the
+# tools run through the CodeGuard MCP bridge (backend/mcp_bridge/server.py),
+# which shells out to Foundry against the customer repo on a local EVM.
+#
+# Run it once the bridge is up and the two secrets are seeded:
+#
+#   AUDIT_MCP_BEARER=<bearer> AUDIT_MCP_ROOT=<repo> python3 -m mcp_bridge.server
+#   cargo run --features openhuman,mcp --bin opencompany -- \
+#     serve --company companies/codeguard_audit
+
+[company]
+name = "CodeGuard Audit Desk"
+output = "Security findings — every critical one proven by a passing Foundry test the customer can re-run"
+human_role = "Submitting code to audit and reviewing the proven findings"
+
+[users]
+# Bootstrap admin so the host can issue a sign-in password headlessly.
+admins = ["admin@example.com"]
+
+[policy]
+# `full` lets the desk act freely in the spike. The proof tool writes a test
+# file into the customer repo and runs it; `readonly` would gate that.
+mode = "full"
+
+[tools]
+# `mcp:*` puts the bridge's tools on each granted agent's belt. `workspace`
+# is the desk's own note tree for drafting findings.
+allow = ["mcp:*", "workspace", "workspace.*"]
+
+# Brain: HYBRID. The lead runs on a cheap built_in harness (OpenRouter) so it
+# gets OpenCompany's delegation/hivemind tools and can orchestrate the desk.
+# The worker seats run on ACP → local Claude Code on Opus (free, strong) for the
+# actual audit reasoning + proofs. Harness routing is per-seat, so this works:
+# the lead delegates, each worker's turn runs on its own harness.
+[[harness]]
+id = "orchestrator"
+kind = "built_in"
+default = true
+[harness.inference]
+provider = "openrouter"
+api_key_secret = "harness/orchestrator/inference/key"
+# Concrete slug per workload tier (OpenRouter catalog). The lead only
+# coordinates, so a mid model is fine; change the slug to taste.
+models = { "chat-v1" = "deepseek/deepseek-v4.1-flash-1017", "reasoning-v1" = "deepseek/deepseek-v4.1-flash-1017", "agentic-v1" = "deepseek/deepseek-v4.1-flash-1017", "vision-v1" = "deepseek/deepseek-v4.1-flash-1017" }
+
+# Brain: tiered ACP harnesses. Each seat drives a LOCAL Claude Code over ACP,
+# which runs on the operator's own Claude subscription (no API credits, top
+# models). Senior tier = Opus for deep reasoning + proof writing; junior tier =
+# Sonnet for breadth / load division. Add more junior seats + raise round_width
+# to fan out across contracts. `model` is a hint forwarded to Claude Code
+# (ANTHROPIC_MODEL); pick the exact model when connecting ACP.
+[[harness]]
+id = "senior"
+kind = "acp"
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-opus-4-5"
+
+[[harness]]
+id = "junior"
+kind = "acp"
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-sonnet-4-5"
+
+# Tools: the CodeGuard audit plane. `forge_build` / `forge_test` are read-only
+# (they inspect, they do not change the outside world); the proof tool writes a
+# test into the repo and so is deliberately left out of the read-only set.
+[[mcp_server]]
+name = "codeguard"
+endpoint = "http://127.0.0.1:8900/mcp"
+description = "CodeGuard audit tool plane — Foundry build/test and proof-of-code against the submitted repo."
+read_only_tools = ["forge_build", "forge_test", "match_historical_exploits"]
+auth_secret = "mcp/codeguard/auth"
+
+# The audit desk: the lead runs it, the precedent analyst and reviewer find
+# candidates, the verifier proves them. Rounds of three so the precedent
+# analyst, reviewer and verifier run concurrently under the lead.
+[[group_chat]]
+id = "audit"
+name = "Audit desk"
+description = "Reviews the submitted code and proves findings with executable tests."
+members = ["lead_auditor", "precedent_analyst", "reviewer", "verifier"]
+
+[group_chat.routing]
+round_width = 1

@@ -31,7 +31,8 @@ class PrecedentMatchRequest(BaseModel):
     ``min_score`` overrides the retrieval layer's default similarity floor.
     """
 
-    code: str
+    code: str | None = None
+    hypothesis: str | None = None
     top_k: int = 5
     min_score: float | None = None
 

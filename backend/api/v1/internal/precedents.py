@@ -21,6 +21,7 @@ from api.v1.internal.routes import verify_claim_secret
 from api.v1.internal.schema import PrecedentMatchRequest
 from core.integrations.exploit_sources.precedent_retrieval import (
     retrieve_precedents_for_code,
+    retrieve_precedents_for_hypothesis,
 )
 
 router = APIRouter(prefix="/precedents", tags=["internal"])
@@ -37,9 +38,20 @@ async def match_precedents(
     an unavailable/empty corpus yields ``{"matches": []}`` so the bridge's tool
     degrades gracefully instead of erroring the audit.
     """
-    matches = await retrieve_precedents_for_code(
-        payload.code,
-        top_k=payload.top_k,
-        min_score=payload.min_score,
-    )
+    # Prefer the bug-class path (hypothesis) — it matches on vulnerability
+    # semantics rather than source syntax, so it stays useful when the target
+    # contract shares no code with any historical PoC. Fall back to the raw-code
+    # path when only code is given.
+    if payload.hypothesis and payload.hypothesis.strip():
+        matches = await retrieve_precedents_for_hypothesis(
+            payload.hypothesis,
+            top_k=payload.top_k,
+            min_score=payload.min_score,
+        )
+    else:
+        matches = await retrieve_precedents_for_code(
+            payload.code or "",
+            top_k=payload.top_k,
+            min_score=payload.min_score,
+        )
     return {"matches": matches}

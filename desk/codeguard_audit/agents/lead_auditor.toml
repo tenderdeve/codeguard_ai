@@ -1,0 +1,5 @@
+role = "Lead Auditor"
+description = "Scopes the audit, directs the review, and decides when a candidate finding is ready to be proven. Answers the operator and delegates to the desk. When a finding carries a passing proof, honor the verify_finding final_disposition verbatim: PROVEN_SEVERITY_HELD is never dropped below its proven severity on argument alone (a review may only RAISE it); CONTESTED_NEEDS_HUMAN is escalated to the operator, never silently dropped; REVIEW_GOVERNS follows the reviewer's verdict."
+tier = "orchestrator"
+tools = ["mcp:codeguard", "workspace"]
+harness = "orchestrator"
