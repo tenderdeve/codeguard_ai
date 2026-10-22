@@ -651,3 +651,64 @@ max_ticks = 4
         .collect();
     assert_eq!(picked, [json!(["a"]), json!(["b"])]);
 }
+
+#[tokio::test]
+async fn objections_against_a_lost_seat_do_not_block_stopping() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "lost"
+[defaults]
+turn_timeout = 0.5
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+cross = "cross"
+host = "pick"
+turn = "speak"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "cross"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "host"
+turn_prompt = "turn"
+max_ticks = 3
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "a",
+            json!([rule("cross", post("object", &["b"], "b is wrong"))]),
+        ),
+        ("b", json!([rule("cross", json!({"op": "hang"}))])),
+        (
+            "h",
+            json!([rule("pick", echo(r#"{"next": [], "stop": true}"#))]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    assert_eq!(find(&events, "seat_lost").len(), 1);
+    assert!(find(&events, "stop_refused").is_empty());
+    let decisions = find(&events, "host_decision");
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["fields"]["stop"], true);
+}

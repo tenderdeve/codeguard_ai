@@ -404,6 +404,11 @@ impl Episode<'_> {
         &self.slots[name]
     }
 
+    /// False once a seat has been lost or closed.
+    fn alive(&self, name: &str) -> bool {
+        lock(&self.slot(name).stats).alive
+    }
+
     /// One turn for `name`. Never fails: a timeout gets one wrap-up prompt,
     /// errors are recorded, and a dead seat answers with empty text.
     async fn turn(&self, phase: &str, name: &str, text: &str) -> Turn {
@@ -740,7 +745,7 @@ impl Episode<'_> {
                 self.room
                     .pending_objections()
                     .into_iter()
-                    .filter(|(s, _)| speakers.contains(s))
+                    .filter(|(s, _)| speakers.contains(s) && self.alive(s))
                     .collect()
             } else {
                 BTreeMap::new()
