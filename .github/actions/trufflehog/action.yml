@@ -1,0 +1,27 @@
+name: TruffleHog Secret Scan
+description: Scans commits introduced by a PR for secrets using TruffleHog.
+
+runs:
+  using: composite
+  steps:
+    # Restore the binary from cache first. Key is pinned to the version seen
+    # in CI (3.94.3) — bump this string when you want to pick up a new release.
+    - name: Cache TruffleHog binary
+      id: cache-trufflehog
+      uses: actions/cache@v4
+      with:
+        path: /usr/local/bin/trufflehog
+        key: trufflehog-${{ runner.os }}-3.94.3
+
+    # Only runs on a cache miss — takes ~20s, skipped on every subsequent run
+    - name: Install TruffleHog
+      if: steps.cache-trufflehog.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh \
+          | sh -s -- -b /usr/local/bin
+        echo "Installed: $(trufflehog --version)"
+
+    - name: Scan for secrets
+      shell: bash
+      run: bash ${{ github.action_path }}/scan.sh

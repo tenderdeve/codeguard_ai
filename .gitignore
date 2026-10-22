@@ -1,0 +1,32 @@
+.coverage
+.DS_Store
+.hypothesis/
+.python-version
+.vscode/**/*
+.env
+github_actions.secrets
+htmlcov/
+venv/**/*
+info/
+
+# LLM
+.cursorrules
+.claude/.supermemory-claude/**/*
+.codex/**/*
+.superpowers/**/*
+
+# Optimization / validation tuning harnesses (local-only working dirs)
+.validation/**/*
+
+# Optimization run artifacts (full codebase snapshots + bytecode caches)
+optimization/**/*
+**/__pycache__/
+*.pyc
+
+# qa-agent
+.qa-agent/artifacts/
+.qa-agent/reports/
+.qa-agent/.venv/
+.qa-agent/.env
+.qa-agent/node_modules/
+

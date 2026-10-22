@@ -1,0 +1,17 @@
+# .trufflehogignore
+# Paths listed here are excluded from TruffleHog secret scanning.
+# Supports regex patterns, one per line.
+# Docs: https://github.com/trufflesecurity/trufflehog#regex-ignore
+
+# Exclude this file itself so TruffleHog doesn't scan its own ignore list
+\.trufflehogignore
+
+# backend/README.md — MongoDB URL is a documentation placeholder, not a real credential
+backend/README.md
+
+# Lock files — hashes and integrity digests trigger false positives
+(^|/)yarn\.lock$
+(^|/)package-lock\.json$
+(^|/)pnpm-lock\.yaml$
+(^|/)uv\.lock$
+(^|/)poetry\.lock$

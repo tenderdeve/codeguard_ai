@@ -1,0 +1,29 @@
+name: TruffleHog Secret Scan
+
+on:
+  push:
+    branches: [main, staging]
+  pull_request:
+    branches: [main, staging]
+    types: [opened, synchronize, reopened]
+  # Weekly full-history scan to catch anything that predates this workflow
+  schedule:
+    - cron: "0 3 * * 1" # Every Monday at 3 AM UTC
+
+permissions:
+  contents: read
+
+jobs:
+  trufflehog:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          submodules: recursive
+
+      - name: Run TruffleHog
+        uses: ./.github/actions/trufflehog

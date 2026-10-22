@@ -1,0 +1,45 @@
+"""Internal precedent-match endpoint for the MCP audit bridge.
+
+Mounted on the ``/internal`` sub-app at ``/internal/precedents/match``. The MCP
+bridge (``backend/mcp_bridge/server.py``) — which is stdlib-only and owns no
+Qdrant/embedding code — POSTs a contract's source here and gets back the most
+similar historical DeFi exploits for the audit desk to use as leads.
+
+Auth reuses the existing :func:`verify_claim_secret` dependency (the
+``X-Claim-Secret`` header validated against ``config.app.CLAIM_SECRET``). The
+bridge sends that secret as ``PRECEDENT_SERVICE_SECRET``; deployments set
+``PRECEDENT_SERVICE_SECRET`` equal to the backend's ``CLAIM_SECRET``. Reusing
+the already-validated claim-secret path is lower-risk than introducing a second
+secret and auth dependency for one endpoint on the same internal sub-app.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends
+
+from api.v1.internal.routes import verify_claim_secret
+from api.v1.internal.schema import PrecedentMatchRequest
+from core.integrations.exploit_sources.precedent_retrieval import (
+    retrieve_precedents_for_code,
+)
+
+router = APIRouter(prefix="/precedents", tags=["internal"])
+
+
+@router.post("/match")
+async def match_precedents(
+    payload: PrecedentMatchRequest,
+    _: Annotated[None, Depends(verify_claim_secret)],
+) -> dict:
+    """Return historical-exploit precedents resembling the submitted code.
+
+    Thin wrapper over :func:`retrieve_precedents_for_code`, which never raises —
+    an unavailable/empty corpus yields ``{"matches": []}`` so the bridge's tool
+    degrades gracefully instead of erroring the audit.
+    """
+    matches = await retrieve_precedents_for_code(
+        payload.code,
+        top_k=payload.top_k,
+        min_score=payload.min_score,
+    )
+    return {"matches": matches}
