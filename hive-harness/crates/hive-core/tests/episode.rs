@@ -607,3 +607,47 @@ turn_prompt = "p"
     assert_eq!(run["stop_reason"], "error");
     assert!(all_dead(&seat_pids(&events(&run_dir))));
 }
+
+#[tokio::test]
+async fn round_robin_fallback_reaches_every_speaker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "rr"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+host = "pick, tick {tick}"
+turn = "speak, {name}"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "host"
+turn_prompt = "turn"
+max_ticks = 4
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([("h", json!([rule("pick", echo("no idea, sorry"))]))]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let picked: Vec<Value> = find(&events, "host_decision")
+        .iter()
+        .map(|e| e["fields"]["next"].clone())
+        .collect();
+    assert_eq!(picked, [json!(["a"]), json!(["b"])]);
+}

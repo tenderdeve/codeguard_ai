@@ -734,6 +734,7 @@ impl Episode<'_> {
         let force = phase.force_objections.unwrap_or(true);
         let host_prompt = phase.host_prompt.as_deref().unwrap_or_default();
         let mut strikes = 0;
+        let mut next_fallback = 0usize;
         for tick in 1..=max_ticks {
             let pending: BTreeMap<String, Vec<u64>> = if force {
                 self.room
@@ -817,7 +818,8 @@ impl Episode<'_> {
                 if strikes < 2 {
                     continue;
                 }
-                chosen = vec![speakers[(tick as usize - 1) % speakers.len()].clone()];
+                chosen = vec![speakers[next_fallback % speakers.len()].clone()];
+                next_fallback += 1;
                 instructions.clear();
                 wants_stop = false;
                 reason = "fallback: round robin".into();
