@@ -712,3 +712,59 @@ max_ticks = 3
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0]["fields"]["stop"], true);
 }
+
+#[tokio::test]
+async fn since_does_not_skip_posts_made_during_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "since"
+[[seats]]
+name = "fast"
+role = "r"
+[[seats]]
+name = "slow"
+role = "r"
+turn_timeout = 0.5
+[prompts]
+work = "work"
+next = "next since={since}"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "work"
+[[phases]]
+kind = "round"
+id = "after"
+roles = ["r"]
+prompt = "next"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "fast",
+            json!([rule("work", post("post", &[], "early news"))]),
+        ),
+        (
+            "slow",
+            json!([
+                rule("Time is up", echo("wrapped")),
+                rule("work", json!({"op": "hang", "on_cancel": true})),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let slow: Vec<&Value> = find(&events, "turn")
+        .into_iter()
+        .filter(|e| e["phase"] == "after" && e["seat"] == "slow")
+        .collect();
+    assert_eq!(slow[0]["fields"]["reply"], "next since=0");
+}

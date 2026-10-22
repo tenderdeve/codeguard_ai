@@ -569,7 +569,9 @@ impl Episode<'_> {
             }
             lock(&slot.stats).alive = false;
         }
-        slot.cursor.store(self.room.len() as u64, Ordering::SeqCst);
+        // Where the room stood when the turn began: posts other seats made
+        // while it ran stay unread.
+        slot.cursor.store(before as u64, Ordering::SeqCst);
         Turn { text: reply }
     }
 
