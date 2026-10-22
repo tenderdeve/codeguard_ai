@@ -236,3 +236,32 @@ fn timeouts_must_be_finite_positive_and_at_most_a_week() {
         ]
     );
 }
+
+#[test]
+fn outputs_cannot_replace_harness_files_or_each_other() {
+    let phase = |kind: &str, output: Option<&str>| {
+        let out = output.map_or(String::new(), |o| format!("output = \"{o}\"\n"));
+        format!("[[phases]]\nkind = \"{kind}\"\nseat = \"a\"\nprompt = \"p\"\n{out}")
+    };
+    let extra = [
+        phase("ledger", Some("events.jsonl")),
+        phase("report", Some("run.json")),
+        phase("report", Some("acp-a.jsonl")),
+        phase("report", Some("timeline.json")),
+        phase("report", Some("room.jsonl")),
+        phase("report", None),
+        phase("report", Some("report.md")),
+    ]
+    .concat();
+    assert_eq!(
+        errors(&extra),
+        [
+            "phases[0] (ledger): output \"events.jsonl\" is a file the harness writes",
+            "phases[1] (report): output \"run.json\" is a file the harness writes",
+            "phases[2] (report): output \"acp-a.jsonl\" is a file the harness writes",
+            "phases[3] (report): output \"timeline.json\" is a file the harness writes",
+            "phases[4] (report): output \"room.jsonl\" is a file the harness writes",
+            "phases[6] (report): output \"report.md\" is already written by phases[5]",
+        ]
+    );
+}

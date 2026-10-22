@@ -16,6 +16,8 @@ pub const HOST_VARS: &[&str] = &["tick", "max_ticks", "width", "pending"];
 pub const TURN_VARS: &[&str] = &["instruction", "pending", "pending_note"];
 pub const LEDGER_VARS: &[&str] = &["ledger", "ledger_count"];
 pub const CHECK_VARS: &[&str] = &["gaps"];
+/// Files every run directory already holds (plus `acp-<seat>.jsonl`).
+pub const RESERVED_FILES: &[&str] = &["run.json", "events.jsonl", "timeline.json", "room.jsonl"];
 const RESERVED_SEATS: &[&str] = &["system", "conductor"];
 
 #[derive(Debug, Default, Clone)]
@@ -250,6 +252,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
         }
     }
     let mut ids = BTreeSet::new();
+    let mut outputs: std::collections::BTreeMap<String, usize> = Default::default();
     let mut used = BTreeSet::new();
     let mut ledger_seen = false;
     let mut report_seat: Option<String> = None;
@@ -271,13 +274,30 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                 ));
             }
         }
-        if let Some(output) = &phase.output {
+        let output = phase.output.clone().or_else(|| match phase.kind.as_str() {
+            "ledger" => Some("ledger.json".to_string()),
+            "report" => Some("report.md".to_string()),
+            _ => None,
+        });
+        if let Some(output) = output {
             let plain =
                 !output.is_empty() && !output.starts_with('.') && !output.contains(['/', '\\']);
+            let reserved = RESERVED_FILES.contains(&output.as_str())
+                || (output.starts_with("acp-") && output.ends_with(".jsonl"));
             if !plain {
                 out.errors.push(format!(
                     "{at}: output {output:?} must be a plain file name inside the run directory"
                 ));
+            } else if reserved {
+                out.errors.push(format!(
+                    "{at}: output {output:?} is a file the harness writes"
+                ));
+            } else if let Some(first) = outputs.get(&output) {
+                out.errors.push(format!(
+                    "{at}: output {output:?} is already written by phases[{first}]"
+                ));
+            } else {
+                outputs.insert(output, i);
             }
         }
         if phase.width == Some(0) {
