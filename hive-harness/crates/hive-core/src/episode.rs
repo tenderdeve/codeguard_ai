@@ -936,7 +936,11 @@ impl Episode<'_> {
             .await
             .text;
         let mut parsed = ledger::parse(&reply, &spec);
-        if parsed.is_none() {
+        let unusable = |p: &Option<ledger::Parsed>| {
+            p.as_ref()
+                .is_none_or(|p| p.entries.is_empty() && !p.dropped.is_empty())
+        };
+        if unusable(&parsed) {
             let repair = match &phase.repair_prompt {
                 Some(name) => self.render(name, &self.seat_ctx(&seat, &[], None)),
                 None => crate::playbook::DEFAULT_REPAIR.to_string(),
@@ -950,7 +954,7 @@ impl Episode<'_> {
             let again = self.turn(id, &seat, &repair).await.text;
             parsed = ledger::parse(&again, &spec);
         }
-        let outcome = if parsed.is_some() { "ok" } else { "unparsed" };
+        let outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
         let parsed = parsed.unwrap_or_default();
         let output = phase.output.as_deref().unwrap_or("ledger.json");
         let text = serde_json::to_string_pretty(&parsed.entries).unwrap_or_default();

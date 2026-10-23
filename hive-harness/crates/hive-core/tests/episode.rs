@@ -823,3 +823,47 @@ prompt = "p"
     }
     assert!(!summary.error.unwrap().contains("s3cret"));
 }
+
+#[tokio::test]
+async fn a_ledger_whose_entries_are_all_dropped_gets_the_repair_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "ledger2"
+[[seats]]
+name = "keeper"
+role = "keeper"
+[prompts]
+list = "List the items."
+[[phases]]
+kind = "ledger"
+seat = "keeper"
+prompt = "list"
+required = ["title"]
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "keeper",
+        json!([
+            rule(
+                "List the items",
+                echo(r#"{"items": [{"id": "A"}, {"id": "B"}]}"#)
+            ),
+            rule(
+                "could not be read as JSON",
+                echo(r#"{"items": [{"id": "A", "title": "one"}]}"#)
+            ),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    assert_eq!(find(&events, "ledger_unparsed").len(), 1);
+    assert_eq!(find(&events, "ledger")[0]["fields"]["entries"], 1);
+}

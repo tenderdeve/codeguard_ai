@@ -38,45 +38,45 @@ pub fn largest_object(text: &str) -> Option<serde_json::Map<String, Value>> {
         .map(|(map, _)| map)
 }
 
-/// The longest list stored under `key` in any object (at any depth) in
-/// `text`; failing that, the longest top-level array of objects.
+/// The list stored under `key` in the last JSON value in `text` that has
+/// one (the shallowest such list within that value), so a corrected list
+/// that follows a draft wins. Failing that, the last top-level array of
+/// objects.
 pub fn list_under(text: &str, key: &str) -> Option<Vec<Value>> {
-    fn walk(value: &Value, key: &str, best: &mut Option<Vec<Value>>) {
-        match value {
-            Value::Object(map) => {
-                if let Some(Value::Array(items)) = map.get(key)
-                    && best.as_ref().is_none_or(|b| items.len() > b.len())
-                {
-                    *best = Some(items.clone());
+    fn first(value: &Value, key: &str) -> Option<Vec<Value>> {
+        let mut queue = std::collections::VecDeque::from([value]);
+        while let Some(value) = queue.pop_front() {
+            match value {
+                Value::Object(map) => {
+                    if let Some(Value::Array(items)) = map.get(key) {
+                        return Some(items.clone());
+                    }
+                    queue.extend(map.values());
                 }
-                for v in map.values() {
-                    walk(v, key, best);
-                }
+                Value::Array(items) => queue.extend(items),
+                _ => {}
             }
-            Value::Array(items) => {
-                for v in items {
-                    walk(v, key, best);
-                }
-            }
-            _ => {}
         }
+        None
     }
     let found = values(text);
-    let mut best = None;
-    for (value, _) in &found {
-        walk(value, key, &mut best);
-    }
-    best.or_else(|| {
-        found
-            .into_iter()
-            .filter_map(|(v, _)| match v {
-                Value::Array(items) if items.iter().all(Value::is_object) && !items.is_empty() => {
-                    Some(items)
-                }
-                _ => None,
-            })
-            .max_by_key(Vec::len)
-    })
+    found
+        .iter()
+        .filter_map(|(v, _)| first(v, key))
+        .next_back()
+        .or_else(|| {
+            found
+                .into_iter()
+                .filter_map(|(v, _)| match v {
+                    Value::Array(items)
+                        if items.iter().all(Value::is_object) && !items.is_empty() =>
+                    {
+                        Some(items)
+                    }
+                    _ => None,
+                })
+                .next_back()
+        })
 }
 
 #[cfg(test)]
@@ -101,6 +101,13 @@ mod tests {
     fn finds_a_list_nested_under_its_key_inside_a_fence() {
         let text = "```json\n{\"result\": {\"items\": [{\"id\": \"P1\"}, {\"id\": \"P2\"}]}}\n```\nThat {is} all.";
         assert_eq!(list_under(text, "items").unwrap().len(), 2);
+    }
+
+    #[test]
+    fn the_last_list_wins_over_a_longer_draft() {
+        let text = r#"Draft: {"items": [{"id": "A"}, {"id": "B"}, {"id": "C"}]}
+Final: {"items": [{"id": "A"}]}"#;
+        assert_eq!(list_under(text, "items").unwrap(), vec![json!({"id": "A"})]);
     }
 
     #[test]
