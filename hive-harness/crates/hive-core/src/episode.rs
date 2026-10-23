@@ -38,6 +38,9 @@ pub struct RunOptions {
     pub vars: BTreeMap<String, String>,
     /// Echo each event to stderr.
     pub echo: bool,
+    /// Once cancelled, seats still closing are killed at once instead of
+    /// getting `kill_grace` to exit.
+    pub force: CancellationToken,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -395,7 +398,18 @@ impl Episode<'_> {
                 self.tel.event("", Some(name), "seat_closed", Value::Null);
             }
         });
-        futures::future::join_all(closing).await;
+        tokio::select! {
+            _ = futures::future::join_all(closing) => {}
+            _ = self.opts.force.cancelled() => {
+                self.tel.event("", None, "forced", Value::Null);
+            }
+        }
+        for slot in self.slots.values() {
+            if let Ok(mut conn) = slot.conn.try_lock() {
+                conn.take();
+            }
+            lock(&slot.stats).alive = false;
+        }
     }
 
     // ---- turns ----

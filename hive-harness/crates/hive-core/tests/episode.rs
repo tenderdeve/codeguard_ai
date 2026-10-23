@@ -58,6 +58,7 @@ fn options(dir: &Path) -> RunOptions {
         brief: None,
         vars: BTreeMap::new(),
         echo: false,
+        force: CancellationToken::new(),
     }
 }
 
