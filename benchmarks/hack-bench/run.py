@@ -454,6 +454,16 @@ def cmd_collect(args) -> int:
     for flag, name in (("--forge", "forge-rerun.txt"), ("--events", "events.jsonl")):
         if (run_dir / name).exists():
             cmd += [flag, str(run_dir / name)]
+    # Seat traffic beyond the event log: built_in seats' raw sessions and tool
+    # results, each ACP seat's harness dir, and the seats' Claude Code transcripts.
+    if data_dir:
+        transcripts = [
+            Path(data_dir) / "openhuman" / "workspace" / "session_raw",
+            Path(data_dir) / "openhuman" / "workspace" / "artifacts",
+            Path(data_dir) / "harness" / meta["company"],
+            *_claude_seat_dirs(),
+        ]
+        cmd += ["--transcripts", *[str(t) for t in transcripts if t.exists()]]
     graded = subprocess.run(cmd, capture_output=True, text=True)
     (run_dir / "SCORE.md").write_text(graded.stdout)
     print(graded.stdout or graded.stderr)

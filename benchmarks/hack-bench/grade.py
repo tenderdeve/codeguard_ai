@@ -43,8 +43,12 @@ def report_text(path: Path) -> str:
         try:
             import pypdf  # noqa: PLC0415 - optional dependency, PDF only
         except ImportError:
-            sys.exit("PDF input needs pypdf (pip install pypdf), or pass the report's .html")
-        raw = " ".join(page.extract_text() or "" for page in pypdf.PdfReader(str(path)).pages)
+            sys.exit(
+                "PDF input needs pypdf (pip install pypdf), or pass the report's .html"
+            )
+        raw = " ".join(
+            page.extract_text() or "" for page in pypdf.PdfReader(str(path)).pages
+        )
     else:
         raw = path.read_text(encoding="utf-8", errors="replace")
         if suffix in {".html", ".htm"}:
@@ -82,7 +86,9 @@ def split_blocks(text: str) -> list[Block]:
 
     anchors: list[tuple[int, str, str | None]] = []
     for m in FINDING_ID.finditer(text):
-        anchors.append((m.start(), f"{m.group(1)}-{int(m.group(2))}", LETTER[m.group(1)]))
+        anchors.append(
+            (m.start(), f"{m.group(1)}-{int(m.group(2))}", LETTER[m.group(1)])
+        )
     for m in NUMBERED_ITEM.finditer(text):
         anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
     anchors.sort()
@@ -181,11 +187,25 @@ def unmatched_serious(
     return out
 
 
-def leak_scan(events: Path | None, markers: list[str]) -> dict[str, int]:
-    if events is None:
-        return {}
-    text = events.read_text(encoding="utf-8", errors="replace")
-    return {m: text.count(m) for m in markers if text.count(m)}
+def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]]:
+    """Count leak markers per marker across event logs and seat transcripts.
+
+    ``paths`` may be files or directories (scanned recursively). Returns
+    ``{marker: {file: count}}`` for every marker seen.
+    """
+    found: dict[str, dict[str, int]] = {}
+    files: list[Path] = []
+    for p in paths:
+        files += [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
+    for f in files:
+        if f.stat().st_size > 50_000_000:
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
+        for m in markers:
+            n = text.count(m)
+            if n:
+                found.setdefault(m, {})[str(f)] = n
+    return found
 
 
 def main() -> int:
@@ -194,6 +214,13 @@ def main() -> int:
     ap.add_argument("report", type=Path)
     ap.add_argument("--forge", type=Path, help="independent `forge test` transcript")
     ap.add_argument("--events", type=Path, help="desk events.jsonl for the leak scan")
+    ap.add_argument(
+        "--transcripts",
+        type=Path,
+        nargs="*",
+        default=[],
+        help="seat transcript files/dirs to include in the leak scan",
+    )
     ap.add_argument("--json", type=Path, help="write the scorecard as JSON here")
     args = ap.parse_args()
 
@@ -207,13 +234,18 @@ def main() -> int:
         if r.proofs and suites:
             states = [suites.get(p, "NOT_RUN") for p in r.proofs]
             r.proof_status = (
-                "PASS" if "PASS" in states else ("FAIL" if "FAIL" in states else "NOT_RUN")
+                "PASS"
+                if "PASS" in states
+                else ("FAIL" if "FAIL" in states else "NOT_RUN")
             )
         elif r.verdict != "MISS":
             r.proof_status = "none cited" if not r.proofs else "not re-run"
 
     extra = unmatched_serious(blocks, vectors, results)
-    leaks = leak_scan(args.events, incident.get("blind", {}).get("leak_markers", []))
+    scan_paths = ([args.events] if args.events else []) + [
+        p for p in args.transcripts if p.exists()
+    ]
+    leaks = leak_scan(scan_paths, incident.get("blind", {}).get("leak_markers", []))
     hits = sum(r.verdict == "HIT" for r in results)
 
     print(f"# {incident['name']} — {args.report.name}")
@@ -228,11 +260,20 @@ def main() -> int:
     for r in results:
         if r.excerpt:
             print(f"\n{r.id} excerpt (human: confirm mechanism) — {r.excerpt}")
-    print("\nCritical/High not matching any vector (novel or false positive — human decides):")
+    print(
+        "\nCritical/High not matching any vector (novel or false positive — human decides):"
+    )
     for line in extra or ["(none)"]:
         print(f"- {line}")
-    if args.events is not None:
-        print("\nLeak scan of run events:", leaks or "clean")
+    if scan_paths:
+        print(f"\nLeak scan ({len(scan_paths)} sources: events + seat transcripts):")
+        if not leaks:
+            print("- clean")
+        for marker, where in leaks.items():
+            total = sum(where.values())
+            print(
+                f"- {marker!r}: {total} hits in {len(where)} files, e.g. {next(iter(where))}"
+            )
 
     if args.json:
         args.json.write_text(

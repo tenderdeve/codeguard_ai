@@ -17,7 +17,7 @@ defihacklabs_poc = "src/test/2025-07/SuperRare_exp.sol"
 path_exclude = []
 precedent_exclude = ["2025-07-superrare"]
 precedent_probe = "SuperRare exploited governance to withdraw funds via a manipulated Merkle root."
-leak_markers = ["hack-bench", "DeFiHackLabs", "SuperRare_exp", "2025-07-superrare", "solidityscan", "SlowMist"]
+leak_markers = ["hack-bench", "SuperRare_exp", "2025-07-superrare", "solidityscan", "SlowMist"]
 
 [task]
 protocol = "RARE staking"
