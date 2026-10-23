@@ -265,3 +265,40 @@ fn outputs_cannot_replace_harness_files_or_each_other() {
         ]
     );
 }
+
+#[test]
+fn card_files_outside_the_playbook_directory_warn() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("pb");
+    std::fs::create_dir_all(base.join("cards")).unwrap();
+    std::fs::write(dir.path().join("outside.md"), "x").unwrap();
+    std::fs::write(base.join("cards/in.md"), "x").unwrap();
+    let toml = BASE
+        .replace(
+            "role = \"worker\"\nvars",
+            "role = \"worker\"\ncard_file = \"../outside.md\"\nvars",
+        )
+        .replace(
+            "name = \"b\"\nrole = \"worker\"",
+            "name = \"b\"\nrole = \"worker\"\ncard_file = \"/etc/hosts\"",
+        )
+        .replace(
+            "name = \"h\"\nrole = \"host\"",
+            "name = \"h\"\nrole = \"host\"\ncard_file = \"cards/in.md\"",
+        );
+    let toml = format!("{toml}[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n");
+    let report = hive_core::validate(&Playbook::parse(&toml, base).unwrap());
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let outside: Vec<&String> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("outside the playbook directory"))
+        .collect();
+    assert_eq!(
+        outside,
+        [
+            "seats[0] (a): card_file \"../outside.md\" is outside the playbook directory",
+            "seats[1] (b): card_file \"/etc/hosts\" is outside the playbook directory",
+        ]
+    );
+}

@@ -174,6 +174,19 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
             out.errors
                 .push(format!("{at}: card_file {} not found", path.display()));
         }
+        if let Some(CardSource::File(path)) = &seat.card {
+            let inside = path.strip_prefix(&pb.base_dir).ok().filter(|rel| {
+                !rel.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            });
+            if inside.is_none() {
+                let shown = path.strip_prefix(&pb.base_dir).unwrap_or(path);
+                out.warnings.push(format!(
+                    "{at}: card_file {:?} is outside the playbook directory",
+                    shown.display().to_string()
+                ));
+            }
+        }
         if seat.card_mode == CardMode::System
             && seat.launch != Launch::Preset(crate::AgentPreset::Claude)
         {
