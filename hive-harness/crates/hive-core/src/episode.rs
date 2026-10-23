@@ -62,6 +62,8 @@ pub struct RunSummary {
 
 #[derive(Debug, thiserror::Error)]
 pub enum RunError {
+    #[error("run directory {path} is not empty; pick another")]
+    NotEmpty { path: PathBuf },
     #[error("cannot set up run directory {path}: {source}")]
     Setup {
         path: PathBuf,
@@ -162,6 +164,10 @@ pub async fn run(
         path: dir.clone(),
         source,
     };
+    let used = std::fs::read_dir(&dir).is_ok_and(|mut entries| entries.next().is_some());
+    if used {
+        return Err(RunError::NotEmpty { path: dir });
+    }
     std::fs::create_dir_all(&dir).map_err(setup)?;
     let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
@@ -1113,7 +1119,8 @@ impl Episode<'_> {
     }
 }
 
-/// `<root>/<UTC stamp>-<playbook name>`.
+/// `<root>/<UTC stamp>-<playbook name>-<6 hex>`; the suffix keeps two runs
+/// started in the same second apart.
 pub fn run_dir(root: &Path, playbook: &Playbook) -> PathBuf {
     let name: String = playbook
         .name
@@ -1126,9 +1133,17 @@ pub fn run_dir(root: &Path, playbook: &Playbook) -> PathBuf {
             }
         })
         .collect();
+    static COUNT: AtomicU64 = AtomicU64::new(0);
+    let now = SystemTime::now();
+    let nanos = now
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::from(d.subsec_nanos()));
+    let n = COUNT.fetch_add(1, Ordering::Relaxed);
+    let salt =
+        (nanos ^ (u64::from(std::process::id()) << 20) ^ n.wrapping_mul(0x9E37_79B9)) & 0xff_ffff;
     root.join(format!(
-        "{}-{name}",
-        crate::telemetry::stamp(SystemTime::now())
+        "{}-{name}-{salt:06x}",
+        crate::telemetry::stamp(now)
     ))
 }
 

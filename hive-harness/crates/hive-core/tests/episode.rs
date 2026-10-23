@@ -529,6 +529,37 @@ prompt = "work"
 }
 
 #[tokio::test]
+async fn a_run_never_reuses_a_non_empty_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "reuse"
+[[seats]]
+name = "a"
+role = "r"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    let first = hive_core::run_dir(dir.path(), &pb);
+    let second = hive_core::run_dir(dir.path(), &pb);
+    assert_ne!(first, second);
+    let opts = options(dir.path());
+    std::fs::create_dir_all(&opts.run_dir).unwrap();
+    std::fs::write(opts.run_dir.join("run.json"), "{}").unwrap();
+    let err = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("is not empty"), "{err}");
+}
+
+#[tokio::test]
 async fn unvalidated_infinite_timeouts_do_not_panic() {
     let dir = tempfile::tempdir().unwrap();
     let mut pb = inline(
