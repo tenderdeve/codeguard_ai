@@ -151,37 +151,55 @@ async fn main() -> ExitCode {
                 brief,
                 vars: vars.into_iter().collect(),
                 echo: !quiet,
+                force: CancellationToken::new(),
             };
             run(&pb, options).await
         }
     }
 }
 
-/// Cancels the run on the first SIGINT or SIGTERM.
-fn watch_signals(stop: CancellationToken) {
+/// The first SIGINT, SIGTERM, SIGHUP or SIGQUIT stops the run cleanly; a
+/// second one kills the seats without waiting.
+fn watch_signals(stop: CancellationToken, force: CancellationToken) {
+    use tokio::signal::unix::{SignalKind, signal};
+    let kinds = [
+        SignalKind::interrupt(),
+        SignalKind::terminate(),
+        SignalKind::hangup(),
+        SignalKind::quit(),
+    ];
+    let mut streams: Vec<_> = kinds.into_iter().filter_map(|k| signal(k).ok()).collect();
     tokio::spawn(async move {
-        let mut term =
-            tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).ok();
-        let terminated = async {
-            match term.as_mut() {
-                Some(term) => {
-                    term.recv().await;
-                }
-                None => std::future::pending().await,
+        for round in 0..2 {
+            let any = any_signal(&mut streams);
+            any.await;
+            if round == 0 {
+                eprintln!("hive: interrupted; closing seats (signal again to kill them now)");
+                stop.cancel();
+            } else {
+                eprintln!("hive: killing seats");
+                force.cancel();
             }
-        };
-        tokio::select! {
-            _ = tokio::signal::ctrl_c() => {}
-            _ = terminated => {}
         }
-        eprintln!("hive: interrupted; closing seats");
-        stop.cancel();
     });
+}
+
+/// Resolves when any of `streams` receives a signal.
+async fn any_signal(streams: &mut [tokio::signal::unix::Signal]) {
+    std::future::poll_fn(|cx| {
+        for stream in streams.iter_mut() {
+            if stream.poll_recv(cx).is_ready() {
+                return std::task::Poll::Ready(());
+            }
+        }
+        std::task::Poll::Pending
+    })
+    .await
 }
 
 async fn run(pb: &Playbook, options: RunOptions) -> ExitCode {
     let stop = CancellationToken::new();
-    watch_signals(stop.clone());
+    watch_signals(stop.clone(), options.force.clone());
     match hive_core::run(pb, options, stop).await {
         Err(err) => {
             eprintln!("error: {err}");

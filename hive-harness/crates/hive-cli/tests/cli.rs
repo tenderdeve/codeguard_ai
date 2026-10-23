@@ -236,3 +236,82 @@ prompt = "work"
     assert!(run["ended_at"].is_string());
     assert_eq!(run["seats"]["busy"]["alive"], false);
 }
+
+#[test]
+fn sighup_starts_a_clean_stop_and_a_second_signal_forces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    std::fs::write(&rules, r#"[{"match": "work", "script": {"op": "hang"}}]"#).unwrap();
+    let playbook = dir.path().join("pb.toml");
+    let deaf = format!("trap '' TERM; {}; sleep 600", fake_agent().display());
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "force"
+[defaults]
+command = ["sh", "-c", {deaf:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?} }}
+kill_grace = 60
+[[seats]]
+name = "deaf"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "prompt"
+seat = "deaf"
+prompt = "work"
+"#,
+            rules = rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let run_dir = dir.path().join("run");
+    let mut child = Command::new(HIVE)
+        .arg("run")
+        .arg(&playbook)
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("--run-dir")
+        .arg(&run_dir)
+        .arg("--quiet")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid: i32 = wait_for(Duration::from_secs(20), || {
+        let events = std::fs::read_to_string(run_dir.join("events.jsonl")).ok()?;
+        let turn_started = std::fs::read_to_string(run_dir.join("acp-deaf.jsonl"))
+            .ok()?
+            .contains("session/prompt");
+        events
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|e| e["event"] == "seat_open")
+            .filter(|_| turn_started)
+            .map(|e| e["fields"]["pid"].as_i64().unwrap() as i32)
+    })
+    .expect("seat opened and prompted");
+
+    let hive = child.id() as i32;
+    let signal = |sig| {
+        // SAFETY: signals the hive process this test spawned.
+        unsafe { libc::kill(hive, sig) };
+    };
+    signal(libc::SIGHUP);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the seat ignores SIGTERM, so a clean close waits"
+    );
+    signal(libc::SIGQUIT);
+    let status = wait_for(Duration::from_secs(10), || child.try_wait().unwrap())
+        .expect("a second signal forces the stop");
+    assert_eq!(status.code(), Some(130));
+    assert!(wait_for(Duration::from_secs(5), || (!alive(pid)).then_some(())).is_some());
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+}
