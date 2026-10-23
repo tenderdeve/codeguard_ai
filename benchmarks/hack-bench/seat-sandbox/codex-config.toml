@@ -14,6 +14,7 @@ network_access = false
 [features]
 apps = false
 standalone_web_search = false
+memories = false
 
 [mcp_servers.codeguard]
 url = "http://127.0.0.1:8900/mcp"

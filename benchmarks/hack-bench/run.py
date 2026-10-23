@@ -77,6 +77,7 @@ CODEX_REQUIRED = [
     "network_access = false",
     "apps = false",
     "standalone_web_search = false",
+    "memories = false",
 ]
 
 
@@ -309,6 +310,8 @@ def desk_memory_hits(markers: list[str]) -> list[str]:
     data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
     roots = [Path(data_dir)] if data_dir else []
     roots += _claude_seat_dirs()
+    if CODEX_HOME.is_dir():
+        roots.append(CODEX_HOME)
     needles = [m.lower().encode() for m in markers if m]
     hits: list[str] = []
     for root in roots:
@@ -498,6 +501,15 @@ def cmd_reset(_args) -> int:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(src), str(dest))
             moved += 1
+    # Codex keeps sessions, memories and thread history in its home: keep only
+    # the credentials and config.
+    if CODEX_HOME.is_dir():
+        for item in CODEX_HOME.iterdir():
+            if item.name not in {"auth.json", "config.toml"}:
+                dest = archive / "codex-home" / item.name
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(item), str(dest))
+                moved += 1
     for seat_dir in _claude_seat_dirs():
         dest = archive / "claude-projects" / seat_dir.name
         dest.parent.mkdir(parents=True, exist_ok=True)
