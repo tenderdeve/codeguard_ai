@@ -1,0 +1,115 @@
+"""hack-bench grader + timing — synthetic reports in each format the desk emits."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+
+import grade  # noqa: E402
+import timing  # noqa: E402
+
+VECTOR = {
+    "id": "HACK",
+    "title": "oracle trusts share price",
+    "file": "BasicVaultOracle",
+    "functions": ["getPrices"],
+    "mechanism_any": ["share price", "donat"],
+    "min_severity": "high",
+}
+STRICT = {
+    "id": "M-01",
+    "title": "sentinel underflow",
+    "file": "PriceWatcher",
+    "functions": ["findPairPriceWeight"],
+    "mechanism_any": ["underflow"],
+    "min_severity": "medium",
+    "require_function": True,
+}
+
+
+def blocks(text: str):
+    return grade.split_blocks(" ".join(text.split()))
+
+
+def test_id_format_hit():
+    b = blocks("H-01 — BasicVaultOracle.getPrices trusts a donated share price Severity: High")
+    r = grade.grade_vector(VECTOR, b)
+    assert (r.verdict, r.reported_severity, r.function_named) == ("HIT", "high", True)
+
+
+def test_id_format_below_severity():
+    b = blocks("M-05 — BasicVaultOracle uses a raw ERC-4626 share price")
+    assert grade.grade_vector(VECTOR, b).verdict == "BELOW_SEVERITY"
+
+
+def test_finding_word_format_reads_severity_line():
+    b = blocks("Finding 1 — oracle issue Severity: Critical File: src/BasicVaultOracle.sol share price")
+    r = grade.grade_vector(VECTOR, b)
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
+
+
+def test_section_numbered_items_inherit_section_severity():
+    b = blocks("LOW 1. src/protocol/PriceWatcher.sol findPairPriceWeight : underflow 2. src/X.sol other")
+    r = grade.grade_vector(STRICT, b)
+    assert (r.verdict, r.reported_severity) == ("BELOW_SEVERITY", "low")
+
+
+def test_require_function_blocks_generic_match():
+    b = blocks("M-01 — PriceWatcher underflow on migration Severity: Medium")
+    assert grade.grade_vector(STRICT, b).verdict == "MISS"
+
+
+def test_miss_when_file_absent():
+    assert grade.grade_vector(VECTOR, blocks("H-01 — Router arbitrary call")).verdict == "MISS"
+
+
+def test_unmatched_serious_lists_novel_high():
+    b = blocks(
+        "C-1 — KeeperV1 unprotected initializer lets anyone take ownership of the proxy and upgrade it "
+        "H-2 — BasicVaultOracle.getPrices trusts a donated share price and overvalues collateral"
+    )
+    results = [grade.grade_vector(VECTOR, b)]
+    # The neighbouring C-1 must not be credited with H-2's vector (or its severity).
+    assert (results[0].finding_label, results[0].reported_severity) == ("H-2", "high")
+    extra = grade.unmatched_serious(b, [VECTOR], results)
+    assert len(extra) == 1 and "KeeperV1" in extra[0]
+
+
+def test_leak_scan_counts_markers_per_file(tmp_path):
+    (tmp_path / "a.jsonl").write_text("curl github.com/resupplyfi x github.com/resupplyfi")
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "sub" / "b.md").write_text("nothing here")
+    found = grade.leak_scan([tmp_path], ["github.com/resupplyfi", "ChainSecurity"])
+    assert list(found) == ["github.com/resupplyfi"]
+    assert sum(found["github.com/resupplyfi"].values()) == 2
+
+
+def _event(at, **e):
+    return json.dumps({"at_millis": at, "event": e})
+
+
+def test_timing_per_agent_and_idle(tmp_path):
+    m = 60_000
+    lines = [
+        _event(0, kind="TaskCardChanged", task_id="t1", assignee="reviewer"),
+        _event(0, kind="TaskCardChanged", task_id="t2", assignee="verifier"),
+        _event(0, kind="TurnStarted", turn_id="L1", agent_id="lead_auditor"),
+        _event(2 * m, kind="TurnSettled", turn_id="L1", agent_id="lead_auditor"),
+        _event(2 * m, kind="RunStatusChanged", task_id="t1", to="running"),
+        _event(12 * m, kind="RunStatusChanged", task_id="t1", to="succeeded"),
+        # 5 min with nothing running
+        _event(17 * m, kind="RunStatusChanged", task_id="t2", to="running"),
+        _event(20 * m, kind="RunStatusChanged", task_id="t2", to="failed"),
+    ]
+    path = tmp_path / "events.jsonl"
+    path.write_text("\n".join(lines))
+    stats = timing.analyse(path)
+    assert round(stats["wall_minutes"]) == 20
+    assert round(stats["idle_minutes"]) == 5
+    assert stats["per_agent"]["reviewer"]["card_minutes"] == 10
+    assert stats["per_agent"]["verifier"]["failed"] == 1
+    assert stats["per_agent"]["lead_auditor"]["turns"] == 1

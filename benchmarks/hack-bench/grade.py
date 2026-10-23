@@ -69,6 +69,7 @@ class Block:
     label: str
     severity: str | None
     text: str
+    own: str = ""  # text up to the next anchor only (no look-ahead extension)
 
 
 def split_blocks(text: str) -> list[Block]:
@@ -111,8 +112,9 @@ def split_blocks(text: str) -> list[Block]:
         end = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
         # Short blocks are table cells / cross-references; extend them a little so
         # "H-01 High ... RetentionIncentives.setAddressBalances ..." still reads whole.
+        own = text[start:end]
         end = max(end, min(len(text), start + 160))
-        blocks.append(Block(start, label, sev, text[start:end]))
+        blocks.append(Block(start, label, sev, text[start:end], own))
     return blocks
 
 
@@ -139,14 +141,22 @@ def _contains_any(text: str, needles: list[str]) -> bool:
     return any(n.lower() in low for n in needles)
 
 
+def match_text(b: Block) -> str:
+    """A finding's own text; the look-ahead only for table-cell-sized blocks, so a
+    neighbouring finding's content is never credited to (or at the severity of)
+    the one before it."""
+    return b.own if len(b.own) >= 60 else b.text
+
+
 def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
     candidates = []
     for b in blocks:
-        if vector["file"].lower() not in b.text.lower():
+        body = match_text(b)
+        if vector["file"].lower() not in body.lower():
             continue
-        if not _contains_any(b.text, vector["mechanism_any"]):
+        if not _contains_any(body, vector["mechanism_any"]):
             continue
-        fn = _contains_any(b.text, vector.get("functions", []))
+        fn = _contains_any(body, vector.get("functions", []))
         if vector.get("require_function") and not fn:
             continue
         candidates.append((SEVERITY_RANK.get(b.severity or "", -1), fn, b))
@@ -194,7 +204,7 @@ def unmatched_serious(
         if b.label in matched_labels or b.label in seen:
             continue
         seen.add(b.label)
-        title = b.text[:160]
+        title = (b.own or b.text)[:160]
         if any(f in title.lower() for f in files):
             continue
         out.append(f"{b.label}: {title}")
