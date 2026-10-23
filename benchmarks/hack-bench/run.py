@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Blind benchmark runner for the CodeGuard audit desk.
 
+    run.py reset                                               # archive desk memory (app stopped)
     run.py preflight <incident.toml> --target <repo>          # checks only
     run.py dispatch  <incident.toml> --target <repo> [--dry-run]
     run.py nudge     <run-dir> "<operator text>"               # logged, counted
@@ -32,9 +33,41 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = HERE / "runs"
 
+# Everything an OpenCompany desk persists across runs that a seat can recall: the
+# built_in seats' session store and tool-result cache (openhuman), the company's
+# event log, hive, board and workspace, and each ACP seat's harness dir. Paths are
+# relative to OPENCOMPANY_DATA_DIR; "{company}" is the desk's company id.
+DESK_MEMORY = [
+    "companies/{company}/events.jsonl",
+    "companies/{company}/hive",
+    "companies/{company}/journal.jsonl",
+    "companies/{company}/runs.jsonl",
+    "companies/{company}/tasks.json",
+    "companies/{company}/usage.jsonl",
+    "companies/{company}/ledger.jsonl",
+    "companies/{company}/memory",
+    "companies/{company}/workspace/agents",
+    "companies/{company}/workspace/artifacts",
+    "companies/{company}/workspace/.workspace-index.json",
+    "harness/{company}",
+    "openhuman/workspace/artifacts",
+    "openhuman/workspace/session_raw",
+    "openhuman/workspace/sessions",
+    "openhuman/workspace/session_db",
+    "openhuman/workspace/tinyagents_store",
+    "openhuman/workspace/memory",
+]
+# Claude Code keeps per-cwd transcripts for each ACP seat's workspace.
+CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
+SKIP_DIRS = {"acp-tools", "node_modules"}
+
 
 def _http(
-    method: str, url: str, body: dict | None = None, headers: dict | None = None, timeout: int = 60
+    method: str,
+    url: str,
+    body: dict | None = None,
+    headers: dict | None = None,
+    timeout: int = 60,
 ):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
@@ -65,7 +98,11 @@ def desk_url() -> str:
     if os.environ.get("DESK_URL"):
         return os.environ["DESK_URL"].rstrip("/")
     port_file = Path.home() / "Work" / ".desk-port"
-    return f"http://127.0.0.1:{port_file.read_text().strip()}" if port_file.exists() else ""
+    return (
+        f"http://127.0.0.1:{port_file.read_text().strip()}"
+        if port_file.exists()
+        else ""
+    )
 
 
 def task_text(incident: dict) -> str:
@@ -155,10 +192,14 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
                 {"X-Claim-Secret": secret},
             )
             names = [
-                m.get("name") for m in raw.get("matches", []) if m.get("external_id") == ext_id
+                m.get("name")
+                for m in raw.get("matches", [])
+                if m.get("external_id") == ext_id
             ]
         except Exception as exc:  # noqa: BLE001
-            checks.append((f"precedent withheld: {ext_id}", False, f"precedent service: {exc}"))
+            checks.append(
+                (f"precedent withheld: {ext_id}", False, f"precedent service: {exc}")
+            )
             continue
         if not names:
             checks.append(
@@ -170,7 +211,8 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
             )
             continue
         _, via_bridge = bridge_call(
-            "match_historical_exploits", {"hypothesis": probe_q, "top_k": 25, "min_score": 0}
+            "match_historical_exploits",
+            {"hypothesis": probe_q, "top_k": 25, "min_score": 0},
         )
         leaked = any(f"{n} [" in via_bridge for n in names)
         checks.append(
@@ -188,9 +230,82 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
     giveaways |= set(blind.get("leak_markers", []))
     named = sorted(g for g in giveaways if g.lower() in text)
     checks.append(
-        ("task names no graded file/function/marker", not named, ", ".join(named) or "clean")
+        (
+            "task names no graded file/function/marker",
+            not named,
+            ", ".join(named) or "clean",
+        )
     )
+
+    status = subprocess.run(
+        ["git", "-C", str(target), "status", "--porcelain"],
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    checks.append(
+        (
+            "target tree clean (no prior report/proofs)",
+            not status,
+            "clean" if not status else status.replace("\n", "; ")[:120],
+        )
+    )
+
+    if not os.environ.get("OPENCOMPANY_DATA_DIR"):
+        checks.append(
+            ("desk has no memory of target", False, "OPENCOMPANY_DATA_DIR not set")
+        )
+    else:
+        markers = [incident["task"]["protocol"], target.name]
+        markers += [v["file"] for v in incident["vectors"]]
+        hits = desk_memory_hits(markers)
+        checks.append(
+            (
+                "desk has no memory of target",
+                not hits,
+                "clean"
+                if not hits
+                else f"{len(hits)} files, e.g. {hits[0]} — run `run.py reset`",
+            )
+        )
     return checks
+
+
+def _company() -> str:
+    return os.environ.get("DESK_COMPANY", "codeguard-audit-desk")
+
+
+def _claude_seat_dirs() -> list[Path]:
+    slug = _company().replace("_", "-")
+    if not CLAUDE_PROJECTS.is_dir():
+        return []
+    return [
+        d
+        for d in CLAUDE_PROJECTS.iterdir()
+        if d.is_dir() and slug in d.name and "harness" in d.name
+    ]
+
+
+def desk_memory_hits(markers: list[str]) -> list[str]:
+    """Files the desk could recall that mention any marker (case-insensitive)."""
+    data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
+    roots = [Path(data_dir)] if data_dir else []
+    roots += _claude_seat_dirs()
+    needles = [m.lower().encode() for m in markers if m]
+    hits: list[str] = []
+    for root in roots:
+        for path in root.rglob("*"):
+            rel_parts = path.relative_to(root).parts
+            if any(p.startswith("archive-") or p in SKIP_DIRS for p in rel_parts):
+                continue
+            if not path.is_file() or path.stat().st_size > 50_000_000:
+                continue
+            try:
+                blob = path.read_bytes().lower()
+            except OSError:
+                continue
+            if any(n in blob for n in needles):
+                hits.append(str(path))
+    return hits
 
 
 def print_checks(checks) -> bool:
@@ -242,13 +357,50 @@ def cmd_dispatch(args) -> int:
     return 0
 
 
+def cmd_reset(_args) -> int:
+    """Archive every desk memory store so the next run starts with no recall."""
+    if (
+        subprocess.run(
+            ["pgrep", "-f", "opencompany-desktop"], capture_output=True
+        ).returncode
+        == 0
+    ):
+        print(
+            "stop the desktop app first (it holds the session store open)",
+            file=sys.stderr,
+        )
+        return 1
+    data_dir = Path(os.environ["OPENCOMPANY_DATA_DIR"])
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    archive = data_dir / f"archive-{stamp}"
+    moved = 0
+    for rel in DESK_MEMORY:
+        src = data_dir / rel.format(company=_company())
+        if src.exists():
+            dest = archive / rel.format(company=_company())
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(src), str(dest))
+            moved += 1
+    for seat_dir in _claude_seat_dirs():
+        dest = archive / "claude-projects" / seat_dir.name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(seat_dir), str(dest))
+        moved += 1
+    print(f"archived {moved} desk memory stores to {archive}")
+    return 0
+
+
 def cmd_nudge(args) -> int:
     meta_path = args.run_dir / "run.json"
     meta = json.loads(meta_path.read_text())
     body = {"chat": "audit", "deliverable": "once", "text": args.text}
     response = _http("POST", f"{meta['desk']}/api/v1/company/chat", body)
     meta["nudges"].append(
-        {"at": dt.datetime.now(dt.UTC).isoformat(), "text": args.text, "response": response}
+        {
+            "at": dt.datetime.now(dt.UTC).isoformat(),
+            "text": args.text,
+            "response": response,
+        }
     )
     meta_path.write_text(json.dumps(meta, indent=2))
     print(f"nudge #{len(meta['nudges'])} sent")
@@ -260,7 +412,9 @@ def cmd_collect(args) -> int:
     meta = json.loads((run_dir / "run.json").read_text())
     target = Path(meta["target"])
     reports = (
-        sorted((target / "audit-report").glob("*")) if (target / "audit-report").is_dir() else []
+        sorted((target / "audit-report").glob("*"))
+        if (target / "audit-report").is_dir()
+        else []
     )
     for f in reports:
         shutil.copy(f, run_dir / f.name)
@@ -283,9 +437,9 @@ def cmd_collect(args) -> int:
                 shutil.copy(company_dir / name, run_dir / name)
     meta["collected_at"] = dt.datetime.now(dt.UTC).isoformat()
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
-    report = next((run_dir / f.name for f in reports if f.suffix == ".html"), None) or next(
-        (run_dir / f.name for f in reports if f.suffix in {".md", ".pdf"}), None
-    )
+    report = next(
+        (run_dir / f.name for f in reports if f.suffix == ".html"), None
+    ) or next((run_dir / f.name for f in reports if f.suffix in {".md", ".pdf"}), None)
     if report is None:
         print("no report found in target audit-report/", file=sys.stderr)
         return 1
@@ -315,6 +469,7 @@ def main() -> int:
         p.add_argument("--target", type=Path, required=True)
         if name == "dispatch":
             p.add_argument("--dry-run", action="store_true")
+    sub.add_parser("reset")
     p = sub.add_parser("nudge")
     p.add_argument("run_dir", type=Path)
     p.add_argument("text")
@@ -324,6 +479,7 @@ def main() -> int:
     return {
         "preflight": cmd_preflight,
         "dispatch": cmd_dispatch,
+        "reset": cmd_reset,
         "nudge": cmd_nudge,
         "collect": cmd_collect,
     }[args.cmd](args)
