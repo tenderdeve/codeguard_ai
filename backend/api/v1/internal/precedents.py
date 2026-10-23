@@ -47,11 +47,13 @@ async def match_precedents(
             payload.hypothesis,
             top_k=payload.top_k,
             min_score=payload.min_score,
+            exclude_external_ids=payload.exclude_external_ids,
         )
     else:
         matches = await retrieve_precedents_for_code(
             payload.code or "",
             top_k=payload.top_k,
             min_score=payload.min_score,
+            exclude_external_ids=payload.exclude_external_ids,
         )
     return {"matches": matches}
