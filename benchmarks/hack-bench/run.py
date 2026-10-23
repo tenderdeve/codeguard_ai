@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Blind benchmark runner for the CodeGuard audit desk.
 
-    run.py reset                                               # archive desk memory (app stopped)
+    run.py reset                                               # archive desk memory, install seat sandbox
+    run.py blind-target <incident.toml> --target <repo>       # hide answer-key dirs from disk
     run.py preflight <incident.toml> --target <repo>          # checks only
     run.py dispatch  <incident.toml> --target <repo> [--dry-run]
     run.py nudge     <run-dir> "<operator text>"               # logged, counted
@@ -60,6 +61,23 @@ DESK_MEMORY = [
 # Claude Code keeps per-cwd transcripts for each ACP seat's workspace.
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 SKIP_DIRS = {"acp-tools", "node_modules"}
+
+# Seat lock-down (no internet, no web tools, no reading the answer key on disk).
+SANDBOX = HERE / "seat-sandbox"
+DESK_SEATS = ["lead_auditor", "precedent_analyst", "reviewer", "verifier"]
+CODEX_HOME = Path(
+    os.environ.get(
+        "HACKBENCH_CODEX_HOME", str(Path.home() / "Work" / ".codeguard-codex-home")
+    )
+)
+CODEX_REQUIRED = [
+    'approval_policy = "never"',
+    'sandbox_mode = "workspace-write"',
+    'web_search = "disabled"',
+    "network_access = false",
+    "apps = false",
+    "standalone_web_search = false",
+]
 
 
 def _http(
@@ -267,6 +285,7 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
                 else f"{len(hits)} files, e.g. {hits[0]} — run `run.py reset`",
             )
         )
+    checks += sandbox_checks(incident, target)
     return checks
 
 
@@ -306,6 +325,104 @@ def desk_memory_hits(markers: list[str]) -> list[str]:
             if any(n in blob for n in needles):
                 hits.append(str(path))
     return hits
+
+
+def claude_seat_settings() -> str:
+    tpl = (SANDBOX / "claude-settings.json").read_text()
+    parent = os.environ.get(
+        "HACKBENCH_TARGET_PARENT", str(Path.home() / "Work" / "targets")
+    )
+    return tpl.replace("{{HACKBENCH_ROOT}}", str(HERE.parents[1])).replace(
+        "{{TARGET_PARENT}}", parent
+    )
+
+
+def seat_workspaces(data_dir: Path) -> list[Path]:
+    """Every cwd an ACP seat may run in. The desk names them inconsistently
+    (``lead-auditor`` vs ``precedent_analyst``), so both spellings are covered."""
+    base = data_dir / "harness" / _company()
+    names = {n for seat in DESK_SEATS for n in (seat, seat.replace("_", "-"))}
+    return [base / n / "workspace" for n in sorted(names)]
+
+
+def install_seat_sandbox(data_dir: Path) -> list[str]:
+    done = []
+    settings = claude_seat_settings()
+    for ws in seat_workspaces(data_dir):
+        target = ws / ".claude" / "settings.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(settings)
+        done.append(str(target))
+    CODEX_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    (CODEX_HOME / "config.toml").write_text((SANDBOX / "codex-config.toml").read_text())
+    auth = Path.home() / ".codex" / "auth.json"
+    if auth.exists() and not (CODEX_HOME / "auth.json").exists():
+        shutil.copy(auth, CODEX_HOME / "auth.json")
+        (CODEX_HOME / "auth.json").chmod(0o600)
+    done.append(str(CODEX_HOME / "config.toml"))
+    return done
+
+
+def desk_process_env() -> str:
+    """Environment of the running desktop app (macOS ``ps eww``), or ''."""
+    pids = subprocess.run(
+        ["pgrep", "-f", "target/debug/opencompany-desktop"],
+        capture_output=True,
+        text=True,
+    ).stdout.split()
+    if not pids:
+        return ""
+    return subprocess.run(
+        ["ps", "eww", "-p", pids[0]], capture_output=True, text=True
+    ).stdout
+
+
+def sandbox_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
+    checks: list[tuple[str, bool, str]] = []
+    excluded = [
+        p for p in incident.get("blind", {}).get("path_exclude", []) if p.endswith("/")
+    ]
+    present = [p for p in excluded if (target / p.rstrip("/")).exists()]
+    checks.append(
+        (
+            "answer-key dirs absent from disk (run.py blind-target)",
+            not present,
+            "absent" if not present else f"present: {', '.join(present)}",
+        )
+    )
+    cfg_path = CODEX_HOME / "config.toml"
+    cfg = cfg_path.read_text() if cfg_path.exists() else ""
+    missing = [k for k in CODEX_REQUIRED if k not in cfg]
+    codex_env = f"CODEX_HOME={CODEX_HOME}" in desk_process_env()
+    detail = (
+        f"missing {missing}"
+        if missing
+        else ("desk not launched with CODEX_HOME" if not codex_env else str(CODEX_HOME))
+    )
+    checks.append(
+        (
+            "codex seats offline (isolated CODEX_HOME in desk env)",
+            not missing and codex_env,
+            detail,
+        )
+    )
+    data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
+    if data_dir:
+        expected = claude_seat_settings()
+        bad = [
+            str(ws)
+            for ws in seat_workspaces(Path(data_dir))
+            if not (ws / ".claude" / "settings.json").exists()
+            or (ws / ".claude" / "settings.json").read_text() != expected
+        ]
+        checks.append(
+            (
+                "claude seats offline (workspace settings)",
+                not bad,
+                "installed" if not bad else f"missing in {bad[0]}",
+            )
+        )
+    return checks
 
 
 def print_checks(checks) -> bool:
@@ -387,6 +504,42 @@ def cmd_reset(_args) -> int:
         shutil.move(str(seat_dir), str(dest))
         moved += 1
     print(f"archived {moved} desk memory stores to {archive}")
+    for path in install_seat_sandbox(data_dir):
+        print(f"seat sandbox: {path}")
+    print(f"launch the desk with CODEX_HOME={CODEX_HOME}")
+    return 0
+
+
+def cmd_blind_target(args) -> int:
+    """Remove the answer key from disk with a sparse checkout (git status stays clean)."""
+    incident = tomllib.loads(args.incident.read_text())
+    excluded = incident.get("blind", {}).get("path_exclude", [])
+    dirs = [p.rstrip("/") for p in excluded if p.endswith("/")]
+    if not dirs:
+        print("no directory exclusions for this incident")
+        return 0
+    patterns = ["/*"] + [f"!/{d}/" for d in dirs]
+    git = [
+        "git",
+        "-C",
+        str(args.target),
+        "sparse-checkout",
+        "set",
+        "--no-cone",
+        *patterns,
+    ]
+    subprocess.run(git, check=True)
+    print(
+        f"withheld on disk: {', '.join(dirs)}  (undo: run.py restore-target --target {args.target})"
+    )
+    return 0
+
+
+def cmd_restore_target(args) -> int:
+    subprocess.run(
+        ["git", "-C", str(args.target), "sparse-checkout", "disable"], check=True
+    )
+    print("answer key restored on disk")
     return 0
 
 
@@ -480,6 +633,11 @@ def main() -> int:
         if name == "dispatch":
             p.add_argument("--dry-run", action="store_true")
     sub.add_parser("reset")
+    p = sub.add_parser("blind-target")
+    p.add_argument("incident", type=Path)
+    p.add_argument("--target", type=Path, required=True)
+    p = sub.add_parser("restore-target")
+    p.add_argument("--target", type=Path, required=True)
     p = sub.add_parser("nudge")
     p.add_argument("run_dir", type=Path)
     p.add_argument("text")
@@ -490,6 +648,8 @@ def main() -> int:
         "preflight": cmd_preflight,
         "dispatch": cmd_dispatch,
         "reset": cmd_reset,
+        "blind-target": cmd_blind_target,
+        "restore-target": cmd_restore_target,
         "nudge": cmd_nudge,
         "collect": cmd_collect,
     }[args.cmd](args)
