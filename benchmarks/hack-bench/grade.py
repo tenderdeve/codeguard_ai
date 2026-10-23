@@ -29,6 +29,10 @@ LETTER = {"C": "critical", "H": "high", "M": "medium", "L": "low", "I": "informa
 SECTION = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL)\b")
 FINDING_ID = re.compile(r"(?<![A-Za-z0-9])([CHMLI])-\s?(\d{1,2})(?![\d])")
 NUMBERED_ITEM = re.compile(r"(?<=\s)(\d{1,2})\.\s+(?=src/|`?src/)")
+FINDING_WORD = re.compile(r"\bFinding\s+#?(\d{1,2})\b")
+SEVERITY_LINE = re.compile(
+    r"Severity\s*[:\-]\s*(Critical|High|Medium|Low|Info\w*)", re.I
+)
 PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
 
 
@@ -91,6 +95,16 @@ def split_blocks(text: str) -> list[Block]:
         )
     for m in NUMBERED_ITEM.finditer(text):
         anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
+    for m in FINDING_WORD.finditer(text):
+        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400)
+        level = sev.group(1).lower() if sev else section_at(m.start())
+        anchors.append(
+            (
+                m.start(),
+                f"F{m.group(1)}",
+                "informational" if level and level.startswith("info") else level,
+            )
+        )
     anchors.sort()
     blocks = []
     for i, (start, label, sev) in enumerate(anchors):
