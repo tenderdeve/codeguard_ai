@@ -240,6 +240,9 @@ pub async fn run(
     };
     if reason == StopReason::Interrupted {
         episode.tel.event("", None, "interrupted", Value::Null);
+        episode.tel.close_open("interrupted");
+    } else {
+        episode.tel.close_open("error");
     }
     episode.close_all().await;
     server.shutdown().await;

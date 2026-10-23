@@ -151,6 +151,20 @@ impl Telemetry {
         self.event(phase, None, "phase_end", json!({"outcome": outcome}));
     }
 
+    /// Ends every phase still open with `outcome` (an interrupted or failed run).
+    pub fn close_open(&self, outcome: &str) {
+        let open: Vec<String> = self
+            .lock()
+            .timeline
+            .iter()
+            .filter(|p| p.ended_at.is_none())
+            .map(|p| p.phase.clone())
+            .collect();
+        for phase in open {
+            self.phase_end(&phase, outcome);
+        }
+    }
+
     pub fn timeline(&self) -> Vec<PhaseSpan> {
         self.lock().timeline.clone()
     }

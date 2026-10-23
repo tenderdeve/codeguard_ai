@@ -523,6 +523,9 @@ prompt = "work"
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["stop_reason"], "interrupted");
     assert!(run["ended_at"].is_string());
+    let phase = &run["phases"][0];
+    assert!(phase["ended_at"].is_string(), "{phase}");
+    assert_eq!(phase["outcome"], "interrupted");
 }
 
 #[tokio::test]
