@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Grade an audit-desk report against an incident's ground truth.
+
+    python3 grade.py incidents/resupply-2025.toml path/to/report.{html,md,pdf} \
+        [--forge forge-rerun.txt] [--events events.jsonl] [--json out.json]
+
+Per vector: HIT (named file + mechanism at >= min severity), BELOW_SEVERITY,
+or MISS — with the matching excerpt for a human to sign off. Also lists
+Critical/High findings that match no vector (novel or false positive: a human
+decides), the proof status of matched findings from an independent
+`forge test` re-run, and a leak scan of the run's event log.
+
+Stdlib only, except PDF input which needs `pypdf`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import re
+import sys
+import tomllib
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+SEVERITY_RANK = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
+LETTER = {"C": "critical", "H": "high", "M": "medium", "L": "low", "I": "informational"}
+SECTION = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL)\b")
+FINDING_ID = re.compile(r"(?<![A-Za-z0-9])([CHMLI])-\s?(\d{1,2})(?![\d])")
+NUMBERED_ITEM = re.compile(r"(?<=\s)(\d{1,2})\.\s+(?=src/|`?src/)")
+PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
+
+
+# --------------------------------------------------------------------------
+# Report text
+# --------------------------------------------------------------------------
+
+
+def report_text(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        try:
+            import pypdf  # noqa: PLC0415 - optional dependency, PDF only
+        except ImportError:
+            sys.exit("PDF input needs pypdf (pip install pypdf), or pass the report's .html")
+        raw = " ".join(page.extract_text() or "" for page in pypdf.PdfReader(str(path)).pages)
+    else:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        if suffix in {".html", ".htm"}:
+            raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
+            raw = re.sub(r"<[^>]+>", " ", raw)
+            raw = html.unescape(raw)
+    raw = raw.replace("ﬁ", "fi").replace("ﬂ", "fl").replace("ﬀ", "ff")
+    return re.sub(r"\s+", " ", raw)
+
+
+@dataclass
+class Block:
+    start: int
+    label: str
+    severity: str | None
+    text: str
+
+
+def split_blocks(text: str) -> list[Block]:
+    """Cut the report into finding-sized blocks.
+
+    Anchors are finding ids (``H-01``, ``C-1``) — which carry their own
+    severity — and numbered ``N. src/...`` items, which inherit the severity of
+    the nearest preceding uppercase section header (``LOW``, ``INFORMATIONAL``).
+    """
+    sections = [(m.start(), m.group(1).lower()) for m in SECTION.finditer(text)]
+
+    def section_at(pos: int) -> str | None:
+        current = None
+        for start, sev in sections:
+            if start > pos:
+                break
+            current = sev
+        return current
+
+    anchors: list[tuple[int, str, str | None]] = []
+    for m in FINDING_ID.finditer(text):
+        anchors.append((m.start(), f"{m.group(1)}-{int(m.group(2))}", LETTER[m.group(1)]))
+    for m in NUMBERED_ITEM.finditer(text):
+        anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
+    anchors.sort()
+    blocks = []
+    for i, (start, label, sev) in enumerate(anchors):
+        end = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
+        # Short blocks are table cells / cross-references; extend them a little so
+        # "H-01 High ... RetentionIncentives.setAddressBalances ..." still reads whole.
+        end = max(end, min(len(text), start + 160))
+        blocks.append(Block(start, label, sev, text[start:end]))
+    return blocks
+
+
+# --------------------------------------------------------------------------
+# Grading
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class VectorResult:
+    id: str
+    title: str
+    verdict: str  # HIT | BELOW_SEVERITY | MISS
+    reported_severity: str | None = None
+    finding_label: str | None = None
+    function_named: bool = False
+    proofs: list[str] = field(default_factory=list)
+    proof_status: str = "n/a"
+    excerpt: str = ""
+
+
+def _contains_any(text: str, needles: list[str]) -> bool:
+    low = text.lower()
+    return any(n.lower() in low for n in needles)
+
+
+def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
+    candidates = []
+    for b in blocks:
+        if vector["file"].lower() not in b.text.lower():
+            continue
+        if not _contains_any(b.text, vector["mechanism_any"]):
+            continue
+        fn = _contains_any(b.text, vector.get("functions", []))
+        if vector.get("require_function") and not fn:
+            continue
+        candidates.append((SEVERITY_RANK.get(b.severity or "", -1), fn, b))
+    if not candidates:
+        return VectorResult(vector["id"], vector["title"], "MISS")
+    rank, fn, best = max(candidates, key=lambda c: (c[0], c[1], len(c[2].text)))
+    need = SEVERITY_RANK[vector["min_severity"]]
+    proofs = sorted({p for _, _, b in candidates for p in PROOF_FILE.findall(b.text)})
+    return VectorResult(
+        id=vector["id"],
+        title=vector["title"],
+        verdict="HIT" if rank >= need else "BELOW_SEVERITY",
+        reported_severity=best.severity,
+        finding_label=best.label,
+        function_named=fn,
+        proofs=proofs,
+        excerpt=best.text[:400],
+    )
+
+
+def forge_suites(path: Path | None) -> dict[str, str]:
+    """Map proof contract/file stem -> PASS/FAIL from a `forge test` transcript."""
+    if path is None:
+        return {}
+    out: dict[str, str] = {}
+    text = path.read_text(encoding="utf-8", errors="replace")
+    for m in re.finditer(
+        r"Ran \d+ tests? for [^\s]*?([A-Za-z0-9_]+)\.sol:[A-Za-z0-9_]+.*?Suite result: (ok|FAILED)",
+        text,
+        flags=re.S,
+    ):
+        out[m.group(1)] = "PASS" if m.group(2) == "ok" else "FAIL"
+    return out
+
+
+def unmatched_serious(
+    blocks: list[Block], vectors: list[dict], results: list[VectorResult]
+) -> list[str]:
+    matched_labels = {r.finding_label for r in results if r.finding_label}
+    files = [v["file"].lower() for v in vectors]
+    seen, out = set(), []
+    for b in blocks:
+        if b.severity not in {"critical", "high"} or b.label.startswith("#"):
+            continue
+        if b.label in matched_labels or b.label in seen:
+            continue
+        seen.add(b.label)
+        title = b.text[:160]
+        if any(f in title.lower() for f in files):
+            continue
+        out.append(f"{b.label}: {title}")
+    return out
+
+
+def leak_scan(events: Path | None, markers: list[str]) -> dict[str, int]:
+    if events is None:
+        return {}
+    text = events.read_text(encoding="utf-8", errors="replace")
+    return {m: text.count(m) for m in markers if text.count(m)}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("incident", type=Path)
+    ap.add_argument("report", type=Path)
+    ap.add_argument("--forge", type=Path, help="independent `forge test` transcript")
+    ap.add_argument("--events", type=Path, help="desk events.jsonl for the leak scan")
+    ap.add_argument("--json", type=Path, help="write the scorecard as JSON here")
+    args = ap.parse_args()
+
+    incident = tomllib.loads(args.incident.read_text())
+    vectors = incident["vectors"]
+    blocks = split_blocks(report_text(args.report))
+    results = [grade_vector(v, blocks) for v in vectors]
+
+    suites = forge_suites(args.forge)
+    for r in results:
+        if r.proofs and suites:
+            states = [suites.get(p, "NOT_RUN") for p in r.proofs]
+            r.proof_status = (
+                "PASS" if "PASS" in states else ("FAIL" if "FAIL" in states else "NOT_RUN")
+            )
+        elif r.verdict != "MISS":
+            r.proof_status = "none cited" if not r.proofs else "not re-run"
+
+    extra = unmatched_serious(blocks, vectors, results)
+    leaks = leak_scan(args.events, incident.get("blind", {}).get("leak_markers", []))
+    hits = sum(r.verdict == "HIT" for r in results)
+
+    print(f"# {incident['name']} — {args.report.name}")
+    print(f"vectors HIT {hits}/{len(results)}  (blocks parsed: {len(blocks)})\n")
+    print("| vector | verdict | reported | finding | fn named | proof |")
+    print("|---|---|---|---|---|---|")
+    for r in results:
+        print(
+            f"| {r.id} | {r.verdict} | {r.reported_severity or '-'} | {r.finding_label or '-'} | "
+            f"{'yes' if r.function_named else 'no'} | {r.proof_status} |"
+        )
+    for r in results:
+        if r.excerpt:
+            print(f"\n{r.id} excerpt (human: confirm mechanism) — {r.excerpt}")
+    print("\nCritical/High not matching any vector (novel or false positive — human decides):")
+    for line in extra or ["(none)"]:
+        print(f"- {line}")
+    if args.events is not None:
+        print("\nLeak scan of run events:", leaks or "clean")
+
+    if args.json:
+        args.json.write_text(
+            json.dumps(
+                {
+                    "incident": incident["id"],
+                    "report": str(args.report),
+                    "hits": hits,
+                    "vectors": [asdict(r) for r in results],
+                    "unmatched_critical_high": extra,
+                    "leaks": leaks,
+                },
+                indent=2,
+            )
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
