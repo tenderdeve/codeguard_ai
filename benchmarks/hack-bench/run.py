@@ -630,8 +630,22 @@ def cmd_collect(args) -> int:
         ]
         cmd += ["--transcripts", *[str(t) for t in transcripts if t.exists()]]
     graded = subprocess.run(cmd, capture_output=True, text=True)
-    (run_dir / "SCORE.md").write_text(graded.stdout)
-    print(graded.stdout or graded.stderr)
+    score = graded.stdout
+    if (run_dir / "events.jsonl").exists():
+        timing = subprocess.run(
+            [
+                sys.executable,
+                str(HERE / "timing.py"),
+                str(run_dir / "events.jsonl"),
+                "--json",
+                str(run_dir / "timing.json"),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        score += f"\n## Time per agent\n{timing.stdout}\noperator nudges: {len(meta.get('nudges', []))}\n"
+    (run_dir / "SCORE.md").write_text(score)
+    print(score or graded.stderr)
     return graded.returncode
 
 
