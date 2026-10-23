@@ -769,3 +769,57 @@ prompt = "next"
         .collect();
     assert_eq!(slow[0]["fields"]["reply"], "next since=0");
 }
+
+#[tokio::test]
+async fn secrets_in_agent_commands_and_meta_stay_out_of_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "secrets"
+[defaults]
+meta = { opts = { apiKey = "s3cret-meta" } }
+[[seats]]
+name = "good"
+role = "r"
+[[seats]]
+name = "bad"
+role = "r"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "good"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    let fake = fake_agent().display().to_string();
+    pb.seats[0].settings.command = Some(vec![fake, "--token".into(), "s3cret-good".into()]);
+    pb.seats[1].settings.command = Some(vec![
+        "/nonexistent/agent".into(),
+        "--api-key=s3cret-bad".into(),
+    ]);
+    let dry = hive_core::dry_run(
+        &pb,
+        &hive_core::DryRunOptions {
+            workspace: None,
+            brief: None,
+            vars: &BTreeMap::new(),
+        },
+    );
+    assert!(!dry.contains("s3cret"), "{dry}");
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Error);
+    for file in ["run.json", "events.jsonl"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert!(!text.contains("s3cret"), "{file}: {text}");
+        assert!(text.contains("[REDACTED]"), "{file}");
+    }
+    assert!(!summary.error.unwrap().contains("s3cret"));
+}

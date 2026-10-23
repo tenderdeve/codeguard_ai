@@ -586,11 +586,13 @@ impl Launch {
         }
     }
 
+    /// How the agent is named in records: the preset, or the command with
+    /// secrets redacted.
     pub fn label(&self) -> String {
         match self {
             Self::Preset(AgentPreset::Claude) => "claude".into(),
             Self::Preset(AgentPreset::Codex) => "codex".into(),
-            Self::Command(argv) => argv.join(" "),
+            Self::Command(argv) => hive_acp::redact_argv(argv).join(" "),
         }
     }
 }

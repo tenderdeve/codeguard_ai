@@ -171,7 +171,7 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
             .collect();
         let _ = write!(line, " mcp={}", mcp.join(","));
         if let Some(meta) = &s.meta {
-            let _ = write!(line, " meta={meta}");
+            let _ = write!(line, " meta={}", hive_acp::redacted(meta));
         }
         if !s.env.is_empty() {
             let keys: Vec<&str> = s.env.keys().map(String::as_str).collect();
