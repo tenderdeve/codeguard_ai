@@ -28,6 +28,7 @@ Run it::
 
 from __future__ import annotations
 
+import fnmatch
 import html
 import json
 import os
@@ -65,6 +66,39 @@ PRECEDENT_SERVICE_URL = os.environ.get(
 )
 PRECEDENT_SERVICE_SECRET = os.environ.get("PRECEDENT_SERVICE_SECRET", "")
 PRECEDENT_TIMEOUT_SECS = 20
+
+# Blind runs (benchmarks) must not let a seat read the answer key that ships in
+# a target repo — prior audits, disclosures, post-mortems — nor retrieve the
+# target's own incident from the precedent corpus. Both lists are set by the
+# operator at bridge start and cannot be changed by a seat:
+#
+#   AUDIT_MCP_EXCLUDE="audits/,disclosures/,*.pdf"      repo paths withheld
+#   AUDIT_PRECEDENT_EXCLUDE="2025-06-resupplyfi"         corpus external_ids withheld
+#
+# Pattern rules: a pattern ending in "/" withholds that directory (at any depth);
+# anything else is an fnmatch glob tested against the repo-relative path and
+# against the bare file name.
+
+
+def _csv_env(name: str) -> list[str]:
+    return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
+
+
+def _is_excluded(relative: str) -> bool:
+    """True when the repo-relative path is withheld by ``AUDIT_MCP_EXCLUDE``."""
+    rel = relative.replace("\\", "/").removeprefix("./")
+    parts = rel.split("/")
+    name = parts[-1]
+    for pattern in _csv_env("AUDIT_MCP_EXCLUDE"):
+        if pattern.endswith("/"):
+            directory = pattern.strip("/")
+            dir_parts = directory.split("/")
+            span = len(dir_parts)
+            if any(parts[i : i + span] == dir_parts for i in range(len(parts) - span)):
+                return True
+        elif fnmatch.fnmatch(rel, pattern) or fnmatch.fnmatch(name, pattern):
+            return True
+    return False
 
 # --------------------------------------------------------------------------
 # Safety
@@ -116,6 +150,18 @@ def _resolve_in_root(relative: str) -> Path:
     return candidate
 
 
+def _resolve_readable(relative: str) -> Path:
+    """Resolve a seat-supplied path for reading: inside the root and not withheld."""
+    target = _resolve_in_root(relative)
+    rel = target.relative_to(_repo_root()).as_posix() if target != _repo_root() else ""
+    if rel and _is_excluded(rel):
+        raise ToolError(
+            f"Refused: {relative!r} is withheld from this audit. Work from the source "
+            "code (list_contracts) instead."
+        )
+    return target
+
+
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     """Run a command in the repo root and return combined output."""
     _reject_network_access(args)
@@ -158,7 +204,7 @@ def tool_list_contracts(_args: dict[str, Any]) -> str:
     found: list[str] = []
     for path in sorted(root.rglob("*.sol")):
         rel = path.relative_to(root)
-        if any(part in skip for part in rel.parts):
+        if any(part in skip for part in rel.parts) or _is_excluded(rel.as_posix()):
             continue
         found.append(f"{rel}  ({path.stat().st_size} bytes)")
     if not found:
@@ -171,7 +217,7 @@ def tool_read_file(args: dict[str, Any]) -> str:
     rel = (args.get("path") or "").strip()
     if not rel:
         raise ToolError("path is required — e.g. src/VulnBank.sol (see list_contracts).")
-    target = _resolve_in_root(rel)
+    target = _resolve_readable(rel)
     if not target.is_file():
         raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
     text = target.read_text(encoding="utf-8", errors="replace")
@@ -198,7 +244,7 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
             "on vulnerability class), or `code`/`path` (a snippet or repo-relative file)."
         )
     if path and not code:
-        target = _resolve_in_root(path)
+        target = _resolve_readable(path)
         if not target.is_file():
             raise ToolError(f"Not a file: {path}. Call list_contracts for valid paths.")
         code = target.read_text(encoding="utf-8", errors="replace")
@@ -210,6 +256,9 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     }
     if args.get("min_score") is not None:
         payload["min_score"] = float(args["min_score"])
+    withheld = set(_csv_env("AUDIT_PRECEDENT_EXCLUDE"))
+    if withheld:
+        payload["exclude_external_ids"] = sorted(withheld)
 
     req = urllib.request.Request(
         PRECEDENT_SERVICE_URL,
@@ -233,7 +282,8 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     except (ValueError, json.JSONDecodeError) as exc:
         return f"Precedent service returned an unreadable response ({exc}). Proceed without it."
 
-    matches = body.get("matches") or []
+    # Second guard: drop withheld incidents even if the service ignored the field.
+    matches = [m for m in (body.get("matches") or []) if m.get("external_id") not in withheld]
     if not matches:
         return "No historical-exploit precedents matched above the similarity threshold."
 
