@@ -867,3 +867,82 @@ required = ["title"]
     assert_eq!(find(&events, "ledger_unparsed").len(), 1);
     assert_eq!(find(&events, "ledger")[0]["fields"]["entries"], 1);
 }
+
+#[tokio::test]
+async fn a_lost_report_seat_is_flagged_not_reported_as_ok() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "lost-report"
+[[seats]]
+name = "keeper"
+role = "keeper"
+[[seats]]
+name = "judge"
+role = "judge"
+turn_timeout = 0.5
+[prompts]
+warm = "warm up"
+list = "List the items."
+write = "Write it."
+fix = "Fix {gaps}"
+[[phases]]
+kind = "prompt"
+seat = "judge"
+prompt = "warm"
+[[phases]]
+kind = "ledger"
+seat = "keeper"
+prompt = "list"
+[[phases]]
+kind = "report"
+seat = "judge"
+prompt = "write"
+[[phases]]
+kind = "check"
+fix_prompt = "fix"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "keeper",
+            json!([rule("List", echo(r#"{"items": [{"id": "A"}]}"#))]),
+        ),
+        ("judge", json!([rule("warm", json!({"op": "hang"}))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let warnings: Vec<(&str, &str)> = find(&events, "warning")
+        .iter()
+        .map(|e| {
+            (
+                e["phase"].as_str().unwrap(),
+                e["fields"]["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            ("report3", "seat judge is not running; the report is empty"),
+            ("check4", "seat judge is not running; gaps left unfixed"),
+        ]
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    let outcomes: Vec<&str> = run["phases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(outcomes, ["ok", "ok", "empty", "gaps_left"]);
+    assert_eq!(run["report_chars"], 0);
+}

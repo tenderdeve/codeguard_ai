@@ -994,9 +994,21 @@ impl Episode<'_> {
             "report",
             json!({"file": output, "chars": text.chars().count()}),
         );
+        let outcome = if text.trim().is_empty() {
+            let reason = if self.alive(&seat) {
+                format!("seat {seat} replied with nothing; the report is empty")
+            } else {
+                format!("seat {seat} is not running; the report is empty")
+            };
+            self.tel
+                .event(id, Some(&seat), "warning", json!({"reason": reason}));
+            "empty"
+        } else {
+            "ok"
+        };
         lock(&self.vars).insert("report".into(), Value::String(text.clone()));
         *lock(&self.report) = Some((seat, path, text));
-        Ok("ok")
+        Ok(outcome)
     }
 
     async fn check_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
@@ -1018,6 +1030,15 @@ impl Episode<'_> {
             .event(id, Some(&seat), "check", json!({"gaps": gaps}));
         if gaps.is_empty() {
             return Ok("ok");
+        }
+        if !self.alive(&seat) {
+            self.tel.event(
+                id,
+                Some(&seat),
+                "warning",
+                json!({"reason": format!("seat {seat} is not running; gaps left unfixed")}),
+            );
+            return Ok("gaps_left");
         }
         let mut extra = Map::new();
         extra.insert("gaps".into(), json!(gaps.join("; ")));
@@ -1075,6 +1096,7 @@ impl Episode<'_> {
             "phases": self.tel.timeline(),
             "seats": seats,
             "total_cost_usd": total,
+            "report_chars": lock(&self.report).as_ref().map(|(_, _, text)| text.chars().count()),
             "room": {"events": self.room.len(), "interaction": self.room.interaction()},
             "files": {
                 "room": "room.jsonl",
