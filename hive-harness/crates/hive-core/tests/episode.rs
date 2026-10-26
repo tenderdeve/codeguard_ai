@@ -980,3 +980,153 @@ fix_prompt = "fix"
     assert_eq!(outcomes, ["ok", "ok", "empty", "gaps_left"]);
     assert_eq!(run["report_chars"], 0);
 }
+
+#[tokio::test]
+async fn width_bounds_how_many_turns_run_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "width"
+[defaults]
+turn_timeout = 0.4
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "c"
+role = "r"
+[prompts]
+work = "work"
+[[phases]]
+kind = "round"
+id = "one"
+roles = ["r"]
+prompt = "work"
+width = 1
+[[phases]]
+kind = "prompt"
+id = "two"
+roles = ["r"]
+prompt = "work"
+width = 2
+[[phases]]
+kind = "round"
+id = "all"
+roles = ["r"]
+prompt = "work"
+"#,
+        dir.path(),
+    );
+    let slow = json!([
+        rule("Time is up", echo("wrapped")),
+        rule("work", json!({"op": "hang", "on_cancel": true})),
+    ]);
+    let scripts = BTreeMap::from([("a", slow.clone()), ("b", slow.clone()), ("c", slow)]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let timeline: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("timeline.json")).unwrap())
+            .unwrap();
+    let secs: BTreeMap<String, f64> = timeline
+        .iter()
+        .map(|p| {
+            (
+                p["phase"].as_str().unwrap().to_string(),
+                p["seconds"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert!(secs["one"] >= 1.15, "{secs:?}");
+    assert!(secs["two"] >= 0.75 && secs["two"] < 1.15, "{secs:?}");
+    assert!(secs["all"] < 0.75, "{secs:?}");
+}
+
+#[tokio::test]
+async fn capture_feeds_later_prompts_as_json_or_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "capture"
+[[seats]]
+name = "lead"
+role = "lead"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[prompts]
+plan = "make a plan"
+mood = "how is it going"
+work = "part={plan.assignments.$seat|nothing} goal={plan.goal} mood={mood}"
+[[phases]]
+kind = "prompt"
+seat = "lead"
+prompt = "plan"
+capture = "plan"
+post = "brief"
+[[phases]]
+kind = "prompt"
+seat = "lead"
+prompt = "mood"
+capture = "mood"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "work"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "lead",
+        json!([
+            rule(
+                "make a plan",
+                echo(r#"Plan: {"goal": "ship", "assignments": {"a": "docs"}} ok"#)
+            ),
+            rule("how is it", echo("fine {really}")),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let replies: BTreeMap<String, String> = find(&events, "turn")
+        .iter()
+        .filter(|e| e["seat"] != "lead")
+        .map(|e| {
+            (
+                e["seat"].as_str().unwrap().to_string(),
+                e["fields"]["reply"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(replies["a"], "part=docs goal=ship mood=fine {really}");
+    assert_eq!(replies["b"], "part=nothing goal=ship mood=fine {really}");
+    let captures: Vec<Value> = find(&events, "capture")
+        .iter()
+        .map(|e| e["fields"].clone())
+        .collect();
+    assert_eq!(
+        captures,
+        [
+            json!({"var": "plan", "json": true}),
+            json!({"var": "mood", "json": false})
+        ]
+    );
+    let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
+    assert!(room.contains(r#""seat":"lead","kind":"brief""#));
+}
