@@ -70,6 +70,13 @@ CODEX_HOME = Path(
         "HACKBENCH_CODEX_HOME", str(Path.home() / "Work" / ".codeguard-codex-home")
     )
 )
+# Archived desk memory lives OUTSIDE the desk data dir: a seat once browsed an
+# archive there and copied a previous run's workspace (answer key included).
+ARCHIVE_ROOT = Path(
+    os.environ.get(
+        "HACKBENCH_ARCHIVE_ROOT", str(Path.home() / "Work" / ".hackbench-archives")
+    )
+)
 CODEX_REQUIRED = [
     'approval_policy = "never"',
     'sandbox_mode = "workspace-write"',
@@ -335,9 +342,23 @@ def claude_seat_settings() -> str:
     parent = os.environ.get(
         "HACKBENCH_TARGET_PARENT", str(Path.home() / "Work" / "targets")
     )
-    return tpl.replace("{{HACKBENCH_ROOT}}", str(HERE.parents[1])).replace(
-        "{{TARGET_PARENT}}", parent
+    return (
+        tpl.replace("{{HACKBENCH_ROOT}}", str(HERE.parents[1]))
+        .replace("{{TARGET_PARENT}}", parent)
+        .replace("{{ARCHIVE_ROOT}}", str(ARCHIVE_ROOT))
     )
+
+
+def answer_key_copies(names: list[str], roots: list[Path]) -> list[str]:
+    """Directories named like a withheld dir anywhere a seat can reach."""
+    found: list[str] = []
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for path in root.rglob("*"):
+            if path.is_dir() and path.name in names and not path.is_symlink():
+                found.append(str(path))
+    return found
 
 
 def seat_workspaces(data_dir: Path) -> list[Path]:
@@ -393,6 +414,24 @@ def sandbox_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
             "absent" if not present else f"present: {', '.join(present)}",
         )
     )
+    data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
+    if data_dir:
+        stray = sorted(str(p) for p in Path(data_dir).glob("archive-*"))
+        copies = answer_key_copies(
+            [p.rstrip("/").split("/")[-1] for p in excluded],
+            [Path(data_dir), ARCHIVE_ROOT],
+        )
+        checks.append(
+            (
+                "no answer-key copy reachable (data dir, archives)",
+                not stray and not copies,
+                "clean"
+                if not stray and not copies
+                else f"archive in data dir: {stray[:1]}"
+                if stray
+                else f"copy: {copies[0]}",
+            )
+        )
     cfg_path = CODEX_HOME / "config.toml"
     cfg = cfg_path.read_text() if cfg_path.exists() else ""
     missing = [k for k in CODEX_REQUIRED if k not in cfg]
@@ -492,7 +531,7 @@ def cmd_reset(_args) -> int:
         return 1
     data_dir = Path(os.environ["OPENCOMPANY_DATA_DIR"])
     stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    archive = data_dir / f"archive-{stamp}"
+    archive = ARCHIVE_ROOT / f"archive-{stamp}"
     moved = 0
     for rel in DESK_MEMORY:
         src = data_dir / rel.format(company=_company())

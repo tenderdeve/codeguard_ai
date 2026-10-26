@@ -16,7 +16,16 @@
       "Bash(npm:*)",
       "Bash(npx:*)",
       "Read(/{{HACKBENCH_ROOT}}/**)",
-      "Read(/{{TARGET_PARENT}}/*-held-out/**)"
+      "Bash(git show:*)",
+      "Bash(git cat-file:*)",
+      "Bash(git log:*)",
+      "Bash(git checkout:*)",
+      "Bash(git restore:*)",
+      "Bash(git archive:*)",
+      "Bash(git sparse-checkout:*)",
+      "Bash(git grep:*)",
+      "Read(/{{TARGET_PARENT}}/*-held-out/**)",
+      "Read(/{{ARCHIVE_ROOT}}/**)"
     ]
   },
   "sandbox": {
