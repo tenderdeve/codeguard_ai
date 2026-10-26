@@ -138,10 +138,10 @@ phases:
     <ledger>
 
     End your reply with a section "ACCOUNTING", one line per id:
-    `P<n> -> kept <weight>` or `P<n> -> dropped: <quoted line or numbers>`.
+    `P<n> -> kept <weight>` or `P<n> -> dropped: <the line quoted in backticks, a file:line, or the room seq #N>`.
 
 [6] check "accounting"  section="ACCOUNTING" reject_marker="dropped"
   -- judge fix: "fix" --
     Your ACCOUNTING does not account for: <gaps>.
-    For each, keep it in the result or drop it with the quoted line or numbers that
-    break it. Reply with the corrected ACCOUNTING section only.
+    For each, keep it in the result or drop it with the quoted line (in backticks), a
+    file:line or the room seq (#N) that breaks it. Reply with the corrected ACCOUNTING section only.

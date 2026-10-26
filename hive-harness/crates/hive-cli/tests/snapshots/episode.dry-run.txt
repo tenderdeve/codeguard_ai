@@ -223,15 +223,16 @@ phases:
 
     Accounting rule: every ledger id must appear in your report, either as a kept claim
     or under "Rejected claims". A claim two or more seats supported cannot be folded
-    into a note: it stays unless you quote the line or give the numbers that break it.
-    Ranking a claim below its ledger impact also needs that quote or those numbers.
+    into a note: it stays unless you quote the line (in backticks), or cite a file:line or room
+    seq (#N), that breaks it.
+    Ranking a claim below its ledger impact needs the same evidence.
     Ranking it above the ledger is allowed: the ledger is the team's floor.
     End your reply with a section "ACCOUNTING", one line per id:
-    `C<n> -> K-<k> <impact>` or `C<n> -> REJECTED: <quoted line or numbers>`.
+    `C<n> -> K-<k> <impact>` or `C<n> -> REJECTED: <`quoted line`, file:line or #seq>`.
 
 [7] check "accounting"  section="ACCOUNTING" reject_marker="REJECTED"
   -- lead fix: "fix" --
     Your ACCOUNTING does not account for: <gaps>.
     For each, either add it to the report as a kept claim or move it to "Rejected
-    claims" with the quoted line or numbers that break it. Reply with the corrected
+    claims" with the `quoted line`, file:line or #seq that breaks it. Reply with the corrected
     ACCOUNTING section.
