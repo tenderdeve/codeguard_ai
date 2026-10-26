@@ -141,8 +141,13 @@ def desk_url() -> str:
     )
 
 
-def task_text(incident: dict) -> str:
+def task_text(incident: dict, single: bool = False) -> str:
+    """The audit brief. `single` drops the desk's delegation paragraph, so a
+    single agent gets the same brief minus the board-card instructions."""
     t = incident["task"]
+    delegation = (
+        "" if single else (HERE / "task-delegation.md").read_text().strip() + "\n\n"
+    )
     return (
         (HERE / "task-template.md")
         .read_text()
@@ -151,6 +156,7 @@ def task_text(incident: dict) -> str:
             scope=t["scope"],
             out_of_scope=t["out_of_scope"],
             report_name=f"{t['protocol'].lower().replace(' ', '-')}-audit.pdf",
+            delegation=delegation,
         )
         .strip()
     )
@@ -353,7 +359,9 @@ def cmd_export(args) -> int:
 # --------------------------------------------------------------------------
 
 
-def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
+def preflight(
+    incident: dict, target: Path, desk: bool = True
+) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     blind = incident.get("blind", {})
 
@@ -442,7 +450,7 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
             )
         )
 
-    text = task_text(incident).lower()
+    text = task_text(incident, single=not desk).lower()
     giveaways = {v["file"] for v in incident["vectors"]} | {
         f for v in incident["vectors"] for f in v.get("functions", [])
     }
@@ -456,6 +464,8 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
         )
     )
 
+    if not desk:
+        return checks
     if not os.environ.get("OPENCOMPANY_DATA_DIR"):
         checks.append(
             ("desk has no memory of target", False, "OPENCOMPANY_DATA_DIR not set")
@@ -822,7 +832,7 @@ def cmd_collect(args) -> int:
         )
         (run_dir / "forge-rerun.txt").write_text(forge.stdout + forge.stderr)
     data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
-    if data_dir:
+    if data_dir and meta.get("mode") != "headless":
         company_dir = Path(data_dir) / "companies" / meta["company"]
         for name in ("events.jsonl", "usage.jsonl"):
             if (company_dir / name).exists():
@@ -832,6 +842,8 @@ def cmd_collect(args) -> int:
     report = next(
         (run_dir / f.name for f in reports if f.suffix == ".html"), None
     ) or next((run_dir / f.name for f in reports if f.suffix in {".md", ".pdf"}), None)
+    if report is None and (run_dir / "final-message.md").exists():
+        report = run_dir / "final-message.md"  # headless agent never called generate_report
     if report is None:
         print("no report found in target audit-report/", file=sys.stderr)
         return 1
@@ -848,7 +860,9 @@ def cmd_collect(args) -> int:
             cmd += [flag, str(run_dir / name)]
     # Seat traffic beyond the event log: built_in seats' raw sessions and tool
     # results, each ACP seat's harness dir, and the seats' Claude Code transcripts.
-    if data_dir:
+    if meta.get("mode") == "headless":
+        cmd += ["--transcripts", str(run_dir / "transcript.jsonl")]
+    elif data_dir:
         transcripts = [
             Path(data_dir) / "openhuman" / "workspace" / "session_raw",
             Path(data_dir) / "openhuman" / "workspace" / "artifacts",
@@ -872,9 +886,197 @@ def cmd_collect(args) -> int:
             text=True,
         )
         score += f"\n## Time per agent\n{timing.stdout}\noperator nudges: {len(meta.get('nudges', []))}\n"
+    if meta.get("mode") == "headless":
+        calls = ", ".join(f"{k} {v}" for k, v in sorted(meta.get("tool_calls", {}).items()))
+        score += (
+            f"\n## Run\nheadless {meta.get('model')}: {meta.get('duration_minutes')} min, "
+            f"{meta.get('num_turns')} turns, exit {meta.get('exit_code')}, "
+            f"cost ${meta.get('total_cost_usd')} (plan-billed, list-price estimate)\n"
+            f"tool calls: {calls or 'none'}\n"
+        )
     (run_dir / "SCORE.md").write_text(score)
     print(score or graded.stderr)
     return graded.returncode
+
+
+# --------------------------------------------------------------------------
+# Headless control: one Claude Code agent, bridge tools only, no desk
+# --------------------------------------------------------------------------
+
+DESK_ENV = Path.home() / "Work" / ".codeguard-desk.env"
+HEADLESS_PORT = 8910
+BACKEND = HERE.parents[1] / "backend"
+
+
+def _env_file(path: Path) -> dict[str, str]:
+    out: dict[str, str] = {}
+    if not path.exists():
+        return out
+    for line in path.read_text().splitlines():
+        line = line.strip().removeprefix("export ").strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        out[key.strip()] = value.strip().strip("'\"")
+    return out
+
+
+def start_bridge(incident: dict, target: Path, port: int, log: Path):
+    """A bridge for this incident only: rooted at the export, withholding the
+    incident's paths and precedents. Returns (process, env for bridge_call)."""
+    blind = incident.get("blind", {})
+    secrets = _env_file(DESK_ENV)
+    env = {
+        **os.environ,
+        "AUDIT_MCP_ROOT": str(target),
+        "AUDIT_MCP_PORT": str(port),
+        "AUDIT_MCP_BEARER": os.environ.get("AUDIT_MCP_BEARER")
+        or secrets.get("AUDIT_MCP_BEARER", ""),
+        "PRECEDENT_SERVICE_URL": os.environ.get(
+            "HACKBENCH_PRECEDENT_URL", "http://127.0.0.1:8002/internal/precedents/match"
+        ),
+        "PRECEDENT_SERVICE_SECRET": os.environ.get("PRECEDENT_SERVICE_SECRET")
+        or secrets.get("PRECEDENT_SERVICE_SECRET", ""),
+        "AUDIT_MCP_EXCLUDE": ",".join(blind.get("path_exclude", [])),
+        "AUDIT_PRECEDENT_EXCLUDE": ",".join(blind.get("precedent_exclude", [])),
+    }
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "mcp_bridge.server"],
+        cwd=BACKEND,
+        env=env,
+        stdout=log.open("w"),
+        stderr=subprocess.STDOUT,
+    )
+    url = f"http://127.0.0.1:{port}/mcp"
+    os.environ.update(
+        BRIDGE_URL=url,
+        AUDIT_MCP_BEARER=env["AUDIT_MCP_BEARER"],
+        PRECEDENT_SERVICE_URL=env["PRECEDENT_SERVICE_URL"],
+        PRECEDENT_SERVICE_SECRET=env["PRECEDENT_SERVICE_SECRET"],
+    )
+    for _ in range(50):
+        if proc.poll() is not None:
+            raise RuntimeError(f"bridge exited: see {log}")
+        try:
+            bridge_call("list_contracts", {})
+            return proc, env
+        except Exception:  # noqa: BLE001
+            import time
+
+            time.sleep(0.2)
+    proc.terminate()
+    raise RuntimeError(f"bridge did not come up on :{port}; see {log}")
+
+
+def cmd_headless(args) -> int:
+    """Run one Claude Code agent on the export with only the bridge's tools,
+    then collect and grade. Same brief as the desk minus delegation."""
+    incident = tomllib.loads(args.incident.read_text())
+    target = export_dest(incident)
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = RUNS / incident["id"] / f"{stamp}-headless"
+    run_dir.mkdir(parents=True)
+    shutil.copy(args.incident, run_dir / "incident.toml")
+    bridge, env = start_bridge(incident, target, args.port, run_dir / "bridge.log")
+    try:
+        if not print_checks(preflight(incident, target, desk=False)):
+            print("preflight failed — not running", file=sys.stderr)
+            return 1
+        task = task_text(incident, single=True)
+        (run_dir / "task.json").write_text(json.dumps({"text": task}, indent=2))
+        mcp = {
+            "mcpServers": {
+                "codeguard": {
+                    "type": "http",
+                    "url": os.environ["BRIDGE_URL"],
+                    "headers": {"Authorization": f"Bearer {env['AUDIT_MCP_BEARER']}"},
+                }
+            }
+        }
+        mcp_path = run_dir / "mcp.json"
+        mcp_path.write_text(json.dumps(mcp))
+        mcp_path.chmod(0o600)
+        cmd = [
+            "claude",
+            "-p",
+            "--model",
+            args.model,
+            "--output-format",
+            "stream-json",
+            "--verbose",
+            "--no-session-persistence",
+            "--setting-sources",
+            "",
+            "--strict-mcp-config",
+            "--mcp-config",
+            str(mcp_path),
+            "--tools",
+            "",
+            "--allowedTools",
+            "mcp__codeguard",
+            task,
+        ]
+        meta = {
+            "mode": "headless",
+            "incident": incident["id"],
+            "target": str(target),
+            "model": args.model,
+            "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
+            "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
+            "dispatched_at": dt.datetime.now(dt.UTC).isoformat(),
+        }
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        print(run_dir, flush=True)
+        child_env = {
+            **os.environ,
+            "MCP_TIMEOUT": "60000",
+            "MCP_TOOL_TIMEOUT": str(args.tool_timeout * 1000),
+        }
+        with (run_dir / "transcript.jsonl").open("w") as out:
+            done = subprocess.run(
+                cmd,
+                cwd=target,
+                env=child_env,
+                stdout=out,
+                stderr=(run_dir / "claude.stderr").open("w"),
+                timeout=args.timeout * 60,
+            )
+        meta["finished_at"] = dt.datetime.now(dt.UTC).isoformat()
+        meta["exit_code"] = done.returncode
+        meta.update(headless_result(run_dir / "transcript.jsonl"))
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        if meta.get("final_text"):
+            (run_dir / "final-message.md").write_text(meta.pop("final_text"))
+            (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+    finally:
+        bridge.terminate()
+    args.run_dir = run_dir
+    return cmd_collect(args)
+
+
+def headless_result(transcript: Path) -> dict:
+    """Wall time, turns, cost and per-tool call counts from stream-json."""
+    calls: dict[str, int] = {}
+    result: dict = {}
+    for line in transcript.read_text().splitlines():
+        try:
+            row = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if row.get("type") == "assistant":
+            for block in row.get("message", {}).get("content", []):
+                if block.get("type") == "tool_use":
+                    calls[block["name"]] = calls.get(block["name"], 0) + 1
+        elif row.get("type") == "result":
+            result = row
+    return {
+        "tool_calls": calls,
+        "num_turns": result.get("num_turns"),
+        "duration_minutes": round(result.get("duration_ms", 0) / 60000, 1),
+        "total_cost_usd": result.get("total_cost_usd"),
+        "is_error": result.get("is_error"),
+        "final_text": result.get("result", ""),
+    }
 
 
 def main() -> int:
@@ -898,6 +1100,12 @@ def main() -> int:
     p.add_argument("text")
     p = sub.add_parser("collect")
     p.add_argument("run_dir", type=Path)
+    p = sub.add_parser("headless", help="single Claude agent, bridge tools only")
+    p.add_argument("incident", type=Path)
+    p.add_argument("--model", default="opus")
+    p.add_argument("--port", type=int, default=HEADLESS_PORT)
+    p.add_argument("--timeout", type=int, default=90, help="minutes")
+    p.add_argument("--tool-timeout", type=int, default=600, help="seconds per MCP call")
     args = ap.parse_args()
     return {
         "preflight": cmd_preflight,
@@ -907,6 +1115,7 @@ def main() -> int:
         "restore-target": cmd_restore_target,
         "nudge": cmd_nudge,
         "collect": cmd_collect,
+        "headless": cmd_headless,
     }[args.cmd](args)
 
 

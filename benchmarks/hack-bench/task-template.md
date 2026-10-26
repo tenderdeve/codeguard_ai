@@ -6,14 +6,7 @@ pricing, solvency/liquidation, and arithmetic bugs that let value be extracted o
 the protocol's accounting be corrupted. Trace the money paths end to end. Reason
 from the code; do not assume the protocol is correct.
 
-Split the work across the desk with board cards: use spawn_task to open one card per
-work package, assigned to a teammate — precedent_analyst for the historical-exploit
-pass, reviewer for code review of a disjoint set of contracts (several cards, together
-covering every in-scope contract), verifier for writing and running proofs of the
-candidates that come back. Cards start automatically once opened. Review each card's
-result when it returns, and route every critical/high/medium candidate to the verifier.
-
-For any critical/high candidate:
+{delegation}For any critical/high candidate:
   - call match_historical_exploits with a plain-language hypothesis of the bug class,
   - write a Foundry test under test/auditagent/proof-of-code/ with
     create_proof_of_code_and_test that demonstrates the bug, and only rank it
