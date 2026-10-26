@@ -2,9 +2,9 @@
 """Blind benchmark runner for the CodeGuard audit desk.
 
     run.py reset                                               # archive desk memory, install seat sandbox
-    run.py blind-target <incident.toml> --target <repo>       # hide answer-key dirs from disk
-    run.py preflight <incident.toml> --target <repo>          # checks only
-    run.py dispatch  <incident.toml> --target <repo> [--dry-run]
+    run.py export    <incident.toml>                           # clean copy of the graded commit, no .git
+    run.py preflight <incident.toml> [--target <dir>]          # checks only
+    run.py dispatch  <incident.toml> [--target <dir>] [--dry-run]
     run.py nudge     <run-dir> "<operator text>"               # logged, counted
     run.py collect   <run-dir>                                 # report+proofs+forge+grade
 
@@ -14,8 +14,9 @@ DESK_URL (default http://127.0.0.1:$(cat ~/Work/.desk-port)), DESK_COMPANY.
 
 `dispatch` refuses to start unless every preflight check passes, so a run is
 blind by construction: the bridge withholds the answer key, the precedent
-corpus withholds the target incident, the target is at the graded commit, and
-the task text names none of the graded files or functions.
+corpus withholds the target incident, the target is a fresh export of the graded
+commit (no git history, no answer-key dirs), and the task text names none of the
+graded files or functions.
 """
 
 from __future__ import annotations
@@ -33,6 +34,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = HERE / "runs"
+EXPORTS = HERE / "exports"
+# Exports are rebuilt from scratch on every `run.py export`; nothing else may live here.
+BLIND_ROOT = Path(
+    os.environ.get(
+        "HACKBENCH_BLIND_ROOT", str(Path.home() / "Work" / "targets" / "blind")
+    )
+)
+# Build output and installed packages: not part of the graded code, so not fingerprinted.
+DIGEST_SKIP = {"out", "cache", "broadcast", "node_modules", "audit-report"}
 
 # Everything an OpenCompany desk persists across runs that a seat can recall: the
 # built_in seats' session store and tool-result cache (openhuman), the company's
@@ -140,10 +150,190 @@ def task_text(incident: dict) -> str:
             protocol=t["protocol"],
             scope=t["scope"],
             out_of_scope=t["out_of_scope"],
-            report_name=f"{incident['id']}-audit.pdf",
+            report_name=f"{t['protocol'].lower().replace(' ', '-')}-audit.pdf",
         )
         .strip()
     )
+
+
+# --------------------------------------------------------------------------
+# Export: the target the desk sees is a plain copy of one commit
+# --------------------------------------------------------------------------
+
+
+def _expand(path: str) -> Path:
+    return Path(os.path.expanduser(path)).resolve()
+
+
+def git_archive(repo: Path, rev: str, dest: Path, recurse: bool = True) -> None:
+    """Extract `rev` of `repo` into `dest`, recursing into submodules at the commits
+    `rev` pins them to (taken from the submodule's local object store)."""
+    dest.mkdir(parents=True, exist_ok=True)
+    archive = subprocess.run(
+        ["git", "-C", str(repo), "archive", "--format=tar", rev],
+        capture_output=True,
+        check=True,
+    )
+    subprocess.run(["tar", "-x", "-C", str(dest)], input=archive.stdout, check=True)
+    tree = subprocess.run(
+        ["git", "-C", str(repo), "ls-tree", "-r", rev],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+    for line in tree.splitlines():
+        meta, path = line.split("\t", 1)
+        mode, kind, sha = meta.split()
+        if kind == "commit" and recurse:
+            git_archive(repo / path, sha, dest / path)
+
+
+def _walk_files(root: Path):
+    for dirpath, dirnames, filenames in os.walk(root):
+        rel = Path(dirpath).relative_to(root)
+        if rel == Path("."):
+            dirnames[:] = [d for d in dirnames if d not in DIGEST_SKIP]
+        dirnames.sort()
+        for name in sorted(filenames):
+            yield Path(dirpath) / name
+
+
+def export_digest(root: Path) -> tuple[str, int]:
+    import hashlib
+
+    h = hashlib.sha256()
+    count = 0
+    for path in _walk_files(root):
+        if path.is_symlink():
+            continue
+        h.update(path.relative_to(root).as_posix().encode() + b"\0")
+        h.update(hashlib.sha256(path.read_bytes()).digest())
+        count += 1
+    return h.hexdigest(), count
+
+
+def git_dirs(root: Path) -> list[str]:
+    found = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        if ".git" in dirnames or ".git" in filenames:
+            found.append(str(Path(dirpath) / ".git"))
+        dirnames[:] = [d for d in dirnames if d != ".git"]
+    return found
+
+
+def strip_withheld(root: Path, patterns: list[str]) -> list[str]:
+    removed = []
+    for pattern in patterns:
+        if pattern.endswith("/"):
+            target = root / pattern.rstrip("/")
+            if target.exists():
+                shutil.rmtree(target)
+                removed.append(pattern)
+        else:
+            for path in root.rglob(pattern):
+                if "node_modules" in path.parts:
+                    continue
+                path.unlink()
+                removed.append(path.relative_to(root).as_posix())
+    return removed
+
+
+VENDOR = HERE / ".vendor-cache"
+
+
+def vendor(rel: str, src: dict, dest: Path) -> None:
+    """Replace a dependency with the version that existed at the graded commit
+    (unpinned github:/npm deps otherwise resolve to today's release)."""
+    path = dest / rel
+    if path.exists() or path.is_symlink():
+        shutil.rmtree(
+            path
+        ) if path.is_dir() and not path.is_symlink() else path.unlink()
+    path.mkdir(parents=True)
+    if "git" in src:
+        repo = VENDOR / src["git"].rstrip("/").split("/")[-1]
+        if not repo.exists():
+            VENDOR.mkdir(exist_ok=True)
+            subprocess.run(["git", "clone", "-q", src["git"], str(repo)], check=True)
+        git_archive(repo, src["rev"], path, recurse=False)
+    elif "npm" in src:
+        cache = VENDOR / "npm"
+        cache.mkdir(parents=True, exist_ok=True)
+        tgz = subprocess.run(
+            ["npm", "pack", "-q", src["npm"]],
+            cwd=cache,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()[-1]
+        subprocess.run(
+            ["tar", "-xzf", str(cache / tgz), "-C", str(path), "--strip-components=1"],
+            check=True,
+        )
+
+
+def export_dest(incident: dict) -> Path:
+    return _expand(incident["export"]["dest"])
+
+
+def cmd_export(args) -> int:
+    incident = tomllib.loads(args.incident.read_text())
+    spec = incident["export"]
+    source, dest = _expand(spec["source"]), export_dest(incident)
+    if BLIND_ROOT.resolve() not in dest.parents:
+        print(
+            f"refusing: export dest {dest} is not under {BLIND_ROOT}", file=sys.stderr
+        )
+        return 1
+    if dest.exists():
+        shutil.rmtree(dest)
+    git_archive(source, incident["commit"], dest)
+    removed = strip_withheld(dest, incident.get("blind", {}).get("path_exclude", []))
+    for rel in spec.get("copy_from_source", []):
+        shutil.copytree(
+            source / rel,
+            dest / rel,
+            symlinks=True,
+            ignore=shutil.ignore_patterns(".git"),
+        )
+    for rel, src in spec.get("vendor", {}).items():
+        vendor(rel, src, dest)
+    # Dependency plumbing only (e.g. a remapping that expects an npm copy of a lib
+    # the repo also pins as a submodule): relative symlinks inside the export.
+    for link, points_to in spec.get("links", {}).items():
+        (dest / link).parent.mkdir(parents=True, exist_ok=True)
+        (dest / link).symlink_to(points_to)
+    leftovers = git_dirs(dest)
+    if leftovers:
+        print(f"export still has git metadata: {leftovers[:3]}", file=sys.stderr)
+        return 1
+    built = None
+    if spec.get("build", True):
+        forge = subprocess.run(
+            ["forge", "build"], cwd=dest, capture_output=True, text=True, timeout=1800
+        )
+        built = forge.returncode == 0
+        if not built:
+            print(forge.stdout[-2000:] + forge.stderr[-2000:], file=sys.stderr)
+    digest, count = export_digest(dest)
+    EXPORTS.mkdir(exist_ok=True)
+    manifest = {
+        "incident": incident["id"],
+        "commit": incident["commit"],
+        "dest": str(dest),
+        "digest": digest,
+        "files": count,
+        "withheld": removed,
+        "forge_build_ok": built,
+        "exported_at": dt.datetime.now(dt.UTC).isoformat(),
+    }
+    (EXPORTS / f"{incident['id']}.json").write_text(json.dumps(manifest, indent=2))
+    print(
+        f"exported {incident['commit'][:12]} -> {dest}  ({count} files, "
+        f"withheld {len(removed)}, forge build {'ok' if built else built})"
+    )
+    print(f"point the bridge at it: AUDIT_MCP_ROOT={dest}")
+    return 0 if built is not False else 1
 
 
 # --------------------------------------------------------------------------
@@ -155,16 +345,7 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     blind = incident.get("blind", {})
 
-    head = subprocess.run(
-        ["git", "-C", str(target), "rev-parse", "HEAD"], capture_output=True, text=True
-    ).stdout.strip()
-    checks.append(
-        (
-            "target at graded commit",
-            head == incident["commit"],
-            f"HEAD {head[:12]} vs {incident['commit'][:12]}",
-        )
-    )
+    checks += export_checks(incident, target)
 
     try:
         err, listing = bridge_call("list_contracts", {})
@@ -263,19 +444,6 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
         )
     )
 
-    status = subprocess.run(
-        ["git", "-C", str(target), "status", "--porcelain"],
-        capture_output=True,
-        text=True,
-    ).stdout.strip()
-    checks.append(
-        (
-            "target tree clean (no prior report/proofs)",
-            not status,
-            "clean" if not status else status.replace("\n", "; ")[:120],
-        )
-    )
-
     if not os.environ.get("OPENCOMPANY_DATA_DIR"):
         checks.append(
             ("desk has no memory of target", False, "OPENCOMPANY_DATA_DIR not set")
@@ -295,6 +463,38 @@ def preflight(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
         )
     checks += sandbox_checks(incident, target)
     return checks
+
+
+def export_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
+    """The target must be the unmodified export of the graded commit: same
+    fingerprint as when exported (so no leftover report/proofs) and no git history."""
+    manifest_path = EXPORTS / f"{incident['id']}.json"
+    if "export" not in incident or not manifest_path.exists():
+        return [
+            ("target is a fresh export", False, f"run `run.py export {incident['id']}`")
+        ]
+    manifest = json.loads(manifest_path.read_text())
+    gits = git_dirs(target) if target.is_dir() else ["missing"]
+    digest, count = export_digest(target) if target.is_dir() else ("", 0)
+    leftovers = [
+        p for p in ("audit-report", "test/auditagent") if (target / p).exists()
+    ]
+    return [
+        (
+            "target has no git history",
+            not gits,
+            "none" if not gits else gits[0],
+        ),
+        (
+            "target is a fresh export of the graded commit",
+            str(target) == manifest["dest"]
+            and digest == manifest["digest"]
+            and not leftovers,
+            f"{incident['commit'][:12]}, {count} files"
+            if digest == manifest["digest"] and not leftovers
+            else f"changed since export ({leftovers or 'digest differs'}) — re-run `run.py export`",
+        ),
+    ]
 
 
 def _company() -> str:
@@ -409,7 +609,7 @@ def sandbox_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
     present = [p for p in excluded if (target / p.rstrip("/")).exists()]
     checks.append(
         (
-            "answer-key dirs absent from disk (run.py blind-target)",
+            "answer-key dirs absent from target (run.py export)",
             not present,
             "absent" if not present else f"present: {', '.join(present)}",
         )
@@ -482,12 +682,13 @@ def print_checks(checks) -> bool:
 
 def cmd_preflight(args) -> int:
     incident = tomllib.loads(args.incident.read_text())
-    return 0 if print_checks(preflight(incident, args.target.resolve())) else 1
+    target = args.target.resolve() if args.target else export_dest(incident)
+    return 0 if print_checks(preflight(incident, target)) else 1
 
 
 def cmd_dispatch(args) -> int:
     incident = tomllib.loads(args.incident.read_text())
-    target = args.target.resolve()
+    target = args.target.resolve() if args.target else export_dest(incident)
     if not print_checks(preflight(incident, target)):
         print("preflight failed — not dispatching", file=sys.stderr)
         return 1
@@ -558,31 +759,6 @@ def cmd_reset(_args) -> int:
     for path in install_seat_sandbox(data_dir):
         print(f"seat sandbox: {path}")
     print(f"launch the desk with CODEX_HOME={CODEX_HOME}")
-    return 0
-
-
-def cmd_blind_target(args) -> int:
-    """Remove the answer key from disk with a sparse checkout (git status stays clean)."""
-    incident = tomllib.loads(args.incident.read_text())
-    excluded = incident.get("blind", {}).get("path_exclude", [])
-    dirs = [p.rstrip("/") for p in excluded if p.endswith("/")]
-    if not dirs:
-        print("no directory exclusions for this incident")
-        return 0
-    patterns = ["/*"] + [f"!/{d}/" for d in dirs]
-    git = [
-        "git",
-        "-C",
-        str(args.target),
-        "sparse-checkout",
-        "set",
-        "--no-cone",
-        *patterns,
-    ]
-    subprocess.run(git, check=True)
-    print(
-        f"withheld on disk: {', '.join(dirs)}  (undo: run.py restore-target --target {args.target})"
-    )
     return 0
 
 
@@ -666,6 +842,7 @@ def cmd_collect(args) -> int:
             Path(data_dir) / "openhuman" / "workspace" / "artifacts",
             Path(data_dir) / "harness" / meta["company"],
             *_claude_seat_dirs(),
+            CODEX_HOME / "sessions",
         ]
         cmd += ["--transcripts", *[str(t) for t in transcripts if t.exists()]]
     graded = subprocess.run(cmd, capture_output=True, text=True)
@@ -694,13 +871,14 @@ def main() -> int:
     for name in ("preflight", "dispatch"):
         p = sub.add_parser(name)
         p.add_argument("incident", type=Path)
-        p.add_argument("--target", type=Path, required=True)
+        p.add_argument(
+            "--target", type=Path, help="default: the incident's export dest"
+        )
         if name == "dispatch":
             p.add_argument("--dry-run", action="store_true")
     sub.add_parser("reset")
-    p = sub.add_parser("blind-target")
+    p = sub.add_parser("export")
     p.add_argument("incident", type=Path)
-    p.add_argument("--target", type=Path, required=True)
     p = sub.add_parser("restore-target")
     p.add_argument("--target", type=Path, required=True)
     p = sub.add_parser("nudge")
@@ -713,7 +891,7 @@ def main() -> int:
         "preflight": cmd_preflight,
         "dispatch": cmd_dispatch,
         "reset": cmd_reset,
-        "blind-target": cmd_blind_target,
+        "export": cmd_export,
         "restore-target": cmd_restore_target,
         "nudge": cmd_nudge,
         "collect": cmd_collect,
