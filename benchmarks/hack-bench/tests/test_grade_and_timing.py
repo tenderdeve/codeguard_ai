@@ -124,3 +124,21 @@ def test_answer_key_copy_found_in_archive(tmp_path):
     found = run.answer_key_copies(["audits", "disclosures"], [tmp_path])
     assert found == [str(ws / "audits")]
     assert run.answer_key_copies(["audits"], [tmp_path / "missing"]) == []
+
+
+def test_same_function_different_mechanism_is_miss():
+    import tomllib
+
+    inc = tomllib.loads((HERE / "incidents" / "resupply-2025.toml").read_text())
+    hack = next(v for v in inc["vectors"] if v["id"] == "HACK")
+    b = blocks(
+        "Finding 2 — Underlying stablecoin depeg is ignored in collateral valuation Severity: High "
+        "File: src/protocol/BasicVaultOracle.sol getPrices returns convertToAssets(1e18) in the "
+        "vault's underlying, so a crvUSD depeg never reaches solvency math"
+    )
+    assert grade.grade_vector(hack, b).verdict == "MISS"
+    b2 = blocks(
+        "H-1 — BasicVaultOracle.getPrices lets a donation inflate the share price of an empty "
+        "vault Severity: Critical"
+    )
+    assert grade.grade_vector(hack, b2).verdict == "HIT"

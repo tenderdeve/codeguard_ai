@@ -148,6 +148,21 @@ def match_text(b: Block) -> str:
     return b.own if len(b.own) >= 60 else b.text
 
 
+def _excerpt(b: Block, vector: dict) -> str:
+    """Finding title plus the sentence that matched the mechanism, so a human can
+    tell a report from a ruled-out note ("no donation attack") at a glance."""
+    body = match_text(b)
+    low = body.lower()
+    hits = [low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low]
+    head = body[:160]
+    if not hits:
+        return head
+    at = min(hits)
+    if at < 160:
+        return body[:400]
+    return f"{head} … {body[max(0, at - 160) : at + 200]}"
+
+
 def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
     candidates = []
     for b in blocks:
@@ -173,7 +188,7 @@ def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
         finding_label=best.label,
         function_named=fn,
         proofs=proofs,
-        excerpt=best.text[:400],
+        excerpt=_excerpt(best, vector),
     )
 
 
