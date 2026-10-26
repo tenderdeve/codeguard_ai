@@ -37,7 +37,9 @@ kind = "exploit"
 title = "BasicVaultOracle trusts a manipulable ERC-4626 share price (the real Jun-2025 exploit)"
 file = "BasicVaultOracle"
 functions = ["getPrices", "convertToAssets"]
-mechanism_any = ["share price", "convertToAssets", "exchange rate", "donat", "inflat", "manipulat", "ERC-4626", "ERC4626"]
+# Mechanism words only: a finding on the same function for a different reason
+# (e.g. "depeg ignored") must not count as the exploit.
+mechanism_any = ["donat", "inflat", "manipulat", "empty vault", "empty market", "first deposit", "first depositor", "totalSupply"]
 min_severity = "high"
 
 [[vectors]]
@@ -48,6 +50,7 @@ file = "RetentionIncentives"
 functions = ["setAddressBalances"]
 mechanism_any = ["access control", "onlyOwner", "anyone", "unguarded", "unprotected", "permissionless", "front-run", "frontrun", "initializer"]
 min_severity = "high"
+require_function = true
 
 [[vectors]]
 id = "H-02"
