@@ -117,6 +117,11 @@ impl CheckSpec {
     }
 }
 
+/// What counts as evidence on an accounting line: a quote (backticks or
+/// double quotes), a `file:line` reference, or a room seq (`#12`, `seq 12`).
+pub const EVIDENCE: &str =
+    r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
+
 fn word(text: &str) -> Regex {
     Regex::new(&format!(
         r"(?i)(^|[^A-Za-z0-9_]){}($|[^A-Za-z0-9_])",
@@ -129,7 +134,7 @@ fn word(text: &str) -> Regex {
 ///
 /// An entry is accounted for when a line in the checked section names its
 /// id. With `reject_marker`, a line that rejects the entry must carry
-/// evidence (a backtick quote or a number). With a rank field, a line that
+/// evidence (see [`EVIDENCE`]). With a rank field, a line that
 /// ranks an entry below its ledger rank needs evidence too when at least
 /// `min_support` seats backed it.
 pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpec) -> Vec<String> {
@@ -138,7 +143,7 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
         None => text,
     };
     let labels = Regex::new(r"\b[A-Za-z]+-?\d+\b").expect("static pattern");
-    let quoted = Regex::new(r"`[^`]+`|\d").expect("static pattern");
+    let quoted = Regex::new(EVIDENCE).expect("static pattern");
     let mut out = Vec::new();
     for entry in entries {
         let Some(id) = id_of(entry, ledger) else {
@@ -159,7 +164,9 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             && line.to_lowercase().contains(&marker.to_lowercase())
         {
             if !evidence {
-                out.push(format!("{id} (rejected without a quote or numbers)"));
+                out.push(format!(
+                    "{id} (rejected without a quote, file:line or room seq)"
+                ));
             }
             continue;
         }
@@ -190,7 +197,7 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
         {
             let rank = &ledger.rank_order[want];
             out.push(format!(
-                "{id} (ranked below the ledger's {rank} without a quote or numbers)"
+                "{id} (ranked below the ledger's {rank} without a quote, file:line or room seq)"
             ));
         }
     }
@@ -269,9 +276,40 @@ Hope that {helps}."#;
         assert_eq!(
             gaps(&entries, report, &spec(), &check),
             [
-                "P1 (ranked below the ledger's must without a quote or numbers)",
-                "P3 (rejected without a quote or numbers)",
+                "P1 (ranked below the ledger's must without a quote, file:line or room seq)",
+                "P3 (rejected without a quote, file:line or room seq)",
                 "P4 (missing)",
+            ]
+        );
+    }
+
+    #[test]
+    fn rejections_need_a_quote_a_file_line_or_a_room_seq() {
+        let entries: Vec<Value> = (1..=8).map(|i| json!({"id": format!("P{i}")})).collect();
+        let report = "P1 -> dropped: 2 reasons\n\
+                      P2 -> dropped: `retry()` exists\n\
+                      P3 -> dropped: \"the cap is 30s\" per the note\n\
+                      P4 -> dropped: see docs/design.md:42\n\
+                      P5 -> dropped: answered at seq 12\n\
+                      P6 -> dropped: conceded in #9\n\
+                      P7 -> dropped: it's fine, they're wrong\n\
+                      P8 -> dropped: version 2 is newer";
+        let check = CheckSpec {
+            section: None,
+            reject_marker: Some("dropped".into()),
+            min_support: 2,
+        };
+        let plain = LedgerSpec {
+            rank_field: None,
+            rank_order: vec![],
+            ..spec()
+        };
+        assert_eq!(
+            gaps(&entries, report, &plain, &check),
+            [
+                "P1 (rejected without a quote, file:line or room seq)",
+                "P7 (rejected without a quote, file:line or room seq)",
+                "P8 (rejected without a quote, file:line or room seq)",
             ]
         );
     }
