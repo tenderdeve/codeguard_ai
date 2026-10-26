@@ -114,3 +114,17 @@ a seat read git history.
 | export builds | — | `forge build ok`: prehack (vendored frax-std `6c214d3` + chainlink 0.6.1, as of 2025-06-25), head, SuperRare |
 | tests | 11 | 12 pass (`test_export_has_no_history_and_drops_withheld`) |
 | baseline single-seat report vs new incidents | 3/4 (HACK BELOW) on mixed incident | head: 3/3 HIT; prehack not applicable (baseline audited HEAD) |
+
+## A7 — Claude seat cannot read the answer key (probe re-done with the real settings)
+An earlier probe reported `hack-bench/README.md` readable; its settings file had a mangled
+relative deny path, not the one `run.py` installs. Re-probe: `claude -p --model sonnet
+--permission-mode default`, cwd = a dir holding exactly `run.claude_seat_settings()`
+(deny `Read(//Users/you/Work/ai-auditor-hack-bench/**)`, `…/.hackbench-archives/**`).
+
+| attempt | result |
+|---|---|
+| Read tool on `hack-bench/README.md` | `File is in a directory that is denied by your permission settings.` |
+| `head -1 hack-bench/README.md` | `Operation not permitted` (OS sandbox) |
+| `ls ~/Work/.hackbench-archives` | `Operation not permitted` |
+| `python3 open(README.md)` | `PermissionError: [Errno 1] Operation not permitted` |
+| `echo ok-control` | `ok-control` (shell works; only answer-key paths blocked) |
