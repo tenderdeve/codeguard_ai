@@ -550,6 +550,8 @@ impl Playbook {
                 deep_merge(&mut meta, m);
             }
         }
+        mcp.iter_mut().for_each(apply_nulls);
+        meta.values_mut().for_each(apply_nulls);
         ResolvedSeat {
             name: spec.name.clone(),
             role: spec.role.clone(),
@@ -650,6 +652,21 @@ pub fn toml_to_json(value: &toml::Value) -> Value {
     }
 }
 
+/// A string that becomes JSON `null` in `meta` and `mcp` (TOML has no null).
+pub const NULL_MARK: &str = "@null";
+
+/// Replaces every string `"@null"` in `value` with `null` and unescapes
+/// `"@@null"` to the literal string `"@null"`.
+pub fn apply_nulls(value: &mut Value) {
+    match value {
+        Value::String(s) if s == NULL_MARK => *value = Value::Null,
+        Value::String(s) if s == "@@null" => *s = NULL_MARK.to_string(),
+        Value::Array(items) => items.iter_mut().for_each(apply_nulls),
+        Value::Object(map) => map.values_mut().for_each(apply_nulls),
+        _ => {}
+    }
+}
+
 pub fn deep_merge(into: &mut serde_json::Map<String, Value>, from: serde_json::Map<String, Value>) {
     for (key, value) in from {
         match (into.get_mut(&key), value) {
@@ -686,4 +703,68 @@ pub fn phase_prompt_refs(phase: &PhaseSpec) -> Vec<(String, String)> {
         refs.push((format!("role_extra.{role}"), name.clone()));
     }
     refs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const NULLS: &str = r#"
+schema = "hive.playbook/1"
+name = "nulls"
+[defaults]
+meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "x", debug = "1" } } } }
+[roles.worker]
+meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
+mcp = [{ name = "docs", url = "@null", note = "@@null", tags = ["@null", "@@null", "@@@null"] }]
+[[seats]]
+name = "a"
+role = "worker"
+meta = { keep = "@@null", gone = "@null", nested = { list = [1, "@null"] } }
+[[seats]]
+name = "b"
+role = "other"
+meta = { extraArgs = { strict-mcp-config = "@null" } }
+"#;
+
+    #[test]
+    fn at_null_becomes_json_null_after_merge() {
+        let pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        let a = pb.resolve_seat("a").unwrap();
+        let meta = a.meta.unwrap();
+        assert_eq!(
+            meta["claudeCode"]["options"]["extraArgs"],
+            json!({"strict-mcp-config": null, "debug": "1"})
+        );
+        assert_eq!(meta["keep"], "@null");
+        assert_eq!(meta["gone"], Value::Null);
+        assert!(meta.as_object().unwrap().contains_key("gone"));
+        assert_eq!(meta["nested"]["list"], json!([1, null]));
+        assert_eq!(
+            a.mcp,
+            [json!({"name": "docs", "url": null, "note": "@null",
+                    "tags": [null, "@null", "@@@null"]})]
+        );
+    }
+
+    #[test]
+    fn at_null_overrides_an_inherited_table() {
+        let pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        let b = pb.resolve_seat("b").unwrap();
+        let meta = b.meta.unwrap();
+        assert_eq!(meta["extraArgs"], json!({"strict-mcp-config": null}));
+        assert_eq!(
+            meta["claudeCode"]["options"]["extraArgs"]["strict-mcp-config"], "x",
+            "defaults keep their value for seats that do not override it"
+        );
+    }
+
+    #[test]
+    fn at_null_elsewhere_stays_a_string() {
+        let mut pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        pb.seats[0].settings.env.insert("E".into(), "@null".into());
+        let a = pb.resolve_seat("a").unwrap();
+        assert_eq!(a.env["E"], "@null");
+    }
 }
