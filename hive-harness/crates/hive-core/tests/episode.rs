@@ -1130,3 +1130,71 @@ prompt = "work"
     let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
     assert!(room.contains(r#""seat":"lead","kind":"brief""#));
 }
+
+#[tokio::test]
+async fn run_json_tracks_turns_and_the_open_phase_while_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "progress"
+[[seats]]
+name = "w"
+role = "worker"
+[prompts]
+first = "first"
+second = "second"
+[[phases]]
+kind = "prompt"
+id = "one"
+seat = "w"
+prompt = "first"
+[[phases]]
+kind = "prompt"
+id = "two"
+seat = "w"
+prompt = "second"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "w",
+        json!([
+            rule("first", echo("ok")),
+            rule("second", json!({"op": "hang"}))
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let stop = CancellationToken::new();
+    let trigger = stop.clone();
+    let file = run_dir.join("run.json");
+    let watcher = tokio::spawn(async move {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
+            let run: Option<Value> = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok());
+            if let Some(run) = run
+                && run["seats"]["w"]["turns"] == 1
+                && run["phases"][1]["phase"] == "two"
+            {
+                trigger.cancel();
+                return Some(run);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        trigger.cancel();
+        None
+    });
+    let summary = hive_core::run(&pb, opts, stop).await.unwrap();
+    let live = watcher
+        .await
+        .unwrap()
+        .expect("run.json showed the first turn");
+    assert_eq!(summary.stop_reason, StopReason::Interrupted);
+    assert_eq!(live["stop_reason"], "running");
+    assert!(live["phases"][1]["ended_at"].is_null());
+    assert_eq!(live["phases"][0]["outcome"], "ok");
+}
