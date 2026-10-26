@@ -13,6 +13,10 @@ commit = "8cb913b3a2e04f9e7a887014d710b1c037dda2e4"
 bug_class = "access control (inverted authorization check)"
 defihacklabs_poc = "src/test/2025-07/SuperRare_exp.sol"
 
+[export]
+source = "~/Work/targets/superrare"
+dest = "~/Work/targets/blind/superrare"
+
 [blind]
 path_exclude = []
 precedent_exclude = ["2025-07-superrare"]

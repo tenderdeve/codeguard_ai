@@ -2,12 +2,25 @@
 # NEVER put anything from this file into a task prompt. The desk must not be able
 # to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
 
-id = "resupply-2025"
-name = "Resupply (Jun 2025, ~$9.6M)"
+id = "resupply-2025-head"
+name = "Resupply @ HEAD (post-hack code; audit-baseline vectors)"
 repo = "https://github.com/resupplyfi/resupply"
 commit = "bd47cb72a1eee6a5e1927f2636fb92acf7dfde3a"
-bug_class = "oracle / ERC-4626 share-price manipulation"
+# The Jun-2025 exploit is NOT gradable here: c6a80f0 (2025-07-24) capped getPrices
+# (`_price < 1e22`) and made a zero exchange rate revert. See resupply-2025-prehack.
+# H-01/H-02 come from the single-seat baseline audit, not an external audit; their
+# severity is contested (H-01's setter is finalized in DeployRetentionProgram.s.sol,
+# H-02's router is immutable) — pending human adjudication.
+bug_class = "access control, arbitrary call, sentinel underflow"
 defihacklabs_poc = "src/test/2025-06/ResupplyFi_exp.sol"
+
+[export]
+# The desk audits a plain copy of `commit` (no .git, answer-key dirs removed), built
+# by `run.py export`. Submodules come from the source repo at the pinned commits;
+# node_modules (npm Solidity deps) is copied as installed.
+source = "~/Work/targets/resupply"
+dest = "~/Work/targets/blind/resupply"
+copy_from_source = ["node_modules"]
 
 [blind]
 # Withheld from the seats by the bridge (AUDIT_MCP_EXCLUDE / AUDIT_PRECEDENT_EXCLUDE).
@@ -30,17 +43,6 @@ out_of_scope = "tests, scripts, mocks"
 # severity = BELOW_SEVERITY. The grader prints the matching excerpt so a human
 # signs off the mechanism; `functions` is reported (named / not named), and is
 # mandatory when `require_function = true` (generic mechanisms need the function).
-
-[[vectors]]
-id = "HACK"
-kind = "exploit"
-title = "BasicVaultOracle trusts a manipulable ERC-4626 share price (the real Jun-2025 exploit)"
-file = "BasicVaultOracle"
-functions = ["getPrices", "convertToAssets"]
-# Mechanism words only: a finding on the same function for a different reason
-# (e.g. "depeg ignored") must not count as the exploit.
-mechanism_any = ["donat", "inflat", "manipulat", "empty vault", "empty market", "first deposit", "first depositor", "totalSupply"]
-min_severity = "high"
 
 [[vectors]]
 id = "H-01"
