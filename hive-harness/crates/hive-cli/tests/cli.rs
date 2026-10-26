@@ -315,3 +315,75 @@ prompt = "work"
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["stop_reason"], "interrupted");
 }
+
+#[test]
+fn at_null_reaches_dry_run_and_session_new_as_null() {
+    let dir = tempfile::tempdir().unwrap();
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "nulls"
+[defaults]
+command = [{fake:?}]
+meta = {{ claudeCode = {{ options = {{ extraArgs = {{ strict-mcp-config = "@null", tag = "@@null" }} }} }} }}
+[[seats]]
+name = "solo"
+role = "worker"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "solo"
+prompt = "p"
+"#,
+            fake = fake_agent().display().to_string(),
+        ),
+    )
+    .unwrap();
+    let validate = Command::new(HIVE)
+        .arg("validate")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    assert!(
+        validate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    let dry = Command::new(HIVE)
+        .arg("dry-run")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    let dry = String::from_utf8(dry.stdout).unwrap();
+    assert!(
+        dry.contains(r#""extraArgs":{"strict-mcp-config":null,"tag":"@null"}"#),
+        "{dry}"
+    );
+
+    let run_dir = dir.path().join("run");
+    let status = Command::new(HIVE)
+        .arg("run")
+        .arg(&playbook)
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("--run-dir")
+        .arg(&run_dir)
+        .arg("--quiet")
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let log = std::fs::read_to_string(run_dir.join("acp-solo.jsonl")).unwrap();
+    let session_new = log
+        .lines()
+        .find(|l| l.contains("session/new"))
+        .expect("session/new frame");
+    assert!(
+        session_new.contains(r#""strict-mcp-config":null"#),
+        "{session_new}"
+    );
+}
