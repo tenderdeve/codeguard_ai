@@ -1,0 +1,1132 @@
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use common::*;
+use hive_core::{Playbook, RunOptions, StopReason};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
+
+fn post(kind: &str, to: &[&str], body: &str) -> Value {
+    json!({"op": "room", "text": "done", "calls": [{
+        "name": "room_post",
+        "arguments": {"kind": kind, "to": to, "body": body},
+    }]})
+}
+
+fn echo(text: &str) -> Value {
+    json!({"op": "echo", "text": text})
+}
+
+fn rule(needle: &str, script: Value) -> Value {
+    json!({"match": needle, "script": script})
+}
+
+fn once(needle: &str, script: Value) -> Value {
+    json!({"match": needle, "times": 1, "script": script})
+}
+
+/// Points every seat at the fake agent with its own rule file.
+fn fake_seats(pb: &mut Playbook, dir: &Path, scripts: &BTreeMap<&str, Value>) {
+    pb.defaults.run.cancel_grace = Some(0.5);
+    pb.defaults.run.kill_grace = Some(1.0);
+    pb.defaults.run.startup_timeout = Some(10.0);
+    for seat in &mut pb.seats {
+        seat.settings.command = Some(vec![fake_agent().display().to_string()]);
+        let file = rules(
+            dir,
+            &seat.name,
+            scripts
+                .get(seat.name.as_str())
+                .cloned()
+                .unwrap_or(json!([])),
+        );
+        seat.settings.env.insert("HIVE_FAKE_SCRIPT".into(), file);
+    }
+    for role in pb.roles.values_mut() {
+        role.command = None;
+    }
+}
+
+fn options(dir: &Path) -> RunOptions {
+    let workspace = dir.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    RunOptions {
+        workspace,
+        run_dir: dir.join("run"),
+        brief: None,
+        vars: BTreeMap::new(),
+        echo: false,
+        force: CancellationToken::new(),
+    }
+}
+
+fn inline(toml: &str, dir: &Path) -> Playbook {
+    let pb = Playbook::parse(toml, dir.to_path_buf()).unwrap();
+    let report = hive_core::validate(&pb);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    pb
+}
+
+#[tokio::test]
+async fn review_example_runs_end_to_end_with_fake_seats() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = Playbook::load(examples_dir().join("review.toml")).unwrap();
+    let blind = "This is the independent round";
+    let cross = "The independent round is over";
+    let turn = "The host gives you this turn";
+    let ledger = r#"Here is the list:
+```json
+{"points": [
+  {"id": "P2", "title": "glossary missing", "author": "ben", "weight": "could"},
+  {"id": "P1", "title": "retry section contradicts the timeout table", "author": "ada",
+   "weight": "must", "backed_by": ["ben", "cy"]}
+]}
+```
+Let me know {if} you need more."#;
+    let scripts = BTreeMap::from([
+        (
+            "ada",
+            json!([
+                rule(
+                    blind,
+                    post(
+                        "post",
+                        &[],
+                        "ADA-1: the retry section contradicts the timeout table"
+                    )
+                ),
+                rule(
+                    cross,
+                    post(
+                        "object",
+                        &["ben"],
+                        "BEN-1 does not hold: the glossary is in section 1"
+                    )
+                ),
+                rule(turn, post("pass", &[], "nothing new")),
+            ]),
+        ),
+        (
+            "ben",
+            json!([
+                rule(blind, post("post", &[], "BEN-1: there is no glossary")),
+                rule(cross, post("support", &["ada"], "ADA-1 holds: 30s vs 10s")),
+                rule(
+                    turn,
+                    post("answer", &["ada"], "Conceded: BEN-1 is withdrawn.")
+                ),
+            ]),
+        ),
+        (
+            "cy",
+            json!([
+                rule(
+                    blind,
+                    post("post", &[], "CY-1: nothing decided about rollout")
+                ),
+                rule(cross, post("support", &["ada"], "ADA-1 holds")),
+                rule(
+                    turn,
+                    post("support", &["ada"], "ADA-1 confirmed on re-read")
+                ),
+            ]),
+        ),
+        (
+            "host",
+            json!([
+                rule(
+                    "Turn 1 of",
+                    echo(r#"{"next": [], "stop": true, "reason": "looks settled"}"#)
+                ),
+                rule("Turn 2 of", echo("I think everyone agrees now.")),
+                rule(
+                    "Turn 3 of",
+                    echo(
+                        r#"{"next": ["cy", "nobody"], "instructions": {"cy": "re-check ADA-1"}, "stop": false, "reason": "confirm"}"#
+                    )
+                ),
+                rule(
+                    "Turn 4 of",
+                    echo(r#"{"next": [], "stop": true, "reason": "done"}"#)
+                ),
+                rule("list every distinct point", echo(ledger)),
+            ]),
+        ),
+        (
+            "judge",
+            json!([
+                rule(
+                    "write the review",
+                    echo("# Result\n\nP1: retry vs timeouts.\n\nACCOUNTING\nP1 -> kept must")
+                ),
+                rule(
+                    "does not account for",
+                    echo("ACCOUNTING\nP1 -> kept must\nP2 -> dropped: `BEN-1 withdrawn at seq 9`")
+                ),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    assert_eq!(summary.report, Some(run_dir.join("result.md")));
+
+    let events = events(&run_dir);
+    assert!(events.iter().all(|e| e["v"] == 1 && e["ts"].is_string()));
+    let blind_done = find(&events, "blind_done");
+    assert_eq!(blind_done[0]["fields"]["silent"], json!([]));
+    let refused = find(&events, "stop_refused");
+    let pending = refused[0]["fields"]["pending"].as_object().unwrap();
+    assert_eq!(pending.keys().collect::<Vec<_>>(), ["ben"]);
+    assert_eq!(find(&events, "host_invalid").len(), 1);
+    let decisions: Vec<&Value> = find(&events, "host_decision");
+    assert_eq!(decisions[0]["fields"]["forced"], json!(["ben"]));
+    assert_eq!(decisions[1]["fields"]["next"], json!(["cy"]));
+    assert_eq!(decisions[2]["fields"]["stop"], json!(true));
+    assert!(find(&events, "tick_cap").is_empty());
+    assert_eq!(find(&events, "ledger")[0]["fields"]["entries"], 2);
+    assert_eq!(
+        find(&events, "check")[0]["fields"]["gaps"],
+        json!(["P2 (missing)"])
+    );
+    assert_eq!(find(&events, "recheck")[0]["fields"]["gaps"], json!([]));
+
+    let ledger: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        ledger.iter().map(|e| e["id"].clone()).collect::<Vec<_>>(),
+        [json!("P1"), json!("P2")]
+    );
+    let result = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
+    assert!(
+        result.starts_with("# Result") && result.contains("P2 -> dropped"),
+        "{result}"
+    );
+
+    let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
+    assert!(room.contains("every blind seat has posted"));
+    assert!(room.contains(r#""seat":"ben","kind":"answer""#));
+
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["schema"], "hive.run/1");
+    assert_eq!(run["stop_reason"], "completed");
+    assert_eq!(run["playbook"]["sha256"], json!(pb.sha256));
+    assert_eq!(run["playbook"]["sha256"].as_str().unwrap().len(), 64);
+    assert!(
+        run["harness"]["git_rev"]
+            .as_str()
+            .is_some_and(|r| !r.is_empty())
+    );
+    assert_eq!(run["phases"].as_array().unwrap().len(), 6);
+    assert!(
+        run["phases"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|p| p["ended_at"].is_string())
+    );
+    for seat in ["ada", "ben", "cy", "host", "judge"] {
+        assert!(run["seats"][seat]["turns"].as_u64().unwrap() > 0, "{seat}");
+        assert!(run_dir.join(format!("acp-{seat}.jsonl")).exists());
+    }
+    assert_eq!(run["seats"]["host"]["cost_usd"], json!(0.25));
+    assert!(all_dead(&seat_pids(&events)), "seat processes left behind");
+}
+
+#[tokio::test]
+async fn timeouts_get_one_wrap_up_and_never_stop_the_episode() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "timeouts"
+[defaults]
+turn_timeout = 0.5
+wrap_up_timeout = 0.5
+wrap_up = "Time is up, {name}."
+[[seats]]
+name = "slow"
+role = "worker"
+wrap_up_timeout = 10
+[[seats]]
+name = "slower"
+role = "worker"
+[[seats]]
+name = "stuck"
+role = "worker"
+[prompts]
+work = "work, {name}"
+again = "again, {name}"
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "work"
+[[phases]]
+kind = "round"
+id = "after"
+roles = ["worker"]
+prompt = "again"
+"#,
+        dir.path(),
+    );
+    let hang = json!({"op": "hang", "on_cancel": true});
+    let scripts = BTreeMap::from([
+        (
+            "slow",
+            json!([
+                rule("work", hang.clone()),
+                rule("Time is up", echo("wrapped up"))
+            ]),
+        ),
+        (
+            "slower",
+            json!([rule("work", hang.clone()), rule("Time is up", hang.clone())]),
+        ),
+        ("stuck", json!([rule("work", json!({"op": "hang"}))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+
+    let events = events(&run_dir);
+    let by = |event: &str, seat: &str| -> Vec<Value> {
+        find(&events, event)
+            .into_iter()
+            .filter(|e| e["seat"] == seat)
+            .cloned()
+            .collect()
+    };
+    assert_eq!(by("turn_timeout", "slow")[0]["fields"]["cancelled"], true);
+    assert_eq!(by("wrap_up", "slow")[0]["fields"]["reply"], "wrapped up");
+    assert_eq!(
+        by("wrap_up_failed", "slower")[0]["fields"]["seat_lost"],
+        false
+    );
+    assert_eq!(by("turn_timeout", "stuck")[0]["fields"]["cancelled"], false);
+    assert_eq!(by("seat_lost", "stuck").len(), 1);
+    let after: Vec<Value> = find(&events, "turn")
+        .into_iter()
+        .filter(|e| e["phase"] == "after")
+        .cloned()
+        .collect();
+    let replies: BTreeMap<String, String> = after
+        .iter()
+        .map(|e| {
+            (
+                e["seat"].as_str().unwrap().to_string(),
+                e["fields"]["reply"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(replies.get("slow").map(String::as_str), Some("again, slow"));
+    assert_eq!(
+        replies.get("slower").map(String::as_str),
+        Some("again, slower")
+    );
+    assert_eq!(by("turn_skipped", "stuck")[0]["phase"], "after");
+
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["seats"]["slow"]["timeouts"], 1);
+    assert_eq!(run["seats"]["slow"]["wrap_ups"], 1);
+    assert_eq!(run["seats"]["slower"]["wrap_ups"], 0);
+    assert_eq!(run["seats"]["stuck"]["alive"], false);
+    assert!(all_dead(&seat_pids(&events)));
+}
+
+#[tokio::test]
+async fn malformed_ledger_is_repaired_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "ledger"
+[[seats]]
+name = "keeper"
+role = "keeper"
+[prompts]
+list = "List the items."
+[[phases]]
+kind = "ledger"
+seat = "keeper"
+prompt = "list"
+required = ["title"]
+"#,
+        dir.path(),
+    );
+    let fixed = r#"Sorry. {"items": [{"id": "A", "title": "one"}, {"id": "B"}, {"id": "C", "title": "three"}]} {and} more"#;
+    let scripts = BTreeMap::from([(
+        "keeper",
+        json!([
+            rule(
+                "List the items",
+                echo(r#"{"items": [{"id": "A", "title": "one"},"#)
+            ),
+            rule("could not be read as JSON", echo(fixed)),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let events = events(&run_dir);
+    assert_eq!(find(&events, "ledger_unparsed").len(), 1);
+    let ledger = find(&events, "ledger")[0];
+    assert_eq!(ledger["fields"]["entries"], 2);
+    assert_eq!(ledger["fields"]["dropped"], json!(["B: missing title"]));
+    let saved: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(saved.len(), 2);
+}
+
+#[tokio::test]
+async fn model_fallback_covers_a_missing_model_and_a_refusal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "fallback"
+[[seats]]
+name = "picky"
+role = "worker"
+model = "no-such-model"
+fallback_model = "opus"
+[[seats]]
+name = "shy"
+role = "worker"
+model = "sonnet"
+fallback_model = "haiku"
+[prompts]
+ask = "please refuse me, {name} on {model}"
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "ask"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([("shy", json!([once("refuse me", json!({"op": "nope"}))]))]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let failed = find(&events, "model_switch_failed");
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0]["seat"], "picky");
+    assert_eq!(failed[0]["fields"]["fallback_ok"], true);
+    let refusal = find(&events, "refusal");
+    assert_eq!(refusal[0]["seat"], "shy");
+    assert_eq!(refusal[0]["fields"]["retry"], "haiku");
+    let replies: BTreeMap<String, String> = find(&events, "turn")
+        .iter()
+        .map(|e| {
+            (
+                e["seat"].as_str().unwrap().to_string(),
+                e["fields"]["reply"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(replies["picky"], "please refuse me, picky on fake-opus-4");
+    assert_eq!(replies["shy"], "please refuse me, shy on fake-sonnet-4");
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["seats"]["shy"]["model"], "fake-haiku-4");
+    assert_eq!(run["seats"]["shy"]["refusal_retries"], 1);
+}
+
+#[tokio::test]
+async fn cancelling_the_token_closes_every_seat() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "cancel"
+[[seats]]
+name = "busy"
+role = "worker"
+[[seats]]
+name = "idle"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "work"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        ("busy", json!([rule("work", json!({"op": "grandchild"}))])),
+        ("idle", json!([rule("work", json!({"op": "hang"}))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let stop = CancellationToken::new();
+    let log = run_dir.join("acp-busy.jsonl");
+    let trigger = stop.clone();
+    let watcher = tokio::spawn(async move {
+        loop {
+            let text = std::fs::read_to_string(&log).unwrap_or_default();
+            if let Some(pid) = text.split("pid=").nth(1) {
+                let pid: String = pid.chars().take_while(char::is_ascii_digit).collect();
+                trigger.cancel();
+                return pid.parse::<i32>().unwrap();
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    });
+
+    let summary = hive_core::run(&pb, opts, stop).await.unwrap();
+    let grandchild = watcher.await.unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Interrupted);
+    let events = events(&run_dir);
+    let mut pids = seat_pids(&events);
+    pids.push(grandchild);
+    assert!(all_dead(&pids), "left running: {pids:?}");
+    assert_eq!(find(&events, "seat_closed").len(), 2);
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+    assert!(run["ended_at"].is_string());
+    let phase = &run["phases"][0];
+    assert!(phase["ended_at"].is_string(), "{phase}");
+    assert_eq!(phase["outcome"], "interrupted");
+}
+
+#[tokio::test]
+async fn a_run_never_reuses_a_non_empty_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "reuse"
+[[seats]]
+name = "a"
+role = "r"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    let first = hive_core::run_dir(dir.path(), &pb);
+    let second = hive_core::run_dir(dir.path(), &pb);
+    assert_ne!(first, second);
+    let opts = options(dir.path());
+    std::fs::create_dir_all(&opts.run_dir).unwrap();
+    std::fs::write(opts.run_dir.join("run.json"), "{}").unwrap();
+    let err = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap_err();
+    assert!(err.to_string().contains("is not empty"), "{err}");
+}
+
+#[tokio::test]
+async fn unvalidated_infinite_timeouts_do_not_panic() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "inf"
+[[seats]]
+name = "a"
+role = "r"
+[prompts]
+p = "hello {name}"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    pb.defaults.seat.turn_timeout = Some(f64::INFINITY);
+    pb.defaults.seat.wrap_up_timeout = Some(1e300);
+    pb.defaults.run.startup_timeout = Some(f64::NAN);
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    pb.defaults.run.startup_timeout = Some(f64::INFINITY);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    assert_eq!(
+        find(&events(&run_dir), "turn")[0]["fields"]["reply"],
+        "hello a"
+    );
+}
+
+#[tokio::test]
+async fn a_panic_inside_a_phase_is_recorded_as_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "panic"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+p = "hello"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "p"
+turn_prompt = "p"
+"#,
+        dir.path(),
+    );
+    pb.phases[0].host = Some("ghost".into());
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Error);
+    assert!(
+        summary.error.as_deref().unwrap().starts_with("panic: "),
+        "{:?}",
+        summary.error
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "error");
+    assert!(all_dead(&seat_pids(&events(&run_dir))));
+}
+
+#[tokio::test]
+async fn round_robin_fallback_reaches_every_speaker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "rr"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+host = "pick, tick {tick}"
+turn = "speak, {name}"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "host"
+turn_prompt = "turn"
+max_ticks = 4
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([("h", json!([rule("pick", echo("no idea, sorry"))]))]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let picked: Vec<Value> = find(&events, "host_decision")
+        .iter()
+        .map(|e| e["fields"]["next"].clone())
+        .collect();
+    assert_eq!(picked, [json!(["a"]), json!(["b"])]);
+}
+
+#[tokio::test]
+async fn objections_against_a_lost_seat_do_not_block_stopping() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "lost"
+[defaults]
+turn_timeout = 0.5
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+cross = "cross"
+host = "pick"
+turn = "speak"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "cross"
+[[phases]]
+kind = "discuss"
+host = "h"
+roles = ["r"]
+host_prompt = "host"
+turn_prompt = "turn"
+max_ticks = 3
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "a",
+            json!([rule("cross", post("object", &["b"], "b is wrong"))]),
+        ),
+        ("b", json!([rule("cross", json!({"op": "hang"}))])),
+        (
+            "h",
+            json!([rule("pick", echo(r#"{"next": [], "stop": true}"#))]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    assert_eq!(find(&events, "seat_lost").len(), 1);
+    assert!(find(&events, "stop_refused").is_empty());
+    let decisions = find(&events, "host_decision");
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0]["fields"]["stop"], true);
+}
+
+#[tokio::test]
+async fn since_does_not_skip_posts_made_during_the_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "since"
+[[seats]]
+name = "fast"
+role = "r"
+[[seats]]
+name = "slow"
+role = "r"
+turn_timeout = 0.5
+[prompts]
+work = "work"
+next = "next since={since}"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "work"
+[[phases]]
+kind = "round"
+id = "after"
+roles = ["r"]
+prompt = "next"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "fast",
+            json!([rule("work", post("post", &[], "early news"))]),
+        ),
+        (
+            "slow",
+            json!([
+                rule("Time is up", echo("wrapped")),
+                rule("work", json!({"op": "hang", "on_cancel": true})),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let slow: Vec<&Value> = find(&events, "turn")
+        .into_iter()
+        .filter(|e| e["phase"] == "after" && e["seat"] == "slow")
+        .collect();
+    assert_eq!(slow[0]["fields"]["reply"], "next since=0");
+}
+
+#[tokio::test]
+async fn secrets_in_agent_commands_and_meta_stay_out_of_records() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "secrets"
+[defaults]
+meta = { opts = { apiKey = "s3cret-meta" } }
+[[seats]]
+name = "good"
+role = "r"
+[[seats]]
+name = "bad"
+role = "r"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "good"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    let fake = fake_agent().display().to_string();
+    pb.seats[0].settings.command = Some(vec![fake, "--token".into(), "s3cret-good".into()]);
+    pb.seats[1].settings.command = Some(vec![
+        "/nonexistent/agent".into(),
+        "--api-key=s3cret-bad".into(),
+    ]);
+    let dry = hive_core::dry_run(
+        &pb,
+        &hive_core::DryRunOptions {
+            workspace: None,
+            brief: None,
+            vars: &BTreeMap::new(),
+        },
+    );
+    assert!(!dry.contains("s3cret"), "{dry}");
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Error);
+    for file in ["run.json", "events.jsonl"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert!(!text.contains("s3cret"), "{file}: {text}");
+        assert!(text.contains("[REDACTED]"), "{file}");
+    }
+    assert!(!summary.error.unwrap().contains("s3cret"));
+}
+
+#[tokio::test]
+async fn a_ledger_whose_entries_are_all_dropped_gets_the_repair_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "ledger2"
+[[seats]]
+name = "keeper"
+role = "keeper"
+[prompts]
+list = "List the items."
+[[phases]]
+kind = "ledger"
+seat = "keeper"
+prompt = "list"
+required = ["title"]
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "keeper",
+        json!([
+            rule(
+                "List the items",
+                echo(r#"{"items": [{"id": "A"}, {"id": "B"}]}"#)
+            ),
+            rule(
+                "could not be read as JSON",
+                echo(r#"{"items": [{"id": "A", "title": "one"}]}"#)
+            ),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    assert_eq!(find(&events, "ledger_unparsed").len(), 1);
+    assert_eq!(find(&events, "ledger")[0]["fields"]["entries"], 1);
+}
+
+#[tokio::test]
+async fn a_lost_report_seat_is_flagged_not_reported_as_ok() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "lost-report"
+[[seats]]
+name = "keeper"
+role = "keeper"
+[[seats]]
+name = "judge"
+role = "judge"
+turn_timeout = 0.5
+[prompts]
+warm = "warm up"
+list = "List the items."
+write = "Write it."
+fix = "Fix {gaps}"
+[[phases]]
+kind = "prompt"
+seat = "judge"
+prompt = "warm"
+[[phases]]
+kind = "ledger"
+seat = "keeper"
+prompt = "list"
+[[phases]]
+kind = "report"
+seat = "judge"
+prompt = "write"
+[[phases]]
+kind = "check"
+fix_prompt = "fix"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "keeper",
+            json!([rule("List", echo(r#"{"items": [{"id": "A"}]}"#))]),
+        ),
+        ("judge", json!([rule("warm", json!({"op": "hang"}))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let warnings: Vec<(&str, &str)> = find(&events, "warning")
+        .iter()
+        .map(|e| {
+            (
+                e["phase"].as_str().unwrap(),
+                e["fields"]["reason"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            ("report3", "seat judge is not running; the report is empty"),
+            ("check4", "seat judge is not running; gaps left unfixed"),
+        ]
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    let outcomes: Vec<&str> = run["phases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(outcomes, ["ok", "ok", "empty", "gaps_left"]);
+    assert_eq!(run["report_chars"], 0);
+}
+
+#[tokio::test]
+async fn width_bounds_how_many_turns_run_at_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "width"
+[defaults]
+turn_timeout = 0.4
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[[seats]]
+name = "c"
+role = "r"
+[prompts]
+work = "work"
+[[phases]]
+kind = "round"
+id = "one"
+roles = ["r"]
+prompt = "work"
+width = 1
+[[phases]]
+kind = "prompt"
+id = "two"
+roles = ["r"]
+prompt = "work"
+width = 2
+[[phases]]
+kind = "round"
+id = "all"
+roles = ["r"]
+prompt = "work"
+"#,
+        dir.path(),
+    );
+    let slow = json!([
+        rule("Time is up", echo("wrapped")),
+        rule("work", json!({"op": "hang", "on_cancel": true})),
+    ]);
+    let scripts = BTreeMap::from([("a", slow.clone()), ("b", slow.clone()), ("c", slow)]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let timeline: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("timeline.json")).unwrap())
+            .unwrap();
+    let secs: BTreeMap<String, f64> = timeline
+        .iter()
+        .map(|p| {
+            (
+                p["phase"].as_str().unwrap().to_string(),
+                p["seconds"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    assert!(secs["one"] >= 1.15, "{secs:?}");
+    assert!(secs["two"] >= 0.75 && secs["two"] < 1.15, "{secs:?}");
+    assert!(secs["all"] < 0.75, "{secs:?}");
+}
+
+#[tokio::test]
+async fn capture_feeds_later_prompts_as_json_or_text() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "capture"
+[[seats]]
+name = "lead"
+role = "lead"
+[[seats]]
+name = "a"
+role = "r"
+[[seats]]
+name = "b"
+role = "r"
+[prompts]
+plan = "make a plan"
+mood = "how is it going"
+work = "part={plan.assignments.$seat|nothing} goal={plan.goal} mood={mood}"
+[[phases]]
+kind = "prompt"
+seat = "lead"
+prompt = "plan"
+capture = "plan"
+post = "brief"
+[[phases]]
+kind = "prompt"
+seat = "lead"
+prompt = "mood"
+capture = "mood"
+[[phases]]
+kind = "round"
+roles = ["r"]
+prompt = "work"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "lead",
+        json!([
+            rule(
+                "make a plan",
+                echo(r#"Plan: {"goal": "ship", "assignments": {"a": "docs"}} ok"#)
+            ),
+            rule("how is it", echo("fine {really}")),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let events = events(&run_dir);
+    let replies: BTreeMap<String, String> = find(&events, "turn")
+        .iter()
+        .filter(|e| e["seat"] != "lead")
+        .map(|e| {
+            (
+                e["seat"].as_str().unwrap().to_string(),
+                e["fields"]["reply"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(replies["a"], "part=docs goal=ship mood=fine {really}");
+    assert_eq!(replies["b"], "part=nothing goal=ship mood=fine {really}");
+    let captures: Vec<Value> = find(&events, "capture")
+        .iter()
+        .map(|e| e["fields"].clone())
+        .collect();
+    assert_eq!(
+        captures,
+        [
+            json!({"var": "plan", "json": true}),
+            json!({"var": "mood", "json": false})
+        ]
+    );
+    let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
+    assert!(room.contains(r#""seat":"lead","kind":"brief""#));
+}

@@ -1,0 +1,538 @@
+//! Static checks on a playbook: schema, seats, phase references and the
+//! variables every template uses.
+
+use std::collections::BTreeSet;
+
+use crate::playbook::{
+    CardMode, CardSource, Launch, PhaseSpec, Playbook, SCHEMA, phase_prompt_refs,
+};
+use crate::template::Template;
+
+/// Variables every template can use.
+pub const GLOBAL_VARS: &[&str] = &["brief", "workspace", "playbook", "phase", "roster"];
+/// Variables a template rendered for one seat can use.
+pub const SEAT_VARS: &[&str] = &["name", "role", "model", "since", "others", "seats"];
+pub const HOST_VARS: &[&str] = &["tick", "max_ticks", "width", "pending"];
+pub const TURN_VARS: &[&str] = &["instruction", "pending", "pending_note"];
+pub const LEDGER_VARS: &[&str] = &["ledger", "ledger_count"];
+pub const CHECK_VARS: &[&str] = &["gaps"];
+/// Files every run directory already holds (plus `acp-<seat>.jsonl`).
+pub const RESERVED_FILES: &[&str] = &["run.json", "events.jsonl", "timeline.json", "room.jsonl"];
+const RESERVED_SEATS: &[&str] = &["system", "conductor"];
+
+#[derive(Debug, Default, Clone)]
+pub struct Validation {
+    pub errors: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+impl Validation {
+    pub fn is_ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+}
+
+fn label(pb: &Playbook, i: usize) -> String {
+    let phase = &pb.phases[i];
+    match &phase.id {
+        Some(id) => format!("phases[{i}] ({} {id:?})", phase.kind),
+        None => format!("phases[{i}] ({})", phase.kind),
+    }
+}
+
+struct Scope<'a> {
+    pb: &'a Playbook,
+    globals: BTreeSet<String>,
+}
+
+impl Scope<'_> {
+    /// Checks one template against the globals, the seat variables shared by
+    /// every seat in `seats`, and `extra`.
+    fn check(
+        &self,
+        out: &mut Validation,
+        at: &str,
+        field: &str,
+        prompt: &str,
+        seats: &[String],
+        extra: &[&str],
+    ) {
+        let Some(source) = self.pb.prompts.get(prompt) else {
+            return;
+        };
+        let template = Template::parse(source);
+        for var in template.vars() {
+            let root = var.root();
+            if self.globals.contains(root) || extra.contains(&root) {
+                continue;
+            }
+            if !seats.is_empty() && SEAT_VARS.contains(&root) {
+                continue;
+            }
+            let missing: Vec<&str> = seats
+                .iter()
+                .filter(|s| {
+                    self.pb
+                        .seat(s)
+                        .is_none_or(|spec| !spec.vars.contains_key(root))
+                })
+                .map(String::as_str)
+                .collect();
+            if seats.is_empty() || !missing.is_empty() {
+                let why = if seats.is_empty() || missing.len() == seats.len() {
+                    "which is not defined".to_string()
+                } else {
+                    format!("which seat {} does not define", missing.join(", "))
+                };
+                out.errors.push(format!(
+                    "{at}: {field} {prompt:?} uses {{{}}}, {why}",
+                    var.display()
+                ));
+            }
+        }
+    }
+}
+
+pub fn validate(pb: &Playbook) -> Validation {
+    let mut out = Validation::default();
+    if pb.schema != SCHEMA {
+        out.errors
+            .push(format!("schema: expected {SCHEMA:?}, got {:?}", pb.schema));
+    }
+    if pb.name.trim().is_empty() {
+        out.errors.push("name: must not be empty".into());
+    }
+    check_seats(pb, &mut out);
+    out.errors.extend(pb.phase_errors.iter().cloned());
+    if pb.phases.is_empty() {
+        out.errors
+            .push("phases: at least one phase is required".into());
+    }
+    check_phases(pb, &mut out);
+    out
+}
+
+/// The longest any timeout or grace period may be.
+pub const MAX_SECONDS: f64 = 7.0 * 24.0 * 3600.0;
+
+fn check_seconds(out: &mut Validation, at: &str, name: &str, value: f64) {
+    if !(value.is_finite() && value > 0.0 && value <= MAX_SECONDS) {
+        out.errors.push(format!(
+            "{at}: {name} must be a finite number of seconds > 0 and <= {MAX_SECONDS}, got {value:?}"
+        ));
+    }
+}
+
+fn check_seats(pb: &Playbook, out: &mut Validation) {
+    let run = &pb.defaults.run;
+    for (name, value) in [
+        ("cancel_grace", run.cancel_grace),
+        ("kill_grace", run.kill_grace),
+        ("startup_timeout", run.startup_timeout),
+    ] {
+        if let Some(value) = value {
+            check_seconds(out, "defaults", name, value);
+        }
+    }
+    if pb.seats.is_empty() {
+        out.errors
+            .push("seats: at least one seat is required".into());
+    }
+    let mut seen = BTreeSet::new();
+    for (i, spec) in pb.seats.iter().enumerate() {
+        let at = format!("seats[{i}] ({})", spec.name);
+        if !seen.insert(spec.name.as_str()) {
+            out.errors
+                .push(format!("{at}: duplicate seat name {:?}", spec.name));
+        }
+        let valid = !spec.name.is_empty()
+            && spec
+                .name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        if !valid {
+            out.errors.push(format!(
+                "{at}: seat names use only letters, digits, '-' and '_'"
+            ));
+        }
+        if RESERVED_SEATS.contains(&spec.name.as_str()) {
+            out.errors
+                .push(format!("{at}: {:?} is reserved", spec.name));
+        }
+        if spec.role.trim().is_empty() {
+            out.errors.push(format!("{at}: role must not be empty"));
+        }
+        let seat = pb.resolve(spec);
+        if let Launch::Command(argv) = &seat.launch
+            && argv.first().is_none_or(|p| p.is_empty())
+        {
+            out.errors.push(format!("{at}: command must not be empty"));
+        }
+        if let Some(CardSource::File(path)) = &seat.card
+            && !path.is_file()
+        {
+            out.errors
+                .push(format!("{at}: card_file {} not found", path.display()));
+        }
+        if let Some(CardSource::File(path)) = &seat.card {
+            let inside = path.strip_prefix(&pb.base_dir).ok().filter(|rel| {
+                !rel.components()
+                    .any(|c| matches!(c, std::path::Component::ParentDir))
+            });
+            if inside.is_none() {
+                let shown = path.strip_prefix(&pb.base_dir).unwrap_or(path);
+                out.warnings.push(format!(
+                    "{at}: card_file {:?} is outside the playbook directory",
+                    shown.display().to_string()
+                ));
+            }
+        }
+        if seat.card_mode == CardMode::System
+            && seat.launch != Launch::Preset(crate::AgentPreset::Claude)
+        {
+            out.warnings.push(format!(
+                "{at}: card_mode \"system\" relies on claude-agent-acp's _meta.systemPrompt; \
+                 this agent may ignore it"
+            ));
+        }
+        for (name, value) in [
+            ("turn_timeout", seat.turn_timeout),
+            ("wrap_up_timeout", seat.wrap_up_timeout),
+        ] {
+            check_seconds(out, &at, name, value);
+        }
+        for (k, entry) in seat.mcp.iter().enumerate() {
+            if entry.get("name").and_then(|n| n.as_str()).is_none() {
+                out.errors.push(format!("{at}: mcp[{k}] needs a \"name\""));
+            } else if entry.get("name").and_then(|n| n.as_str()) == Some("room") {
+                out.errors.push(format!(
+                    "{at}: mcp[{k}] is named \"room\", which is the harness's own server"
+                ));
+            }
+        }
+    }
+    let seated: BTreeSet<&str> = pb.seats.iter().map(|s| s.role.as_str()).collect();
+    for role in pb.roles.keys() {
+        if !seated.contains(role.as_str()) {
+            out.warnings
+                .push(format!("roles.{role}: no seat has this role"));
+        }
+    }
+}
+
+fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validation) {
+    for name in phase.seat.iter().chain(&phase.seats) {
+        if pb.seat(name).is_none() {
+            out.errors
+                .push(format!("{at}: seat {name:?} is not a seat"));
+        }
+    }
+    for role in &phase.roles {
+        if !pb.seats.iter().any(|s| &s.role == role) {
+            out.errors.push(format!("{at}: no seat has role {role:?}"));
+        }
+    }
+}
+
+fn require(at: &str, field: &str, value: bool, out: &mut Validation) {
+    if !value {
+        out.errors.push(format!("{at}: `{field}` is required"));
+    }
+}
+
+fn check_phases(pb: &Playbook, out: &mut Validation) {
+    let mut scope = Scope {
+        pb,
+        globals: GLOBAL_VARS
+            .iter()
+            .map(|s| s.to_string())
+            .chain(pb.vars.keys().cloned())
+            .collect(),
+    };
+    if let Some(src) = &pb.defaults.run.wrap_up {
+        let template = Template::parse(src);
+        for var in template.vars() {
+            let root = var.root();
+            let ok = scope.globals.contains(root)
+                || SEAT_VARS.contains(&root)
+                || pb.seats.iter().all(|s| s.vars.contains_key(root));
+            if !ok {
+                out.errors.push(format!(
+                    "defaults.wrap_up uses {{{}}}, which is not defined for every seat",
+                    var.display()
+                ));
+            }
+        }
+    }
+    let mut ids = BTreeSet::new();
+    let mut outputs: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut used = BTreeSet::new();
+    let mut ledger_seen = false;
+    let mut report_seat: Option<String> = None;
+    for i in 0..pb.phases.len() {
+        let phase = &pb.phases[i];
+        if !crate::playbook::PHASE_KINDS.contains(&phase.kind.as_str()) {
+            continue;
+        }
+        let at = label(pb, i);
+        if !ids.insert(pb.phase_id(i)) {
+            out.errors
+                .push(format!("{at}: duplicate phase id {:?}", pb.phase_id(i)));
+        }
+        for (field, name) in phase_prompt_refs(phase) {
+            used.insert(name.clone());
+            if !pb.prompts.contains_key(&name) {
+                out.errors.push(format!(
+                    "{at}: {field} refers to prompt {name:?}, which is not in [prompts]"
+                ));
+            }
+        }
+        let output = phase.output.clone().or_else(|| match phase.kind.as_str() {
+            "ledger" => Some("ledger.json".to_string()),
+            "report" => Some("report.md".to_string()),
+            _ => None,
+        });
+        if let Some(output) = output {
+            let plain =
+                !output.is_empty() && !output.starts_with('.') && !output.contains(['/', '\\']);
+            let reserved = RESERVED_FILES.contains(&output.as_str())
+                || (output.starts_with("acp-") && output.ends_with(".jsonl"));
+            if !plain {
+                out.errors.push(format!(
+                    "{at}: output {output:?} must be a plain file name inside the run directory"
+                ));
+            } else if reserved {
+                out.errors.push(format!(
+                    "{at}: output {output:?} is a file the harness writes"
+                ));
+            } else if let Some(first) = outputs.get(&output) {
+                out.errors.push(format!(
+                    "{at}: output {output:?} is already written by phases[{first}]"
+                ));
+            } else {
+                outputs.insert(output, i);
+            }
+        }
+        if phase.width == Some(0) {
+            out.errors.push(format!("{at}: width must be at least 1"));
+        }
+        check_selector(pb, &at, phase, out);
+        let seats = pb.select(phase);
+        let single = |out: &mut Validation| -> Option<String> {
+            match seats.as_slice() {
+                [one] => Some(one.clone()),
+                [] => {
+                    out.errors.push(format!("{at}: `seat` is required"));
+                    None
+                }
+                _ => {
+                    out.errors
+                        .push(format!("{at}: needs exactly one seat, got {}", seats.len()));
+                    None
+                }
+            }
+        };
+        match phase.kind.as_str() {
+            "prompt" | "blind" | "round" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
+                    out.errors.push(format!(
+                        "{at}: select seats with `seat`, `seats` or `roles`"
+                    ));
+                }
+                if let Some(p) = &phase.prompt {
+                    let plain: Vec<String> = seats
+                        .iter()
+                        .filter(|s| {
+                            pb.seat(s)
+                                .is_some_and(|spec| !phase.role_prompts.contains_key(&spec.role))
+                        })
+                        .cloned()
+                        .collect();
+                    let targets = if phase.kind == "round" {
+                        &plain
+                    } else {
+                        &seats
+                    };
+                    if !targets.is_empty() {
+                        scope.check(out, &at, "prompt", p, targets, &[]);
+                    }
+                }
+                for (k, p) in phase.followups.iter().enumerate() {
+                    scope.check(out, &at, &format!("followups[{k}]"), p, &seats, &[]);
+                }
+                for (role, p) in &phase.role_prompts {
+                    let of_role: Vec<String> = seats
+                        .iter()
+                        .filter(|s| pb.seat(s).is_some_and(|spec| &spec.role == role))
+                        .cloned()
+                        .collect();
+                    if of_role.is_empty() {
+                        out.warnings.push(format!(
+                            "{at}: role_prompts.{role}: no selected seat has this role"
+                        ));
+                    } else {
+                        scope.check(out, &at, &format!("role_prompts.{role}"), p, &of_role, &[]);
+                    }
+                }
+                if let Some(reveal) = &phase.reveal
+                    && reveal != "auto"
+                    && reveal != "manual"
+                {
+                    out.errors.push(format!(
+                        "{at}: reveal must be \"auto\" or \"manual\", got {reveal:?}"
+                    ));
+                }
+                if let Some(name) = &phase.capture {
+                    if seats.len() > 1 {
+                        out.errors.push(format!(
+                            "{at}: capture needs exactly one seat, got {}",
+                            seats.len()
+                        ));
+                    }
+                    let builtin = GLOBAL_VARS
+                        .iter()
+                        .chain(SEAT_VARS)
+                        .chain(LEDGER_VARS)
+                        .chain(&["report"])
+                        .any(|v| v == name);
+                    if builtin {
+                        out.errors.push(format!(
+                            "{at}: capture {name:?} would shadow a built-in variable"
+                        ));
+                    }
+                }
+            }
+            "discuss" => {
+                require(&at, "host", phase.host.is_some(), out);
+                require(&at, "host_prompt", phase.host_prompt.is_some(), out);
+                require(&at, "turn_prompt", phase.turn_prompt.is_some(), out);
+                if phase.max_ticks == Some(0) {
+                    out.errors
+                        .push(format!("{at}: max_ticks must be at least 1"));
+                }
+                if seats.is_empty() {
+                    out.errors
+                        .push(format!("{at}: select speakers with `seats` or `roles`"));
+                }
+                if let Some(host) = &phase.host {
+                    match pb.seat(host) {
+                        None => out
+                            .errors
+                            .push(format!("{at}: host {host:?} is not a seat")),
+                        Some(_) => {
+                            if seats.contains(host) {
+                                out.warnings
+                                    .push(format!("{at}: host {host:?} is also a speaker"));
+                            }
+                            if let Some(p) = &phase.host_prompt {
+                                let host = [host.clone()];
+                                scope.check(out, &at, "host_prompt", p, &host, HOST_VARS);
+                            }
+                        }
+                    }
+                }
+                if let Some(p) = &phase.turn_prompt {
+                    scope.check(out, &at, "turn_prompt", p, &seats, TURN_VARS);
+                }
+                if let Some(p) = &phase.pending_prompt {
+                    scope.check(out, &at, "pending_prompt", p, &seats, &["pending"]);
+                }
+                for (role, p) in &phase.role_extra {
+                    let of_role: Vec<String> = seats
+                        .iter()
+                        .filter(|s| pb.seat(s).is_some_and(|spec| &spec.role == role))
+                        .cloned()
+                        .collect();
+                    if of_role.is_empty() {
+                        out.warnings
+                            .push(format!("{at}: role_extra.{role}: no speaker has this role"));
+                    } else {
+                        scope.check(
+                            out,
+                            &at,
+                            &format!("role_extra.{role}"),
+                            p,
+                            &of_role,
+                            TURN_VARS,
+                        );
+                    }
+                }
+            }
+            "ledger" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                if let Some(seat) = single(out) {
+                    let seat = [seat];
+                    for (field, p) in [
+                        ("prompt", &phase.prompt),
+                        ("repair_prompt", &phase.repair_prompt),
+                    ] {
+                        if let Some(p) = p {
+                            scope.check(out, &at, field, p, &seat, &[]);
+                        }
+                    }
+                }
+                if phase.rank_field.is_some() && phase.rank_order.is_empty() {
+                    out.errors
+                        .push(format!("{at}: rank_field needs a non-empty rank_order"));
+                }
+                if phase.rank_field.is_none() && !phase.rank_order.is_empty() {
+                    out.errors
+                        .push(format!("{at}: rank_order needs a rank_field"));
+                }
+                ledger_seen = true;
+                scope
+                    .globals
+                    .extend(LEDGER_VARS.iter().map(|s| s.to_string()));
+            }
+            "report" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                if let Some(seat) = single(out) {
+                    let seat = [seat];
+                    for (field, p) in [
+                        ("prompt", &phase.prompt),
+                        ("ledger_prompt", &phase.ledger_prompt),
+                    ] {
+                        if let Some(p) = p {
+                            scope.check(out, &at, field, p, &seat, &[]);
+                        }
+                    }
+                    report_seat = Some(seat[0].clone());
+                }
+                scope.globals.insert("report".into());
+            }
+            "check" => {
+                require(&at, "fix_prompt", phase.fix_prompt.is_some(), out);
+                if !ledger_seen {
+                    out.errors
+                        .push(format!("{at}: check needs an earlier ledger phase"));
+                }
+                match (&report_seat, seats.first()) {
+                    (None, _) => out
+                        .errors
+                        .push(format!("{at}: check needs an earlier report phase")),
+                    (Some(report), seat) => {
+                        let seat = [seat.cloned().unwrap_or_else(|| report.clone())];
+                        if let Some(p) = &phase.fix_prompt {
+                            scope.check(out, &at, "fix_prompt", p, &seat, CHECK_VARS);
+                        }
+                    }
+                }
+                if phase.min_support == Some(0) {
+                    out.errors
+                        .push(format!("{at}: min_support must be at least 1"));
+                }
+            }
+            _ => {}
+        }
+        if let Some(name) = &phase.capture {
+            scope.globals.insert(name.clone());
+        }
+    }
+    for name in pb.prompts.keys() {
+        if !used.contains(name) {
+            out.warnings
+                .push(format!("prompts.{name}: not used by any phase"));
+        }
+    }
+}

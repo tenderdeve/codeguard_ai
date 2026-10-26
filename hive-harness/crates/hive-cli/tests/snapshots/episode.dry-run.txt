@@ -1,0 +1,238 @@
+playbook: episode (hive.playbook/1)
+description: The full episode shape of the Python prototype (hive/conductor.py) in neutral
+wording: a lead splits the work, workers go blind, cross-check each other with a
+skeptic, a host runs the discussion with a verifier who tests claims, the host
+builds a claims ledger and the lead writes a report that must account for it.
+Swap the prompts and cards to specialise it.
+brief: Assess the workspace against its own stated goals.
+workspace: <workspace>
+
+seats:
+  lead role=lead agent=claude model=opus fallback=- turn_timeout=3600s wrap_up_timeout=900s mcp=room
+  host role=host agent=claude model=sonnet fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  worker1 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  worker2 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  worker3 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  skeptic role=skeptic agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  verifier role=verifier agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
+
+phases:
+
+[1] prompt "plan"  seats=lead capture=plan post=brief
+  -- lead: "plan" --
+    You lead a team of AI agents; they share one room (tools room_read and room_post).
+    Do not modify any file.
+
+    Task: Assess the workspace against its own stated goals.
+
+    Workers available: worker1, worker2, worker3. A verifier seat (verifier) writes and
+    runs checks. Skim the workspace, then split the work so each worker owns a
+    different part. Reply with ONLY a JSON object, no prose:
+    {"brief": "<what the team must deliver, 2-4 sentences>",
+     "assignments": {"<worker name>": "<their part, 1-3 sentences>", ...}}
+
+[2] blind "blind"  seats=worker1,worker2,worker3 reveal=auto
+  -- worker1: "blind" --
+    You are seat "worker1", a worker on a team of AI agents sharing one room (tools
+    room_read, room_post). Do not modify any file.
+
+    Task: Assess the workspace against its own stated goals.
+    Lead's framing: <plan.brief|none given>
+    Your part: <plan.assignments.$seat|the whole workspace>
+
+    This is the blind round: you cannot see the others' notes yet. Work your part from
+    the workspace, then call room_post once (kind "post") with your notes: CLAIMS (each
+    numbered: title, impact high/medium/low, where, how to see it, why it matters) and
+    CHECKED-FINE (what you checked and found sound, and the check you ran). Then reply
+    "done".
+  -- worker2: "blind" --
+    You are seat "worker2", a worker on a team of AI agents sharing one room (tools
+    room_read, room_post). Do not modify any file.
+
+    Task: Assess the workspace against its own stated goals.
+    Lead's framing: <plan.brief|none given>
+    Your part: <plan.assignments.$seat|the whole workspace>
+
+    This is the blind round: you cannot see the others' notes yet. Work your part from
+    the workspace, then call room_post once (kind "post") with your notes: CLAIMS (each
+    numbered: title, impact high/medium/low, where, how to see it, why it matters) and
+    CHECKED-FINE (what you checked and found sound, and the check you ran). Then reply
+    "done".
+  -- worker3: "blind" --
+    You are seat "worker3", a worker on a team of AI agents sharing one room (tools
+    room_read, room_post). Do not modify any file.
+
+    Task: Assess the workspace against its own stated goals.
+    Lead's framing: <plan.brief|none given>
+    Your part: <plan.assignments.$seat|the whole workspace>
+
+    This is the blind round: you cannot see the others' notes yet. Work your part from
+    the workspace, then call room_post once (kind "post") with your notes: CLAIMS (each
+    numbered: title, impact high/medium/low, where, how to see it, why it matters) and
+    CHECKED-FINE (what you checked and found sound, and the check you ran). Then reply
+    "done".
+
+[3] round "cross"  seats=worker1,worker2,worker3,skeptic min_seats=2
+  -- worker1: "cross" --
+    You are seat "worker1". The blind round is over. Call room_read with since=0 (page
+    by page until it says END) and read every other worker's notes (worker2, worker3, skeptic).
+
+    For EVERY claim another worker posted, re-check it and post one room_post addressed
+    to its author (`to`: [author]): kind "object" if it does not hold (quote the line or
+    give the numbers that break it, name the claim by seq + number), kind "support" if
+    it does (add your own evidence; say if you would rank it higher or lower). Object
+    to any CHECKED-FINE note in your part that rests on "by design", "standard" or
+    "unlikely". New claims from combining two notes go in as kind "post". Then reply
+    "done".
+  -- worker2: "cross" --
+    You are seat "worker2". The blind round is over. Call room_read with since=0 (page
+    by page until it says END) and read every other worker's notes (worker1, worker3, skeptic).
+
+    For EVERY claim another worker posted, re-check it and post one room_post addressed
+    to its author (`to`: [author]): kind "object" if it does not hold (quote the line or
+    give the numbers that break it, name the claim by seq + number), kind "support" if
+    it does (add your own evidence; say if you would rank it higher or lower). Object
+    to any CHECKED-FINE note in your part that rests on "by design", "standard" or
+    "unlikely". New claims from combining two notes go in as kind "post". Then reply
+    "done".
+  -- worker3: "cross" --
+    You are seat "worker3". The blind round is over. Call room_read with since=0 (page
+    by page until it says END) and read every other worker's notes (worker1, worker2, skeptic).
+
+    For EVERY claim another worker posted, re-check it and post one room_post addressed
+    to its author (`to`: [author]): kind "object" if it does not hold (quote the line or
+    give the numbers that break it, name the claim by seq + number), kind "support" if
+    it does (add your own evidence; say if you would rank it higher or lower). Object
+    to any CHECKED-FINE note in your part that rests on "by design", "standard" or
+    "unlikely". New claims from combining two notes go in as kind "post". Then reply
+    "done".
+  -- skeptic: "skeptic" --
+    You are seat "skeptic", the skeptic. Call room_read with since=0 (page by page until
+    it says END) and read every note from worker1, worker2, worker3.
+
+    Your only job: break CHECKED-FINE claims. For each, ask which concrete case the
+    author actually checked and re-run the ones they skipped. When a case breaks the
+    claim, post kind "object" addressed to the author quoting the line and the case.
+    Then reply "done".
+
+[4] discuss "discuss"  speakers=worker1,worker2,worker3,skeptic,verifier host=host max_ticks=8 width=2 force_objections=true
+  -- host (host): "host" --
+    You host a discussion between AI agents. You do not do the work; you decide who
+    speaks next and when the discussion is done. Seats: worker1 (worker), worker2 (worker), worker3 (worker), skeptic (skeptic), verifier (verifier).
+    Call room_read with since=<since> (page by page until it says END) to see what is new.
+
+    Open objections (the conductor schedules these seats automatically): <pending>
+
+    Reply with ONLY a JSON object, no prose:
+    {"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+     "stop": false, "reason": "<one sentence>"}
+    Rules:
+    - at most <width> seats in "next", besides those the conductor adds;
+    - prefer workers over the verifier while a claim is contested: when two workers
+      disagree, ask a third to settle it from the workspace;
+    - send the verifier only claims that survived cross-checking and are rated
+      high/medium or contested on impact;
+    - name the claim (seat + seq + number) in every instruction;
+    - "stop": true only when no objection is open, every high/medium claim has been
+      supported or verified, and the last round added nothing new.
+    Turn <tick> of at most <max_ticks>.
+  -- worker1 pending: "pending" --
+    Open objections against you (answer each, kind "answer"): seq <pending>
+  -- worker1: "turn" --
+    You are seat "worker1" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END) to see what is
+    new. Act on the instruction. Use room_post with `to` set to the seat you are
+    replying to: kind "answer" to answer an objection against you (defend with a line
+    or numbers, or concede and say what changes), "object" to challenge a claim,
+    "support" to back one with your own evidence, "post" for a new claim, "pass" if
+    you have nothing. Then reply "done".
+  -- worker2 pending: "pending" --
+    Open objections against you (answer each, kind "answer"): seq <pending>
+  -- worker2: "turn" --
+    You are seat "worker2" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END) to see what is
+    new. Act on the instruction. Use room_post with `to` set to the seat you are
+    replying to: kind "answer" to answer an objection against you (defend with a line
+    or numbers, or concede and say what changes), "object" to challenge a claim,
+    "support" to back one with your own evidence, "post" for a new claim, "pass" if
+    you have nothing. Then reply "done".
+  -- worker3 pending: "pending" --
+    Open objections against you (answer each, kind "answer"): seq <pending>
+  -- worker3: "turn" --
+    You are seat "worker3" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END) to see what is
+    new. Act on the instruction. Use room_post with `to` set to the seat you are
+    replying to: kind "answer" to answer an objection against you (defend with a line
+    or numbers, or concede and say what changes), "object" to challenge a claim,
+    "support" to back one with your own evidence, "post" for a new claim, "pass" if
+    you have nothing. Then reply "done".
+  -- skeptic pending: "pending" --
+    Open objections against you (answer each, kind "answer"): seq <pending>
+  -- skeptic: "turn" --
+    You are seat "skeptic" (skeptic). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END) to see what is
+    new. Act on the instruction. Use room_post with `to` set to the seat you are
+    replying to: kind "answer" to answer an objection against you (defend with a line
+    or numbers, or concede and say what changes), "object" to challenge a claim,
+    "support" to back one with your own evidence, "post" for a new claim, "pass" if
+    you have nothing. Then reply "done".
+  -- verifier pending: "pending" --
+    Open objections against you (answer each, kind "answer"): seq <pending>
+  -- verifier: "turn" --
+    You are seat "verifier" (verifier). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END) to see what is
+    new. Act on the instruction. Use room_post with `to` set to the seat you are
+    replying to: kind "answer" to answer an objection against you (defend with a line
+    or numbers, or concede and say what changes), "object" to challenge a claim,
+    "support" to back one with your own evidence, "post" for a new claim, "pass" if
+    you have nothing. Then reply "done".
+  -- verifier extra: "verifier" --
+    Your job is verification: for each claim the host names, write a check that passes
+    only if the claim holds, run it, and post the result (PASS/FAIL, check name, what
+    it observed) to the room addressed to the claim's author. A claim you cannot
+    reproduce is posted as FAIL with the reason.
+
+[5] ledger "ledger"  seats=host key=claims id=id required=title,author rank=impact:high>medium>low output=ledger.json
+  -- host: "ledger" --
+    The discussion is closed. Call room_read with since=0 (page by page until it says
+    END) and build the claims ledger: one entry per distinct claim anyone made (merge
+    duplicates). Include every CHECKED-FINE note that was overturned (its author
+    conceded, or never answered the objection) as a claim. Reply with ONLY a JSON object:
+    {"claims": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+      "impact": "<the impact the supporters converged on>",
+      "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+      "objection_answered": true, "verified": "PASS|FAIL|none"}, ...]}
+
+[6] report "report"  seats=lead output=report.md
+  -- lead: "report" --
+    The discussion is closed. Call room_read with since=0 (page by page until it says
+    END) and read the whole room. Write the final report in markdown: one section per
+    claim that survived challenge (impact, where, root cause, how to see it, why it
+    matters, verification status quoting the verifier, which seats raised, challenged
+    or supported it), then "Rejected claims" (with the reason they fell), then "Open
+    questions". Reply with the report only.
+  -- lead with ledger: "report_ledger" --
+
+    Claims ledger built from the room (every line must be accounted for):
+    <ledger>
+
+    Accounting rule: every ledger id must appear in your report, either as a kept claim
+    or under "Rejected claims". A claim two or more seats supported cannot be folded
+    into a note: it stays unless you quote the line (in backticks), or cite a file:line or room
+    seq (#N), that breaks it.
+    Ranking a claim below its ledger impact needs the same evidence.
+    Ranking it above the ledger is allowed: the ledger is the team's floor.
+    End your reply with a section "ACCOUNTING", one line per id:
+    `C<n> -> K-<k> <impact>` or `C<n> -> REJECTED: <`quoted line`, file:line or #seq>`.
+
+[7] check "accounting"  section="ACCOUNTING" reject_marker="REJECTED"
+  -- lead fix: "fix" --
+    Your ACCOUNTING does not account for: <gaps>.
+    For each, either add it to the report as a kept claim or move it to "Rejected
+    claims" with the `quoted line`, file:line or #seq that breaks it. Reply with the corrected
+    ACCOUNTING section.

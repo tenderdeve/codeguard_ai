@@ -1,0 +1,317 @@
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+
+const HIVE: &str = env!("CARGO_BIN_EXE_hive");
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// `target/<profile>/hive-fake-agent`, built on first use if missing.
+fn fake_agent() -> &'static Path {
+    static PATH: OnceLock<PathBuf> = OnceLock::new();
+    PATH.get_or_init(|| {
+        let path = Path::new(HIVE).with_file_name("hive-fake-agent");
+        if !path.exists() {
+            let cargo = option_env!("CARGO").unwrap_or("cargo");
+            let status = Command::new(cargo)
+                .args(["build", "-p", "hive-fake-agent"])
+                .status()
+                .expect("run cargo build");
+            assert!(status.success(), "cannot build hive-fake-agent");
+        }
+        path
+    })
+}
+
+fn alive(pid: i32) -> bool {
+    // SAFETY: signal 0 only checks that the process exists.
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn wait_for<T>(limit: Duration, mut probe: impl FnMut() -> Option<T>) -> Option<T> {
+    let deadline = Instant::now() + limit;
+    while Instant::now() < deadline {
+        if let Some(value) = probe() {
+            return Some(value);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+fn snapshot(name: &str, actual: &str) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/snapshots")
+        .join(name);
+    if std::env::var_os("UPDATE_SNAPSHOTS").is_some() {
+        std::fs::write(&path, actual).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path)
+        .unwrap_or_else(|_| panic!("missing {}; run with UPDATE_SNAPSHOTS=1", path.display()));
+    assert!(
+        expected == actual,
+        "dry-run output changed for {name}; rerun with UPDATE_SNAPSHOTS=1 if intended.\n--- actual ---\n{actual}"
+    );
+}
+
+#[test]
+fn dry_run_output_is_stable() {
+    for example in ["review", "episode"] {
+        let out = Command::new(HIVE)
+            .current_dir(root())
+            .args(["dry-run", &format!("examples/{example}.toml")])
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        snapshot(
+            &format!("{example}.dry-run.txt"),
+            &String::from_utf8(out.stdout).unwrap(),
+        );
+    }
+}
+
+#[test]
+fn validate_prints_each_error_and_exits_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("bad.toml");
+    std::fs::write(
+        &file,
+        r#"
+schema = "hive.playbook/1"
+name = "bad"
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "{missing}"
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "p"
+[[phases]]
+kind = "vote"
+"#,
+    )
+    .unwrap();
+    let out = Command::new(HIVE)
+        .arg("validate")
+        .arg(&file)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(
+        stderr.contains("error: phases[1]: unknown phase kind \"vote\""),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains(
+            "error: phases[0] (round): prompt \"p\" uses {missing}, which is not defined"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("2 error(s)"), "{stderr}");
+
+    let ok = Command::new(HIVE)
+        .current_dir(root())
+        .args(["validate", "examples/review.toml"])
+        .output()
+        .unwrap();
+    assert!(ok.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&ok.stdout),
+        "ok: review (5 seats, 6 phases)\n"
+    );
+}
+
+#[test]
+fn ctrl_c_closes_seats_and_records_the_interrupt() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"[{"match": "work", "script": {"op": "grandchild"}}]"#,
+    )
+    .unwrap();
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "interrupt"
+[defaults]
+command = [{fake:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?} }}
+kill_grace = 1
+[[seats]]
+name = "busy"
+role = "worker"
+[[seats]]
+name = "also"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "blind"
+roles = ["worker"]
+prompt = "work"
+"#,
+            fake = fake_agent().display().to_string(),
+            rules = rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let run_dir = dir.path().join("run");
+    let mut child = Command::new(HIVE)
+        .arg("run")
+        .arg(&playbook)
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("--run-dir")
+        .arg(&run_dir)
+        .arg("--quiet")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+
+    let grandchildren: Vec<i32> = wait_for(Duration::from_secs(20), || {
+        let pids: Vec<i32> = ["busy", "also"]
+            .iter()
+            .filter_map(|seat| {
+                let log =
+                    std::fs::read_to_string(run_dir.join(format!("acp-{seat}.jsonl"))).ok()?;
+                let tail = log.split("pid=").nth(1)?;
+                tail.chars()
+                    .take_while(char::is_ascii_digit)
+                    .collect::<String>()
+                    .parse()
+                    .ok()
+            })
+            .collect();
+        (pids.len() == 2).then_some(pids)
+    })
+    .expect("both seats started their grandchild");
+    let events = std::fs::read_to_string(run_dir.join("events.jsonl")).unwrap();
+    let mut pids: Vec<i32> = events
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .filter(|e| e["event"] == "seat_open")
+        .map(|e| e["fields"]["pid"].as_i64().unwrap() as i32)
+        .collect();
+    assert_eq!(pids.len(), 2);
+    pids.extend(grandchildren);
+    assert!(pids.iter().all(|p| alive(*p)));
+
+    // SAFETY: sends SIGINT to the hive process this test spawned.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let status = wait_for(Duration::from_secs(15), || child.try_wait().unwrap())
+        .expect("hive exits after SIGINT");
+    assert_eq!(status.code(), Some(130));
+    assert!(
+        wait_for(Duration::from_secs(5), || pids
+            .iter()
+            .all(|p| !alive(*p))
+            .then_some(()))
+        .is_some(),
+        "left running: {:?}",
+        pids.iter().filter(|p| alive(**p)).collect::<Vec<_>>()
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+    assert!(run["ended_at"].is_string());
+    assert_eq!(run["seats"]["busy"]["alive"], false);
+}
+
+#[test]
+fn sighup_starts_a_clean_stop_and_a_second_signal_forces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    std::fs::write(&rules, r#"[{"match": "work", "script": {"op": "hang"}}]"#).unwrap();
+    let playbook = dir.path().join("pb.toml");
+    let deaf = format!("trap '' TERM; {}; sleep 600", fake_agent().display());
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "force"
+[defaults]
+command = ["sh", "-c", {deaf:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?} }}
+kill_grace = 60
+[[seats]]
+name = "deaf"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "prompt"
+seat = "deaf"
+prompt = "work"
+"#,
+            rules = rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let run_dir = dir.path().join("run");
+    let mut child = Command::new(HIVE)
+        .arg("run")
+        .arg(&playbook)
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("--run-dir")
+        .arg(&run_dir)
+        .arg("--quiet")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let pid: i32 = wait_for(Duration::from_secs(20), || {
+        let events = std::fs::read_to_string(run_dir.join("events.jsonl")).ok()?;
+        let turn_started = std::fs::read_to_string(run_dir.join("acp-deaf.jsonl"))
+            .ok()?
+            .contains("session/prompt");
+        events
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap())
+            .find(|e| e["event"] == "seat_open")
+            .filter(|_| turn_started)
+            .map(|e| e["fields"]["pid"].as_i64().unwrap() as i32)
+    })
+    .expect("seat opened and prompted");
+
+    let hive = child.id() as i32;
+    let signal = |sig| {
+        // SAFETY: signals the hive process this test spawned.
+        unsafe { libc::kill(hive, sig) };
+    };
+    signal(libc::SIGHUP);
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the seat ignores SIGTERM, so a clean close waits"
+    );
+    signal(libc::SIGQUIT);
+    let status = wait_for(Duration::from_secs(10), || child.try_wait().unwrap())
+        .expect("a second signal forces the stop");
+    assert_eq!(status.code(), Some(130));
+    assert!(wait_for(Duration::from_secs(5), || (!alive(pid)).then_some(())).is_some());
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+}

@@ -1,0 +1,304 @@
+mod common;
+
+use std::path::PathBuf;
+
+use hive_core::Playbook;
+
+const BASE: &str = r#"
+schema = "hive.playbook/1"
+name = "t"
+[[seats]]
+name = "a"
+role = "worker"
+vars = { lens = "x" }
+[[seats]]
+name = "b"
+role = "worker"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+p = "hello {name}"
+"#;
+
+fn errors(extra: &str) -> Vec<String> {
+    let pb = Playbook::parse(&format!("{BASE}{extra}"), PathBuf::from(".")).unwrap();
+    hive_core::validate(&pb).errors
+}
+
+fn one(extra: &str) -> String {
+    let errs = errors(extra);
+    assert_eq!(errs.len(), 1, "{errs:#?}");
+    errs[0].clone()
+}
+
+#[test]
+fn both_examples_are_valid() {
+    for name in ["review.toml", "episode.toml"] {
+        let pb = Playbook::load(common::examples_dir().join(name)).unwrap();
+        let report = hive_core::validate(&pb);
+        assert!(report.is_ok(), "{name}: {:?}", report.errors);
+        assert!(report.warnings.is_empty(), "{name}: {:?}", report.warnings);
+    }
+}
+
+#[test]
+fn unknown_phase_kind() {
+    assert_eq!(
+        one("[[phases]]\nkind = \"vote\"\n"),
+        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, report, check"
+    );
+}
+
+#[test]
+fn field_not_allowed_for_kind() {
+    assert_eq!(
+        one("[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\nhost = \"h\"\n"),
+        "phases[0] (prompt): field \"host\" not allowed for kind prompt \
+         (allowed: id, seat, seats, roles, prompt, capture, post, width)"
+    );
+}
+
+#[test]
+fn missing_prompt_reference() {
+    assert_eq!(
+        one("[[phases]]\nkind = \"round\"\nid = \"r\"\nroles = [\"worker\"]\nprompt = \"nope\"\n"),
+        "phases[0] (round \"r\"): prompt refers to prompt \"nope\", which is not in [prompts]"
+    );
+}
+
+#[test]
+fn undefined_template_variable() {
+    let extra = "[[phases]]\nkind = \"round\"\nroles = [\"worker\"]\nprompt = \"q\"\n";
+    let pb = Playbook::parse(
+        &format!("{BASE}q = \"{{lens}} {{nope}} {{since}}\"\n{extra}"),
+        PathBuf::from("."),
+    );
+    let errs = hive_core::validate(&pb.unwrap()).errors;
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (round): prompt \"q\" uses {lens}, which seat b does not define",
+            "phases[0] (round): prompt \"q\" uses {nope}, which is not defined",
+        ]
+    );
+}
+
+#[test]
+fn captures_are_visible_only_to_later_phases() {
+    let toml = format!(
+        "{BASE}q = \"{{plan.part.$seat}}\"\n\
+         [[phases]]\nkind = \"round\"\nroles = [\"worker\"]\nprompt = \"q\"\n\
+         [[phases]]\nkind = \"prompt\"\nseat = \"h\"\nprompt = \"p\"\ncapture = \"plan\"\n\
+         [[phases]]\nkind = \"round\"\nid = \"later\"\nroles = [\"worker\"]\nprompt = \"q\"\n"
+    );
+    let errs = hive_core::validate(&Playbook::parse(&toml, PathBuf::from(".")).unwrap()).errors;
+    assert_eq!(
+        errs,
+        ["phases[0] (round): prompt \"q\" uses {plan.part.$seat}, which is not defined"]
+    );
+}
+
+#[test]
+fn discuss_host_must_be_a_seat_and_needs_its_prompts() {
+    let errs = errors(
+        "[[phases]]\nkind = \"discuss\"\nid = \"d\"\nhost = \"hst\"\nroles = [\"worker\"]\nhost_prompt = \"p\"\n",
+    );
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (discuss \"d\"): `turn_prompt` is required",
+            "phases[0] (discuss \"d\"): host \"hst\" is not a seat",
+        ]
+    );
+}
+
+#[test]
+fn check_needs_an_earlier_ledger_and_report() {
+    let errs = errors("[[phases]]\nkind = \"check\"\nfix_prompt = \"p\"\n");
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (check): check needs an earlier ledger phase",
+            "phases[0] (check): check needs an earlier report phase",
+        ]
+    );
+}
+
+#[test]
+fn ledger_needs_exactly_one_seat_and_a_rank_order() {
+    let errs = errors(
+        "[[phases]]\nkind = \"ledger\"\nseat = \"zed\"\nprompt = \"p\"\nrank_field = \"weight\"\n",
+    );
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (ledger): seat \"zed\" is not a seat",
+            "phases[0] (ledger): `seat` is required",
+            "phases[0] (ledger): rank_field needs a non-empty rank_order",
+        ]
+    );
+}
+
+#[test]
+fn seats_and_schema_problems() {
+    let toml = r#"
+schema = "hive.playbook/2"
+name = "t"
+[[seats]]
+name = "a"
+role = "w"
+[[seats]]
+name = "a"
+role = "w"
+command = []
+[[seats]]
+name = "bad name"
+role = "w"
+[prompts]
+p = "x"
+[[phases]]
+kind = "prompt"
+roles = ["ghost"]
+prompt = "p"
+"#;
+    let errs = hive_core::validate(&Playbook::parse(toml, PathBuf::from(".")).unwrap()).errors;
+    assert_eq!(
+        errs,
+        [
+            "schema: expected \"hive.playbook/1\", got \"hive.playbook/2\"",
+            "seats[1] (a): duplicate seat name \"a\"",
+            "seats[1] (a): command must not be empty",
+            "seats[2] (bad name): seat names use only letters, digits, '-' and '_'",
+            "phases[0] (prompt): no seat has role \"ghost\"",
+        ]
+    );
+}
+
+#[test]
+fn unknown_seat_field_fails_to_parse_with_its_path() {
+    let err = Playbook::parse(
+        &BASE.replace("role = \"host\"", "role = \"host\"\nmodle = \"x\""),
+        PathBuf::from("."),
+    )
+    .unwrap_err();
+    assert!(
+        err.starts_with("seats[2] (h): unknown field `modle`"),
+        "{err}"
+    );
+}
+
+#[test]
+fn missing_card_file_is_reported() {
+    let errs = errors(
+        "[roles.worker]\ncard_file = \"cards/none.md\"\n[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n",
+    );
+    assert_eq!(
+        errs,
+        [
+            "seats[0] (a): card_file ./cards/none.md not found",
+            "seats[1] (b): card_file ./cards/none.md not found",
+        ]
+    );
+}
+
+#[test]
+fn outputs_stay_inside_the_run_directory() {
+    assert_eq!(
+        one(
+            "[[phases]]\nkind = \"report\"\nseat = \"a\"\nprompt = \"p\"\noutput = \"../out.md\"\n"
+        ),
+        "phases[0] (report): output \"../out.md\" must be a plain file name inside the run directory"
+    );
+}
+
+#[test]
+fn timeouts_must_be_finite_positive_and_at_most_a_week() {
+    let toml = BASE.replace(
+        "[[seats]]\nname = \"a\"",
+        "[defaults]\nturn_timeout = inf\nwrap_up_timeout = 1e300\ncancel_grace = -1.0\nkill_grace = nan\nstartup_timeout = 604801\n[[seats]]\nname = \"a\"",
+    );
+    let toml = format!("{toml}[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n");
+    let errs = hive_core::validate(&Playbook::parse(&toml, PathBuf::from(".")).unwrap()).errors;
+    let bound = "must be a finite number of seconds > 0 and <= 604800";
+    assert_eq!(
+        errs,
+        [
+            format!("defaults: cancel_grace {bound}, got -1.0"),
+            format!("defaults: kill_grace {bound}, got NaN"),
+            format!("defaults: startup_timeout {bound}, got 604801.0"),
+            format!("seats[0] (a): turn_timeout {bound}, got inf"),
+            format!("seats[0] (a): wrap_up_timeout {bound}, got 1e300"),
+            format!("seats[1] (b): turn_timeout {bound}, got inf"),
+            format!("seats[1] (b): wrap_up_timeout {bound}, got 1e300"),
+            format!("seats[2] (h): turn_timeout {bound}, got inf"),
+            format!("seats[2] (h): wrap_up_timeout {bound}, got 1e300"),
+        ]
+    );
+}
+
+#[test]
+fn outputs_cannot_replace_harness_files_or_each_other() {
+    let phase = |kind: &str, output: Option<&str>| {
+        let out = output.map_or(String::new(), |o| format!("output = \"{o}\"\n"));
+        format!("[[phases]]\nkind = \"{kind}\"\nseat = \"a\"\nprompt = \"p\"\n{out}")
+    };
+    let extra = [
+        phase("ledger", Some("events.jsonl")),
+        phase("report", Some("run.json")),
+        phase("report", Some("acp-a.jsonl")),
+        phase("report", Some("timeline.json")),
+        phase("report", Some("room.jsonl")),
+        phase("report", None),
+        phase("report", Some("report.md")),
+    ]
+    .concat();
+    assert_eq!(
+        errors(&extra),
+        [
+            "phases[0] (ledger): output \"events.jsonl\" is a file the harness writes",
+            "phases[1] (report): output \"run.json\" is a file the harness writes",
+            "phases[2] (report): output \"acp-a.jsonl\" is a file the harness writes",
+            "phases[3] (report): output \"timeline.json\" is a file the harness writes",
+            "phases[4] (report): output \"room.jsonl\" is a file the harness writes",
+            "phases[6] (report): output \"report.md\" is already written by phases[5]",
+        ]
+    );
+}
+
+#[test]
+fn card_files_outside_the_playbook_directory_warn() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().join("pb");
+    std::fs::create_dir_all(base.join("cards")).unwrap();
+    std::fs::write(dir.path().join("outside.md"), "x").unwrap();
+    std::fs::write(base.join("cards/in.md"), "x").unwrap();
+    let toml = BASE
+        .replace(
+            "role = \"worker\"\nvars",
+            "role = \"worker\"\ncard_file = \"../outside.md\"\nvars",
+        )
+        .replace(
+            "name = \"b\"\nrole = \"worker\"",
+            "name = \"b\"\nrole = \"worker\"\ncard_file = \"/etc/hosts\"",
+        )
+        .replace(
+            "name = \"h\"\nrole = \"host\"",
+            "name = \"h\"\nrole = \"host\"\ncard_file = \"cards/in.md\"",
+        );
+    let toml = format!("{toml}[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n");
+    let report = hive_core::validate(&Playbook::parse(&toml, base).unwrap());
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    let outside: Vec<&String> = report
+        .warnings
+        .iter()
+        .filter(|w| w.contains("outside the playbook directory"))
+        .collect();
+    assert_eq!(
+        outside,
+        [
+            "seats[0] (a): card_file \"../outside.md\" is outside the playbook directory",
+            "seats[1] (b): card_file \"/etc/hosts\" is outside the playbook directory",
+        ]
+    );
+}

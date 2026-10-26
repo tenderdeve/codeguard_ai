@@ -1,0 +1,21 @@
+//! The hive episode engine: a TOML playbook names the seats, the prompts and
+//! an ordered list of phases; [`run`] plays them against ACP agents that
+//! share one room.
+
+mod dryrun;
+mod episode;
+pub mod jsonscan;
+pub mod ledger;
+mod playbook;
+pub mod telemetry;
+pub mod template;
+mod validate;
+
+pub use dryrun::{DryRunOptions, dry_run};
+pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};
+pub use playbook::{
+    AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,
+    LoadError, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, RunDefaults, SCHEMA, SeatSettings,
+    SeatSpec, allowed_fields,
+};
+pub use validate::{Validation, validate};

@@ -19,6 +19,13 @@
 //!
 //! With `HIVE_FAKE_IGNORE=<method>` in its environment the agent never answers
 //! that method.
+//!
+//! With `HIVE_FAKE_SCRIPT=<file>` a prompt that is not itself a JSON script is
+//! matched against the rules in that file, a JSON array of
+//! `{"match": <substring>, "times": <n>?, "script": <op>}`. The first rule whose
+//! `match` occurs in the prompt and has uses left supplies the script; no match
+//! echoes the prompt. A `room` op with a `text` field replies with that text
+//! instead of the tool results.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -39,6 +46,45 @@ struct State {
     flood: Vec<oneshot::Receiver<Value>>,
     pause: Option<oneshot::Receiver<()>>,
     deaf: bool,
+    rules: Vec<Rule>,
+}
+
+struct Rule {
+    needle: String,
+    left: Option<u64>,
+    script: Value,
+}
+
+fn load_rules() -> Vec<Rule> {
+    let Some(path) = std::env::var_os("HIVE_FAKE_SCRIPT") else {
+        return Vec::new();
+    };
+    let text = std::fs::read_to_string(&path).expect("read HIVE_FAKE_SCRIPT");
+    let rules: Vec<Value> = serde_json::from_str(&text).expect("HIVE_FAKE_SCRIPT is a JSON array");
+    rules
+        .into_iter()
+        .map(|rule| Rule {
+            needle: rule
+                .get("match")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string(),
+            left: rule.get("times").and_then(Value::as_u64),
+            script: rule.get("script").cloned().unwrap_or(Value::Null),
+        })
+        .collect()
+}
+
+fn scripted(state: &Shared, text: &str) -> Option<Value> {
+    let mut s = state.borrow_mut();
+    let rule = s
+        .rules
+        .iter_mut()
+        .find(|r| text.contains(&r.needle) && r.left != Some(0))?;
+    if let Some(left) = rule.left.as_mut() {
+        *left -= 1;
+    }
+    Some(rule.script.clone())
 }
 
 enum Outgoing {
@@ -147,6 +193,7 @@ async fn main() {
         .run_until(async move {
             let state: Shared = Rc::new(RefCell::new(State {
                 model: "fake-sonnet-4".into(),
+                rules: load_rules(),
                 ..Default::default()
             }));
             let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -224,6 +271,7 @@ fn handle(state: &Shared, out: &Out, message: Value) {
             let script = serde_json::from_str::<Value>(&text)
                 .ok()
                 .filter(Value::is_object)
+                .or_else(|| scripted(state, &text))
                 .unwrap_or_else(|| json!({"op": "echo", "text": text}));
             match script.get("op").and_then(Value::as_str) {
                 Some("deaf") => state.borrow_mut().deaf = true,
@@ -344,7 +392,10 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
                     Err(err) => format!("ERROR {err}"),
                 });
             }
-            out.text(&session_id, &texts.join("\n---\n"));
+            match script.get("text").and_then(Value::as_str) {
+                Some(text) => out.text(&session_id, text),
+                None => out.text(&session_id, &texts.join("\n---\n")),
+            }
             "end_turn"
         }
         "model" => {

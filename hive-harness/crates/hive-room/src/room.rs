@@ -133,7 +133,7 @@ impl Room {
         inner.push(event.clone())?;
         if inner.phase == Phase::Blind && inner.auto_open && inner.blind_done() {
             inner.phase = Phase::Open;
-            let notice = "Blind round complete: every reviewer has posted. The room is open.";
+            let notice = "Blind round complete: every blind seat has posted. The room is open.";
             if let Err(err) = inner.system(notice) {
                 eprintln!("hive-room: post seq {seq} stored but the open notice failed: {err}");
             }
@@ -255,7 +255,7 @@ impl Room {
         }
         if inner.is_blind_for(seat) {
             text.push_str(
-                "\n\n(blind round: other reviewers' notes stay hidden until all have posted)",
+                "\n\n(blind round: other seats' posts stay hidden until all have posted)",
             );
         }
         text
