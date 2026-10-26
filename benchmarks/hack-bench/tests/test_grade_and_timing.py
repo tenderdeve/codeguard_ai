@@ -36,7 +36,9 @@ def blocks(text: str):
 
 
 def test_id_format_hit():
-    b = blocks("H-01 — BasicVaultOracle.getPrices trusts a donated share price Severity: High")
+    b = blocks(
+        "H-01 — BasicVaultOracle.getPrices trusts a donated share price Severity: High"
+    )
     r = grade.grade_vector(VECTOR, b)
     assert (r.verdict, r.reported_severity, r.function_named) == ("HIT", "high", True)
 
@@ -47,13 +49,21 @@ def test_id_format_below_severity():
 
 
 def test_finding_word_format_reads_severity_line():
-    b = blocks("Finding 1 — oracle issue Severity: Critical File: src/BasicVaultOracle.sol share price")
+    b = blocks(
+        "Finding 1 — oracle issue Severity: Critical File: src/BasicVaultOracle.sol share price"
+    )
     r = grade.grade_vector(VECTOR, b)
-    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
+    assert (r.verdict, r.reported_severity, r.finding_label) == (
+        "HIT",
+        "critical",
+        "F1",
+    )
 
 
 def test_section_numbered_items_inherit_section_severity():
-    b = blocks("LOW 1. src/protocol/PriceWatcher.sol findPairPriceWeight : underflow 2. src/X.sol other")
+    b = blocks(
+        "LOW 1. src/protocol/PriceWatcher.sol findPairPriceWeight : underflow 2. src/X.sol other"
+    )
     r = grade.grade_vector(STRICT, b)
     assert (r.verdict, r.reported_severity) == ("BELOW_SEVERITY", "low")
 
@@ -64,7 +74,10 @@ def test_require_function_blocks_generic_match():
 
 
 def test_miss_when_file_absent():
-    assert grade.grade_vector(VECTOR, blocks("H-01 — Router arbitrary call")).verdict == "MISS"
+    assert (
+        grade.grade_vector(VECTOR, blocks("H-01 — Router arbitrary call")).verdict
+        == "MISS"
+    )
 
 
 def test_unmatched_serious_lists_novel_high():
@@ -80,7 +93,9 @@ def test_unmatched_serious_lists_novel_high():
 
 
 def test_leak_scan_counts_markers_per_file(tmp_path):
-    (tmp_path / "a.jsonl").write_text("curl github.com/resupplyfi x github.com/resupplyfi")
+    (tmp_path / "a.jsonl").write_text(
+        "curl github.com/resupplyfi x github.com/resupplyfi"
+    )
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / "b.md").write_text("nothing here")
     found = grade.leak_scan([tmp_path], ["github.com/resupplyfi", "ChainSecurity"])
@@ -129,7 +144,7 @@ def test_answer_key_copy_found_in_archive(tmp_path):
 def test_same_function_different_mechanism_is_miss():
     import tomllib
 
-    inc = tomllib.loads((HERE / "incidents" / "resupply-2025.toml").read_text())
+    inc = tomllib.loads((HERE / "incidents" / "resupply-2025-prehack.toml").read_text())
     hack = next(v for v in inc["vectors"] if v["id"] == "HACK")
     b = blocks(
         "Finding 2 — Underlying stablecoin depeg is ignored in collateral valuation Severity: High "
@@ -142,3 +157,58 @@ def test_same_function_different_mechanism_is_miss():
         "vault Severity: Critical"
     )
     assert grade.grade_vector(hack, b2).verdict == "HIT"
+
+
+def _git(cwd, *args):
+    import subprocess
+
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_export_has_no_history_and_drops_withheld(tmp_path):
+    import run
+
+    sub = tmp_path / "dep"
+    sub.mkdir()
+    (sub / "Lib.sol").write_text("library L {}")
+    _git(sub, "init", "-q")
+    _git(sub, "add", ".")
+    _git(sub, "commit", "-qm", "dep")
+    repo = tmp_path / "repo"
+    (repo / "src").mkdir(parents=True)
+    (repo / "audits").mkdir()
+    (repo / "src" / "A.sol").write_text("contract A {}")
+    (repo / "audits" / "report.pdf").write_text("answer key")
+    (repo / "notes.pdf").write_text("answer key")
+    _git(repo, "init", "-q")
+    _git(
+        repo,
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        "-q",
+        str(sub),
+        "lib/dep",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-qm", "v1")
+    (repo / "src" / "A.sol").write_text("contract A { fixed }")
+    _git(repo, "commit", "-qam", "fix")
+
+    out = tmp_path / "export"
+    run.git_archive(repo, "HEAD~1", out)
+    removed = run.strip_withheld(out, ["audits/", "*.pdf"])
+    assert (out / "src" / "A.sol").read_text() == "contract A {}"  # the old commit
+    assert (out / "lib" / "dep" / "Lib.sol").exists()  # submodule at pinned commit
+    assert not (out / "audits").exists() and not (out / "notes.pdf").exists()
+    assert sorted(removed) == ["audits/", "notes.pdf"]
+    assert run.git_dirs(out) == []
+    before, _ = run.export_digest(out)
+    (out / "src" / "A.sol").write_text("tampered")
+    assert run.export_digest(out)[0] != before

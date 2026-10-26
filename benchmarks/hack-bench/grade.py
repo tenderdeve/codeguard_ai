@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Grade an audit-desk report against an incident's ground truth.
 
-    python3 grade.py incidents/resupply-2025.toml path/to/report.{html,md,pdf} \
+    python3 grade.py incidents/resupply-2025-prehack.toml path/to/report.{html,md,pdf} \
         [--forge forge-rerun.txt] [--events events.jsonl] [--json out.json]
 
 Per vector: HIT (named file + mechanism at >= min severity), BELOW_SEVERITY,
