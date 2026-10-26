@@ -165,9 +165,16 @@ def _expand(path: str) -> Path:
     return Path(os.path.expanduser(path)).resolve()
 
 
-def git_archive(repo: Path, rev: str, dest: Path, recurse: bool = True) -> None:
+def git_archive(
+    repo: Path,
+    rev: str,
+    dest: Path,
+    recurse: bool = True,
+    only: list[str] | None = None,
+) -> None:
     """Extract `rev` of `repo` into `dest`, recursing into submodules at the commits
-    `rev` pins them to (taken from the submodule's local object store)."""
+    `rev` pins them to (taken from the submodule's local object store). `only`
+    limits the recursion to those top-level submodule paths (others stay empty)."""
     dest.mkdir(parents=True, exist_ok=True)
     archive = subprocess.run(
         ["git", "-C", str(repo), "archive", "--format=tar", rev],
@@ -184,8 +191,13 @@ def git_archive(repo: Path, rev: str, dest: Path, recurse: bool = True) -> None:
     for line in tree.splitlines():
         meta, path = line.split("\t", 1)
         mode, kind, sha = meta.split()
-        if kind == "commit" and recurse:
+        if kind != "commit" or not recurse:
+            continue
+        if only is None:
             git_archive(repo / path, sha, dest / path)
+        elif path in only or (only == ["*"] and (repo / path / ".git").exists()):
+            # Allowlisted: nested submodules come along only if checked out.
+            git_archive(repo / path, sha, dest / path, only=["*"])
 
 
 def _walk_files(root: Path):
@@ -287,7 +299,7 @@ def cmd_export(args) -> int:
         return 1
     if dest.exists():
         shutil.rmtree(dest)
-    git_archive(source, incident["commit"], dest)
+    git_archive(source, incident["commit"], dest, only=spec.get("submodules"))
     removed = strip_withheld(dest, incident.get("blind", {}).get("path_exclude", []))
     for rel in spec.get("copy_from_source", []):
         shutil.copytree(
