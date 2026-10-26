@@ -113,3 +113,14 @@ def test_timing_per_agent_and_idle(tmp_path):
     assert stats["per_agent"]["reviewer"]["card_minutes"] == 10
     assert stats["per_agent"]["verifier"]["failed"] == 1
     assert stats["per_agent"]["lead_auditor"]["turns"] == 1
+
+
+def test_answer_key_copy_found_in_archive(tmp_path):
+    import run
+
+    ws = tmp_path / "archive-x" / "harness" / "reviewer" / "workspace"
+    (ws / "audits").mkdir(parents=True)
+    (ws / "src").mkdir()
+    found = run.answer_key_copies(["audits", "disclosures"], [tmp_path])
+    assert found == [str(ws / "audits")]
+    assert run.answer_key_copies(["audits"], [tmp_path / "missing"]) == []
