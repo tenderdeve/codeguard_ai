@@ -212,3 +212,26 @@ def test_export_has_no_history_and_drops_withheld(tmp_path):
     before, _ = run.export_digest(out)
     (out / "src" / "A.sol").write_text("tampered")
     assert run.export_digest(out)[0] != before
+
+
+def test_silo_vectors_hit_report_phrasing_and_skip_lookalikes():
+    import tomllib
+
+    inc = tomllib.loads((HERE / "incidents" / "silo-vaults-2025.toml").read_text())
+    vec = {v["id"]: v for v in inc["vectors"]}
+    real = {
+        "M-01": "M-1 — SiloVault._supplyERC4626 ignores maxDeposit of each market so deposits revert Severity: Medium",
+        "M-02": "M-2 — SiloVault._update on transfer skips fee accrual before claiming rewards (unsynced totalSupply) Severity: Medium",
+        "M-03": "M-3 — SiloVault setCap to zero calls approve(0, which reverts for some tokens, so the market can't be removed Severity: Medium",
+        "M-04": "M-4 — SiloVault deposit/withdraw/redeem have no slippage or deadline protection Severity: Medium",
+        "M-05": "M-5 — SiloVault._update claims rewards before feeShares are minted, so the fee recipient misses rewards Severity: Medium",
+        "M-06": "M-6 — SiloVault deflation attack: repeated deposit and withdraw lowers the share price until the vault is bricked Severity: Medium",
+    }
+    for vid, text in real.items():
+        assert grade.grade_vector(vec[vid], blocks(text)).verdict == "HIT", vid
+    lookalike = blocks(
+        "M-5 — SiloVault balanceTracker ratchets upward and shrinks the usable supply cap via _maxDeposit "
+        "and _supplyERC4626; totalSupply() is zero on first mint so a reverting hook could brick deposits Severity: Medium"
+    )
+    for vid in ("M-01", "M-02", "M-06"):
+        assert grade.grade_vector(vec[vid], lookalike).verdict == "MISS", vid
