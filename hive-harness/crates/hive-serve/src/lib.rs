@@ -4,5 +4,9 @@
 
 pub mod playbooks;
 mod runs;
+mod server;
 
 pub use runs::{EVENTS_PAGE_CHARS, MAX_CHARS, MIN_CHARS, REPORT_CHARS, Runs, ServeConfig};
+pub use server::{
+    DEFAULT_PORT, HiveServer, ListenConfig, MIN_TOKEN_CHARS, ServeError, call_tool, router, tools,
+};
