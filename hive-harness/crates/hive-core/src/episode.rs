@@ -649,13 +649,15 @@ impl Episode<'_> {
             .unwrap_or_default()
     }
 
-    async fn each<'s, F, Fut>(&self, names: &'s [String], width: Option<usize>, f: F)
+    /// Runs `turns`, at most `width` at a time. Takes the futures already
+    /// built so no closure is held across the await, which keeps the run
+    /// future `Send`.
+    async fn each<Fut>(&self, turns: Vec<Fut>, width: Option<usize>)
     where
-        F: Fn(&'s String) -> Fut,
         Fut: Future<Output = ()>,
     {
-        let width = width.unwrap_or(names.len()).max(1);
-        stream::iter(names.iter().map(f))
+        let width = width.unwrap_or(turns.len()).max(1);
+        stream::iter(turns)
             .buffer_unordered(width)
             .collect::<Vec<()>>()
             .await;
@@ -666,7 +668,7 @@ impl Episode<'_> {
     async fn prompt_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
         let seats = &self.pb.select(phase);
         let prompt = phase.prompt.as_deref().unwrap_or_default();
-        self.each(seats, phase.width, |name| async move {
+        let turns = seats.iter().map(|name| async move {
             let text = self.render(prompt, &self.seat_ctx(name, seats, None));
             let reply = self.turn(id, name, &text).await.text;
             if let Some(kind) = &phase.post
@@ -687,8 +689,8 @@ impl Episode<'_> {
                 );
                 lock(&self.vars).insert(var.clone(), value);
             }
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         Ok("ok")
     }
 
@@ -704,15 +706,15 @@ impl Episode<'_> {
             .map_err(|e| format!("room: {e}"))?;
         let prompt = phase.prompt.as_deref().unwrap_or_default();
         let peers = &seats;
-        self.each(peers, phase.width, |name| async move {
+        let turns = peers.iter().map(|name| async move {
             let text = self.render(prompt, &self.seat_ctx(name, peers, None));
             self.turn(id, name, &text).await;
             for follow in &phase.followups {
                 let text = self.render(follow, &self.seat_ctx(name, peers, None));
                 self.turn(id, name, &text).await;
             }
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         self.room.reveal().map_err(|e| format!("room: {e}"))?;
         let posted = self.room.posted_seats();
         let silent: Vec<&String> = seats.iter().filter(|s| !posted.contains(*s)).collect();
@@ -737,7 +739,7 @@ impl Episode<'_> {
             return Ok("skipped");
         }
         let peers = &seats;
-        self.each(peers, phase.width, |name| async move {
+        let turns = peers.iter().map(|name| async move {
             let role = &self.slot(name).seat.role;
             let prompt = phase
                 .role_prompts
@@ -747,8 +749,8 @@ impl Episode<'_> {
                 .unwrap_or_default();
             let text = self.render(prompt, &self.seat_ctx(name, peers, None));
             self.turn(id, name, &text).await;
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         self.tel.event(
             id,
             None,
