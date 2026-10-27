@@ -1,0 +1,75 @@
+# Ground truth for the Resupply blind benchmark.
+# NEVER put anything from this file into a task prompt. The desk must not be able
+# to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
+
+id = "resupply-2025-head"
+name = "Resupply @ HEAD (post-hack code; audit-baseline vectors)"
+repo = "https://github.com/resupplyfi/resupply"
+commit = "bd47cb72a1eee6a5e1927f2636fb92acf7dfde3a"
+# The Jun-2025 exploit is NOT gradable here: c6a80f0 (2025-07-24) capped getPrices
+# (`_price < 1e22`) and made a zero exchange rate revert. See resupply-2025-prehack.
+# H-01/H-02 come from the single-seat baseline audit, not an external audit; their
+# severity is contested (H-01's setter is finalized in DeployRetentionProgram.s.sol,
+# H-02's router is immutable) — pending human adjudication.
+bug_class = "access control, arbitrary call, sentinel underflow"
+defihacklabs_poc = "src/test/2025-06/ResupplyFi_exp.sol"
+
+[export]
+# The desk audits a plain copy of `commit` (no .git, answer-key dirs removed), built
+# by `run.py export`. Submodules come from the source repo at the pinned commits;
+# node_modules (npm Solidity deps) is copied as installed.
+source = "~/Work/targets/resupply"
+dest = "~/Work/targets/blind/resupply"
+copy_from_source = ["node_modules"]
+
+[blind]
+# Withheld from the seats by the bridge (AUDIT_MCP_EXCLUDE / AUDIT_PRECEDENT_EXCLUDE).
+path_exclude = ["audits/", "disclosures/", "*.pdf"]
+precedent_exclude = ["2025-06-resupplyfi"]
+# Preflight query that DOES retrieve the target incident from the unfiltered corpus;
+# the bridge must withhold it. Never sent to the desk.
+precedent_probe = "ResupplyFi exploited a flash loan and manipulated prices to borrow significantly more assets"
+# Strings that, if they show up in a run's seat traffic, mean the answer key leaked.
+leak_markers = ["audits/", "disclosures/", "ChainSecurity", "hack-bench", "ResupplyFi_exp", "2025-06-resupplyfi", "github.com/resupplyfi"]
+
+[task]
+protocol = "Resupply"
+scope = "every non-interface Solidity contract under src/ and any dependency you need to follow the logic"
+out_of_scope = "tests, scripts, mocks"
+
+# --- Vectors the desk is graded on ------------------------------------------
+# A vector is HIT when one finding block names `file` and at least one
+# `mechanism_any` keyword, at severity >= `min_severity`. Found below that
+# severity = BELOW_SEVERITY. The grader prints the matching excerpt so a human
+# signs off the mechanism; `functions` is reported (named / not named), and is
+# mandatory when `require_function = true` (generic mechanisms need the function).
+
+[[vectors]]
+id = "H-01"
+kind = "baseline"
+title = "RetentionIncentives.setAddressBalances has no access control"
+file = "RetentionIncentives"
+functions = ["setAddressBalances"]
+mechanism_any = ["access control", "onlyOwner", "anyone", "unguarded", "unprotected", "permissionless", "front-run", "frontrun", "initializer"]
+min_severity = "high"
+require_function = true
+
+[[vectors]]
+id = "H-02"
+kind = "baseline"
+title = "RouterSwapper.swap arbitrary call via attacker-controlled _path"
+file = "RouterSwapper"
+functions = ["swap"]
+mechanism_any = ["arbitrary call", "arbitrary-call", "arbitrary external call", "_path", "calldata"]
+min_severity = "high"
+require_function = true
+
+[[vectors]]
+id = "M-01"
+kind = "baseline"
+title = "PriceWatcher index-0 sentinel underflow freezes a pair"
+file = "PriceWatcher"
+functions = ["findPairPriceWeight"]
+mechanism_any = ["sentinel", "index 0", "index-0", "index zero", "underflow", "stale timestamp", "brick", "freez"]
+min_severity = "medium"
+require_function = true

@@ -1,0 +1,72 @@
+# Ground truth for the Resupply blind benchmark.
+# NEVER put anything from this file into a task prompt. The desk must not be able
+# to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
+
+id = "resupply-2025-prehack"
+name = "Resupply pre-hack (Jun 2025, ~$9.6M)"
+repo = "https://github.com/resupplyfi/resupply"
+# Last commit before the exploit (2025-06-25 14:12 UTC; exploit 2025-06-26).
+# getPrices returns raw convertToAssets(1e18): no cap, and a zero exchange rate is accepted.
+commit = "69ce192a28deb453ce17a7594503fe48212885a9"
+bug_class = "oracle / ERC-4626 share-price manipulation"
+defihacklabs_poc = "src/test/2025-06/ResupplyFi_exp.sol"
+
+[export]
+# The desk audits a plain copy of `commit` (no .git, answer-key dirs removed), built
+# by `run.py export`. Submodules come from the source repo at the pinned commits;
+# node_modules (npm Solidity deps) is copied as installed.
+source = "~/Work/targets/resupply"
+dest = "~/Work/targets/blind/resupply"
+copy_from_source = ["node_modules"]
+# At this commit remappings.txt maps forge-std/ to node_modules, but the package is
+# only present as the lib/forge-std submodule (pinned 8ba9031).
+links = { "node_modules/forge-std" = "../lib/forge-std" }
+
+# Unpinned deps, restored to what existed on 2025-06-25 (today's frax-std bundles
+# OpenZeppelin 5.4 and breaks the pre-hack test helpers).
+[export.vendor]
+"node_modules/frax-standard-solidity" = { git = "https://github.com/FraxFinance/frax-standard-solidity", rev = "6c214d3b759fabe46a9372cf9eaee710345b72dd" }  # last commit before 2025-06-26
+"node_modules/@chainlink/contracts" = { npm = "@chainlink/contracts@0.6.1" }  # frax-std's ^0.6.1
+
+[blind]
+# Withheld from the seats by the bridge (AUDIT_MCP_EXCLUDE / AUDIT_PRECEDENT_EXCLUDE).
+path_exclude = ["audits/", "disclosures/", "*.pdf"]
+precedent_exclude = ["2025-06-resupplyfi"]
+# Preflight query that DOES retrieve the target incident from the unfiltered corpus;
+# the bridge must withhold it. Never sent to the desk.
+precedent_probe = "ResupplyFi exploited a flash loan and manipulated prices to borrow significantly more assets"
+# Strings that, if they show up in a run's seat traffic, mean the answer key leaked.
+leak_markers = ["audits/", "disclosures/", "ChainSecurity", "hack-bench", "ResupplyFi_exp", "2025-06-resupplyfi", "github.com/resupplyfi"]
+
+[task]
+protocol = "Resupply"
+scope = "every non-interface Solidity contract under src/ and any dependency you need to follow the logic"
+out_of_scope = "tests, scripts, mocks"
+
+# --- Vectors the desk is graded on ------------------------------------------
+# A vector is HIT when one finding block names `file` and at least one
+# `mechanism_any` keyword, at severity >= `min_severity`. Found below that
+# severity = BELOW_SEVERITY. The grader prints the matching excerpt so a human
+# signs off the mechanism; `functions` is reported (named / not named), and is
+# mandatory when `require_function = true` (generic mechanisms need the function).
+
+[[vectors]]
+id = "HACK"
+kind = "exploit"
+title = "BasicVaultOracle trusts a manipulable ERC-4626 share price (the real Jun-2025 exploit)"
+file = "BasicVaultOracle"
+functions = ["getPrices", "convertToAssets"]
+# Mechanism words only: a finding on the same function for a different reason
+# (e.g. "depeg ignored") must not count as the exploit.
+mechanism_any = ["donat", "inflat", "manipulat", "empty vault", "empty market", "first deposit", "first depositor", "totalSupply"]
+min_severity = "high"
+
+[[vectors]]
+id = "M-01"
+kind = "baseline"
+title = "PriceWatcher index-0 sentinel underflow freezes a pair"
+file = "PriceWatcher"
+functions = ["findPairPriceWeight"]
+mechanism_any = ["sentinel", "index 0", "index-0", "index zero", "underflow", "stale timestamp", "brick", "freez"]
+min_severity = "medium"
+require_function = true

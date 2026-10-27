@@ -1,0 +1,92 @@
+# Ground truth for the Silo vaults blind benchmark. NEVER put this in a task prompt.
+#
+# Not a hack: a judged audit contest, so every valid High/Medium is known and its
+# severity was settled by the judge. Source: Code4rena "Silo Finance" Findings &
+# Analysis Report (2025-05-23), https://code4rena.com/reports/2025-03-silo-finance
+# (fetched 2026-11-14). The report has 0 High and 6 Medium, all in silo-vaults.
+# The report's own links pin the contest commit 0409be5.
+# Contamination caveat: the report is public since 2025-05; models trained later
+# may have seen it.
+
+id = "silo-vaults-2025"
+name = "Silo Finance vaults (Code4rena 2025-03, 6 judged Mediums)"
+repo = "https://github.com/code-423n4/2025-03-silo-finance"
+commit = "0409be5b85d7aabfbbe10de1de1890d4b862d2d5"
+bug_class = "ERC-4626 vault accounting, rewards, allocation"
+
+[export]
+source = "~/Work/targets/silo-c4"
+dest = "~/Work/targets/blind/silo-vaults"
+# The monorepo needs foundry 0.3.0 + yarn + silo-foundry-utils (cargo) + --ffi;
+# not brought up yet, so this incident is detection-only (no proof re-run).
+build = false
+# Only the submodules silo-vaults imports (remappings openzeppelin5*, morpho-blue,
+# forge-std); chainlink/uniswap/pyth/... are core/oracle deps and stay empty.
+submodules = ["gitmodules/forge-std", "gitmodules/openzeppelin-contracts-5", "gitmodules/openzeppelin-contracts-upgradeable-5", "gitmodules/morpho-blue"]
+
+[blind]
+# audits/ = prior Certora report; discord-export/ = contest chat (wardens discuss
+# findings); 4naly3er = bot report.
+path_exclude = ["audits/", "discord-export/", "4naly3er-report.md", "*.pdf"]
+precedent_exclude = []
+leak_markers = ["hack-bench", "silo-finance-findings", "code4rena.com/reports", "discord-export", "4naly3er", "Certora.pdf"]
+
+[task]
+protocol = "Silo vaults"
+scope = "every non-interface Solidity contract under silo-vaults/contracts/"
+out_of_scope = "silo-core, silo-oracles, ve-silo, tests, deploy scripts (follow other packages only where the vault logic needs them)"
+
+# --- Vectors: the 6 judged Mediums (titles verbatim from the report) ---------
+# Keywords name each bug's mechanism, not its vocabulary: the 2026-10-27 desk report
+# talks about supply caps, totalSupply and bricking for OTHER bugs (graded 0 HIT /
+# 1 PARTIAL by hand, benchmarks/silo-2025/silo-vaults-SCORECARD.md).
+
+[[vectors]]
+id = "M-01"
+title = "Supply function doesn't account for market maxDeposit when providing assets to it"
+file = "SiloVault"
+functions = ["_supplyERC4626", "deposit", "mint", "_deposit"]
+mechanism_any = ["ignores maxDeposit", "ignore maxDeposit", "not account for maxDeposit", "doesn't account for maxDeposit", "without checking maxDeposit", "does not check maxDeposit", "exceeds the market's maxDeposit", "market's maxDeposit", "above maxDeposit", "beyond maxDeposit"]
+min_severity = "medium"
+
+[[vectors]]
+id = "M-02"
+title = "SiloVault will incorrectly accrue rewards during user transfer/transferFrom actions due to unsynced totalSupply()"
+file = "SiloVault"
+functions = ["_update", "transfer", "transferFrom"]
+mechanism_any = ["unsynced", "stale totalSupply", "skips fee accrual", "skip fee accrual", "without accruing", "before fee accrual", "fees not accrued", "fee accrual is skipped", "no fee accrual"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-03"
+title = "Markets with assets that revert on zero approvals cannot be removed"
+file = "SiloVault"
+functions = ["setCap", "_setCap", "submitCap", "acceptCap", "updateWithdrawQueue"]
+mechanism_any = ["zero approv", "approve(0", "approval of 0", "approve 0", "revert on zero", "zero-value approv"]
+min_severity = "medium"
+
+[[vectors]]
+id = "M-04"
+title = "Lack of slippage and deadline protection in deposit(), withdraw() and redeem()"
+file = "SiloVault"
+functions = ["deposit", "withdraw", "redeem", "mint"]
+mechanism_any = ["slippage", "deadline", "minShares", "min shares", "minimum shares", "minAssets", "minOut"]
+min_severity = "medium"
+
+[[vectors]]
+id = "M-05"
+title = "Incorrect reward distribution due to feeShares minting order"
+file = "SiloVault"
+functions = ["_update", "claimRewards", "_claimRewards", "_accrueFee"]
+mechanism_any = ["fee recipient", "feeRecipient", "feeShares", "fee shares", "minting order", "minted after", "before minting"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-06"
+title = "Deflation attack"
+file = "SiloVault"
+functions = ["deposit", "withdraw", "_convertToShares", "totalAssets"]
+mechanism_any = ["deflat", "repeated deposit", "deposit/withdraw cycle", "deposit-withdraw cycle", "rounding loss accumulat", "rounding in favour of the market", "rounding in favor of the market", "share price down", "lowers the share price"]
+min_severity = "medium"
