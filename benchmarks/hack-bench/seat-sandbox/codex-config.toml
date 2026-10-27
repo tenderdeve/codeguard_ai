@@ -1,0 +1,21 @@
+# Isolated Codex home for blind benchmark seats. `run.py reset` writes this to
+# $HACKBENCH_CODEX_HOME/config.toml; launch the desk with CODEX_HOME set to it.
+# No network from commands, no web search, no ChatGPT connectors, and never asks
+# to escalate (the desk auto-approves whatever a seat asks for).
+model = "gpt-5.6-sol"
+model_reasoning_effort = "xhigh"
+approval_policy = "never"
+sandbox_mode = "workspace-write"
+web_search = "disabled"
+
+[sandbox_workspace_write]
+network_access = false
+
+[features]
+apps = false
+standalone_web_search = false
+memories = false
+
+[mcp_servers.codeguard]
+url = "http://127.0.0.1:8900/mcp"
+bearer_token_env_var = "AUDIT_MCP_BEARER"
