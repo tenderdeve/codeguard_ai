@@ -569,6 +569,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "hive-core",
+ "hive-serve",
  "libc",
  "serde_json",
  "tempfile",
@@ -623,6 +624,24 @@ dependencies = [
  "thiserror",
  "tokio",
  "tokio-util",
+]
+
+[[package]]
+name = "hive-serve"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "hive-core",
+ "http",
+ "libc",
+ "reqwest",
+ "rmcp",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tokio-util",
+ "toml",
 ]
 
 [[package]]
