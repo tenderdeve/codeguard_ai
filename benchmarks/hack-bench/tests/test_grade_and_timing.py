@@ -257,3 +257,12 @@ def test_export_turns_ffi_off(tmp_path):
     text = (tmp_path / "foundry.toml").read_text()
     assert "ffi = false" in text and "ffi = true" not in text
     assert run.disable_ffi(tmp_path) == []  # idempotent
+
+
+def test_single_finding_block_stops_at_ruled_out_section():
+    b = blocks(
+        "H-1 — FeeDepositController.distribute() precision mismatch bricks fee distribution "
+        "Severity: High Reviewed and found sound Exchange-rate inversion (BasicVaultOracle): "
+        "an oracle-manipulation attack via share price donation was not demonstrated."
+    )
+    assert grade.grade_vector(VECTOR, b).verdict == "MISS"

@@ -35,6 +35,14 @@ SEVERITY_LINE = re.compile(
 )
 # "Finding 1 — Title (Critical) File: ..." — severity in the heading's parentheses.
 PAREN_SEVERITY = re.compile(r"\((Critical|High|Medium|Low|Info\w*)\b", re.I)
+# Non-finding sections: a finding's block never runs past one of these (a report
+# with a single finding id would otherwise absorb its "ruled out" list).
+STOP_HEADING = re.compile(
+    r"\b(Reviewed and found sound|Areas reviewed|Ruled out|Non-findings|Not findings|"
+    r"Honest limitations|Limitations|Out of scope|Scope note|Appendix|"
+    r"Checked and (?:found )?(?:sound|safe)|No issues found)\b",
+    re.I,
+)
 PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
 
 
@@ -114,6 +122,9 @@ def split_blocks(text: str) -> list[Block]:
     blocks = []
     for i, (start, label, sev) in enumerate(anchors):
         end = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
+        stop = STOP_HEADING.search(text, start + 40, end)
+        if stop:
+            end = stop.start()
         # Short blocks are table cells / cross-references; extend them a little so
         # "H-01 High ... RetentionIncentives.setAddressBalances ..." still reads whole.
         own = text[start:end]
