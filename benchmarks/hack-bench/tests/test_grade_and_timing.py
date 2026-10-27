@@ -245,3 +245,15 @@ def test_finding_heading_with_parenthesised_severity():
     )
     r = grade.grade_vector(VECTOR, b)
     assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
+
+
+def test_export_turns_ffi_off(tmp_path):
+    import run
+
+    (tmp_path / "foundry.toml").write_text(
+        "[profile.default]\nsrc = 'src'\nffi = true\nfs_permissions = [{ access = true, path = './' }]\n"
+    )
+    assert run.disable_ffi(tmp_path) == ["foundry.toml"]
+    text = (tmp_path / "foundry.toml").read_text()
+    assert "ffi = false" in text and "ffi = true" not in text
+    assert run.disable_ffi(tmp_path) == []  # idempotent

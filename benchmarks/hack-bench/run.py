@@ -294,6 +294,24 @@ def export_dest(incident: dict) -> Path:
     return _expand(incident["export"]["dest"])
 
 
+def disable_ffi(root: Path) -> list[str]:
+    """Turn `ffi = true` off in the export's root foundry.toml. The bridge
+    refuses to run forge with ffi on (vm.ffi = a shell for the agent's proof,
+    which could read the answer key), so a target that ships ffi on would
+    otherwise get no proofs at all."""
+    import re
+
+    toml = root / "foundry.toml"
+    if not toml.exists():
+        return []
+    text = toml.read_text()
+    new = re.sub(r"(?m)^(\s*ffi\s*=\s*)true\b", r"\1false", text)
+    if new == text:
+        return []
+    toml.write_text(new)
+    return ["foundry.toml"]
+
+
 def cmd_export(args) -> int:
     incident = tomllib.loads(args.incident.read_text())
     spec = incident["export"]
@@ -307,6 +325,7 @@ def cmd_export(args) -> int:
         shutil.rmtree(dest)
     git_archive(source, incident["commit"], dest, only=spec.get("submodules"))
     removed = strip_withheld(dest, incident.get("blind", {}).get("path_exclude", []))
+    sanitized = disable_ffi(dest)
     for rel in spec.get("copy_from_source", []):
         shutil.copytree(
             source / rel,
@@ -342,6 +361,7 @@ def cmd_export(args) -> int:
         "digest": digest,
         "files": count,
         "withheld": removed,
+        "ffi_disabled": sanitized,
         "forge_build_ok": built,
         "exported_at": dt.datetime.now(dt.UTC).isoformat(),
     }
