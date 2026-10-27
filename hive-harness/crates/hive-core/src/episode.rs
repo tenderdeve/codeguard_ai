@@ -279,6 +279,7 @@ impl Episode<'_> {
             let id = self.pb.phase_id(i);
             lock(&self.vars).insert("phase".into(), Value::String(id.clone()));
             self.tel.phase_start(&id, &phase.kind);
+            self.write_run_json(StopReason::Running, None, None);
             let outcome = match phase.kind.as_str() {
                 "prompt" => self.prompt_phase(&id, phase).await,
                 "blind" => self.blind_phase(&id, phase).await,
@@ -586,6 +587,7 @@ impl Episode<'_> {
                 "reply": preview(&reply),
             }),
         );
+        self.write_run_json(StopReason::Running, None, None);
         if dead {
             if let Some(seat) = guard.take() {
                 seat.close().await;
@@ -1115,7 +1117,12 @@ impl Episode<'_> {
             },
         });
         let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
-        let _ = std::fs::write(self.dir.join("run.json"), text);
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let n = WRITES.fetch_add(1, Ordering::Relaxed);
+        let tmp = self.dir.join(format!(".run.json.{n}.tmp"));
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, self.dir.join("run.json"));
+        }
     }
 }
 
