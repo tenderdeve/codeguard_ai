@@ -33,6 +33,8 @@ FINDING_WORD = re.compile(r"\bFinding\s+#?(\d{1,2})\b")
 SEVERITY_LINE = re.compile(
     r"Severity\s*[:\-]\s*(Critical|High|Medium|Low|Info\w*)", re.I
 )
+# "Finding 1 — Title (Critical) File: ..." — severity in the heading's parentheses.
+PAREN_SEVERITY = re.compile(r"\((Critical|High|Medium|Low|Info\w*)\b", re.I)
 PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
 
 
@@ -97,7 +99,9 @@ def split_blocks(text: str) -> list[Block]:
     for m in NUMBERED_ITEM.finditer(text):
         anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
     for m in FINDING_WORD.finditer(text):
-        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400)
+        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400) or PAREN_SEVERITY.search(
+            text, m.end(), m.end() + 250
+        )
         level = sev.group(1).lower() if sev else section_at(m.start())
         anchors.append(
             (

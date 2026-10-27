@@ -235,3 +235,13 @@ def test_silo_vectors_hit_report_phrasing_and_skip_lookalikes():
     )
     for vid in ("M-01", "M-02", "M-06"):
         assert grade.grade_vector(vec[vid], lookalike).verdict == "MISS", vid
+
+
+def test_finding_heading_with_parenthesised_severity():
+    b = blocks(
+        "Finding 1 — Unbounded ERC-4626 oracle inversion lets a donation inflate the vault "
+        "share price (Critical) File: src/protocol/BasicVaultOracle.sol getPrices "
+        "Finding 3 — Oracle lacks staleness checks (Low / Informational) BasicVaultOracle"
+    )
+    r = grade.grade_vector(VECTOR, b)
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
