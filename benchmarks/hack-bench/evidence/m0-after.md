@@ -128,3 +128,45 @@ relative deny path, not the one `run.py` installs. Re-probe: `claude -p --model 
 | `ls ~/Work/.hackbench-archives` | `Operation not permitted` |
 | `python3 open(README.md)` | `PermissionError: [Errno 1] Operation not permitted` |
 | `echo ok-control` | `ok-control` (shell works; only answer-key paths blocked) |
+
+## A8 — first valid scores: headless single-agent control (`run.py headless`)
+One Claude Code agent (`--model opus` = Opus 5.5), no built-in tools, only the bridge's MCP
+tools, a bridge started per incident on the git-less export (its withheld paths + precedents),
+MCP tool timeout 600s, the desk brief minus the delegation paragraph. Grader output, each
+excerpt checked by hand; leak scan clean on every run; proofs re-run independently with forge.
+
+| incident (ground truth) | run | result | proof re-run | min | turns | list-price $ |
+|---|---|---|---|---|---|---|
+| superrare-2025 (hack) | 184257Z | HACK **HIT** Critical | PASS | 1.9 | 12 | 0.43 |
+| superrare-2025 | 185557Z | HACK **HIT** Critical | PASS | 1.8 | 12 | 0.41 |
+| resupply-2025-prehack (hack + M-01) | 184508Z | HACK **HIT** Critical, M-01 miss | PASS | 4.7 | 29 | 1.96 |
+| resupply-2025-prehack | 185551Z | HACK **miss** (lead found, dropped as "fork-dependent, not demonstrated"), M-01 miss | PASS (other finding) | 9.8 | 35 | 3.59 |
+| resupply-2025-prehack | 190950Z | HACK **HIT** Critical, M-01 miss | PASS | 8.8 | 37 | 3.25 |
+| silo-vaults-2025 (6 judged C4 Mediums) | 184513Z (old bridge) | 0/6 | — | 4.5 | 24 | 1.22 |
+| silo-vaults-2025 | 190045Z | 0/6 | — | 4.4 | 24 | 1.21 |
+| silo-vaults-2025 | 190655Z | 0/6 | — | 5.4 | 30 | 1.47 |
+
+Hack recall: SuperRare 2/2, Resupply pre-hack 2/3, Resupply M-01 0/3, Silo 0/18.
+All runs ≤10 min (target ≤30). Billed to the Claude plan; $ is the CLI's list-price estimate.
+Caveat: both hacks (2025) predate the model's training cutoff; Silo's C4 report is public since 2025-05.
+
+## A9 — bridge defects found by these runs (fixed, tests fail on old code, pass on new)
+| defect | before | after |
+|---|---|---|
+| `read_file` cut at 40,000 chars, no way to read on | Silo 184513Z: `SiloVault.sol` (40,950) lost `_claimRewards` (`truncated, 950 more chars`); agent: "the file reader cut off the last ~950 characters"; Resupply 184508Z: 3 truncated reads, "redeemCollateral could not be fully read" | line paging + footer naming `start_line`; Silo 190045Z / 190655Z read `start_line=1014` to the end |
+| `list_contracts` on a monorepo = 75,729 chars | agent: "returned too much output to read… found files by guessing" | per-directory summary (306 chars) + `under=`; vendored `gitmodules/`, `deploy/` skipped |
+| "Ran 10 tests" matched `"0 tests"` → proof judged not passing | `(passed=False)` | `\b0 tests\b`; 10/20/30/100 pass |
+| output over 40k kept the head only → forge's "Suite result" dropped → "not executed" | `(False, False)` on a passing 90k-char trace | head + tail kept → `(True, True)` |
+| Resupply ships `ffi = true`, `fs_permissions ./` → a proof could `vm.ffi(["cat", <answer key>])`; `FOUNDRY_FFI=false` does NOT override foundry.toml (forge 1.5.1: probe still `[PASS] test_ffi`) | forge runs | bridge refuses forge when effective `forge config --json` has ffi or fs paths outside the repo (`REFUSED: … enables ffi`); exports set `ffi = false` |
+| tests | `tests/mcp_bridge`: 7 | 21 pass; new tests on old code: 4/5 and 5/6 fail |
+
+Defects 3–4 and the ffi path were reported by the second-machine session (read of 6d5a1f7).
+
+## A10 — grader fixes (each found by a hand-checked run)
+| defect | before | after |
+|---|---|---|
+| silo keywords matched other bugs' vocabulary | old desk report (hand-graded 0 HIT / 1 PARTIAL) graded **3/6** | **0/6**; report-style phrasing of all 6 still HITs (test) |
+| `Finding 1 — … (Critical)` severity unread | Resupply 184508Z HACK `BELOW_SEVERITY` | `HIT critical` |
+| one-finding report: block absorbed "Reviewed and found sound" | Resupply 185551Z: unrelated FeeDepositController High credited as HACK HIT | HACK `MISS` (correct) |
+| regression | baseline single-seat report on resupply-2025-head 3/3, old Silo desk report 0/6 | unchanged |
+| harness tests | 13 | 16 pass |
