@@ -1014,8 +1014,7 @@ def cmd_headless(args) -> int:
             "",
             "--allowedTools",
             "mcp__codeguard",
-            task,
-        ]
+        ]  # the brief goes on stdin: --tools/--allowedTools are variadic
         meta = {
             "mode": "headless",
             "incident": incident["id"],
@@ -1035,6 +1034,8 @@ def cmd_headless(args) -> int:
         with (run_dir / "transcript.jsonl").open("w") as out:
             done = subprocess.run(
                 cmd,
+                input=task,
+                text=True,
                 cwd=target,
                 env=child_env,
                 stdout=out,
