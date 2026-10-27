@@ -1,0 +1,523 @@
+//! The run registry: runs started by this server and runs found on disk.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use hive_core::{Playbook, RunOptions, RunSummary, StopReason};
+use serde_json::{Value, json};
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+
+use crate::playbooks::{self, has_traversal};
+
+/// Default page size for `run_events`, in characters.
+pub const EVENTS_PAGE_CHARS: usize = 40_000;
+/// Default cap on the report text `run_result` returns, in characters.
+pub const REPORT_CHARS: usize = 60_000;
+/// Bounds for a caller's `max_chars`.
+pub const MIN_CHARS: usize = 1_000;
+pub const MAX_CHARS: usize = 400_000;
+
+#[derive(Debug, Clone)]
+pub struct ServeConfig {
+    /// Directories searched for playbooks; run_start only runs files under them.
+    pub playbooks: Vec<PathBuf>,
+    /// Run directories go here; existing ones are indexed at startup.
+    pub out: PathBuf,
+    /// When set, every workspace must be inside it.
+    pub workspace_root: Option<PathBuf>,
+    pub max_concurrent: usize,
+}
+
+struct Live {
+    stop: CancellationToken,
+    force: CancellationToken,
+    started: Instant,
+    cancels: u32,
+}
+
+struct Entry {
+    dir: PathBuf,
+    live: Option<Live>,
+    /// Set when this server ran the run to its end.
+    summary: Option<RunSummary>,
+}
+
+pub struct Runs {
+    config: ServeConfig,
+    entries: Mutex<BTreeMap<String, Entry>>,
+    tasks: Mutex<Vec<JoinHandle<()>>>,
+    /// Parent of every run's stop token; cancelled on shutdown.
+    stop_all: CancellationToken,
+    /// Parent of every run's force token.
+    force_all: CancellationToken,
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn read_json(path: &Path) -> Option<Value> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+fn cap(text: &str, max: usize) -> (String, bool) {
+    match text.char_indices().nth(max) {
+        Some((at, _)) => (text[..at].to_string(), true),
+        None => (text.to_string(), false),
+    }
+}
+
+/// A plain file name inside the run directory, or `None`.
+fn run_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
+    plain.then(|| dir.join(name)).filter(|p| p.is_file())
+}
+
+fn bounded(chars: Option<usize>, default: usize) -> usize {
+    chars.unwrap_or(default).clamp(MIN_CHARS, MAX_CHARS)
+}
+
+impl Runs {
+    /// Canonicalises the configured directories and indexes run directories
+    /// already under `out` as finished runs.
+    pub fn open(mut config: ServeConfig) -> std::io::Result<Self> {
+        let mut roots = Vec::new();
+        for root in &config.playbooks {
+            let real = root.canonicalize().map_err(|e| {
+                std::io::Error::new(e.kind(), format!("playbook root {}: {e}", root.display()))
+            })?;
+            roots.push(real);
+        }
+        config.playbooks = roots;
+        std::fs::create_dir_all(&config.out)?;
+        config.out = config.out.canonicalize()?;
+        if let Some(root) = &config.workspace_root {
+            let real = root.canonicalize().map_err(|e| {
+                std::io::Error::new(e.kind(), format!("workspace root {}: {e}", root.display()))
+            })?;
+            config.workspace_root = Some(real);
+        }
+        config.max_concurrent = config.max_concurrent.max(1);
+        let mut entries = BTreeMap::new();
+        if let Ok(dirs) = std::fs::read_dir(&config.out) {
+            for dir in dirs.filter_map(|d| d.ok().map(|d| d.path())) {
+                if dir.join("run.json").is_file()
+                    && let Some(id) = dir.file_name().map(|n| n.to_string_lossy().into_owned())
+                {
+                    entries.insert(
+                        id,
+                        Entry {
+                            dir,
+                            live: None,
+                            summary: None,
+                        },
+                    );
+                }
+            }
+        }
+        Ok(Self {
+            config,
+            entries: Mutex::new(entries),
+            tasks: Mutex::new(Vec::new()),
+            stop_all: CancellationToken::new(),
+            force_all: CancellationToken::new(),
+        })
+    }
+
+    pub fn config(&self) -> &ServeConfig {
+        &self.config
+    }
+
+    pub fn run_ids(&self) -> Vec<String> {
+        lock(&self.entries).keys().cloned().collect()
+    }
+
+    pub fn running(&self) -> usize {
+        lock(&self.entries)
+            .values()
+            .filter(|e| e.live.is_some())
+            .count()
+    }
+
+    // ---- playbooks ----
+
+    fn roots(&self) -> Result<&[PathBuf], String> {
+        if self.config.playbooks.is_empty() {
+            Err("no playbook roots configured (--playbooks)".into())
+        } else {
+            Ok(&self.config.playbooks)
+        }
+    }
+
+    pub fn playbook_list(&self) -> Result<Value, String> {
+        let found = playbooks::discover(self.roots()?);
+        Ok(Value::Array(found.iter().map(|f| f.describe()).collect()))
+    }
+
+    pub fn playbook_validate(&self, wanted: &str) -> Result<Value, String> {
+        let path = playbooks::resolve(self.roots()?, wanted)?;
+        Ok(match Playbook::load(&path) {
+            Ok(pb) => {
+                let report = hive_core::validate(&pb);
+                json!({
+                    "name": pb.name,
+                    "path": path,
+                    "ok": report.is_ok(),
+                    "errors": report.errors,
+                    "warnings": report.warnings,
+                })
+            }
+            Err(e) => json!({
+                "path": path,
+                "ok": false,
+                "errors": [e.to_string()],
+                "warnings": [],
+            }),
+        })
+    }
+
+    // ---- runs ----
+
+    fn workspace(&self, wanted: &str) -> Result<PathBuf, String> {
+        let raw = Path::new(wanted.trim());
+        if wanted.trim().is_empty() {
+            return Err("workspace is empty".into());
+        }
+        if has_traversal(raw) {
+            return Err(format!("workspace {wanted:?} contains '..'"));
+        }
+        let joined = match (&self.config.workspace_root, raw.is_absolute()) {
+            (_, true) => raw.to_path_buf(),
+            (Some(root), false) => root.join(raw),
+            (None, false) => {
+                return Err(format!(
+                    "workspace {wanted:?} must be absolute (no --workspace-root is set)"
+                ));
+            }
+        };
+        let real = joined
+            .canonicalize()
+            .ok()
+            .filter(|p| p.is_dir())
+            .ok_or_else(|| format!("workspace {wanted:?} is not a directory"))?;
+        if let Some(root) = &self.config.workspace_root
+            && !real.starts_with(root)
+        {
+            return Err(format!(
+                "workspace {wanted:?} is outside the workspace root {}",
+                root.display()
+            ));
+        }
+        Ok(real)
+    }
+
+    /// Validates and starts a run in the background; returns its id.
+    pub fn start(
+        self: &Arc<Self>,
+        playbook: &str,
+        workspace: &str,
+        brief: Option<String>,
+        vars: BTreeMap<String, String>,
+    ) -> Result<Value, String> {
+        if self.stop_all.is_cancelled() {
+            return Err("the server is shutting down".into());
+        }
+        let path = playbooks::resolve(self.roots()?, playbook)?;
+        let workspace = self.workspace(workspace)?;
+        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
+        let report = hive_core::validate(&pb);
+        if !report.is_ok() {
+            return Err(format!(
+                "playbook {} is not valid:\n{}",
+                path.display(),
+                report.errors.join("\n")
+            ));
+        }
+        let run_dir = hive_core::run_dir(&self.config.out, &pb);
+        let id = run_dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .ok_or("cannot name the run directory")?;
+        let stop = self.stop_all.child_token();
+        let force = self.force_all.child_token();
+        {
+            let mut entries = lock(&self.entries);
+            let running = entries.values().filter(|e| e.live.is_some()).count();
+            if running >= self.config.max_concurrent {
+                return Err(format!(
+                    "{running} run(s) already running (max {}); wait or cancel one",
+                    self.config.max_concurrent
+                ));
+            }
+            entries.insert(
+                id.clone(),
+                Entry {
+                    dir: run_dir.clone(),
+                    live: Some(Live {
+                        stop: stop.clone(),
+                        force: force.clone(),
+                        started: Instant::now(),
+                        cancels: 0,
+                    }),
+                    summary: None,
+                },
+            );
+        }
+        let options = RunOptions {
+            workspace,
+            run_dir: run_dir.clone(),
+            brief,
+            vars,
+            echo: false,
+            force,
+        };
+        let runs = Arc::clone(self);
+        let run_id = id.clone();
+        let task = tokio::spawn(async move {
+            let result = hive_core::run(&pb, options, stop).await;
+            let summary = match result {
+                Ok(summary) => summary,
+                Err(err) => RunSummary {
+                    run_dir: run_dir.clone(),
+                    stop_reason: StopReason::Error,
+                    error: Some(err.to_string()),
+                    report: None,
+                },
+            };
+            if let Some(entry) = lock(&runs.entries).get_mut(&run_id) {
+                entry.live = None;
+                entry.summary = Some(summary);
+            }
+        });
+        let mut tasks = lock(&self.tasks);
+        tasks.retain(|t| !t.is_finished());
+        tasks.push(task);
+        Ok(json!({"run_id": id, "run_dir": self.config.out.join(&id)}))
+    }
+
+    fn dir_of(&self, id: &str) -> Result<PathBuf, String> {
+        lock(&self.entries)
+            .get(id)
+            .map(|e| e.dir.clone())
+            .ok_or_else(|| format!("no run {id:?}"))
+    }
+
+    pub fn status(&self, id: &str) -> Result<Value, String> {
+        let (dir, live, summary) = {
+            let entries = lock(&self.entries);
+            let entry = entries.get(id).ok_or_else(|| format!("no run {id:?}"))?;
+            (
+                entry.dir.clone(),
+                entry
+                    .live
+                    .as_ref()
+                    .map(|l| (l.started.elapsed().as_secs_f64(), l.cancels)),
+                entry.summary.clone(),
+            )
+        };
+        let run = read_json(&dir.join("run.json")).unwrap_or(Value::Null);
+        let phases = run["phases"].as_array().cloned().unwrap_or_default();
+        let current = phases.iter().rev().find(|p| p["ended_at"].is_null()).map(
+            |p| json!({"phase": p["phase"], "kind": p["kind"], "started_at": p["started_at"]}),
+        );
+        let seats: serde_json::Map<String, Value> = run["seats"]
+            .as_object()
+            .map(|seats| {
+                seats
+                    .iter()
+                    .map(|(name, s)| {
+                        (
+                            name.clone(),
+                            json!({
+                                "role": s["role"],
+                                "model": s["model"],
+                                "turns": s["turns"],
+                                "timeouts": s["timeouts"],
+                                "errors": s["errors"],
+                                "cost_usd": s["cost_usd"],
+                                "alive": s["alive"],
+                            }),
+                        )
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let on_disk = run["stop_reason"].as_str().unwrap_or("unknown");
+        let (running, stop_reason, error) = match (&live, &summary) {
+            (Some(_), _) => (true, "running".to_string(), Value::Null),
+            (None, Some(s)) => (
+                false,
+                serde_json::to_value(s.stop_reason)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_string))
+                    .unwrap_or_default(),
+                json!(s.error),
+            ),
+            (None, None) => (false, on_disk.to_string(), run["error"].clone()),
+        };
+        let mut doc = json!({
+            "run_id": id,
+            "run_dir": dir,
+            "running": running,
+            "stop_reason": stop_reason,
+            "error": error,
+            "playbook": run["playbook"]["name"],
+            "workspace": run["workspace"],
+            "started_at": run["started_at"],
+            "ended_at": run["ended_at"],
+            "elapsed_secs": match live {
+                Some((secs, _)) => json!((secs * 10.0).round() / 10.0),
+                None => run["duration_secs"].clone(),
+            },
+            "current_phase": current,
+            "phases_done": phases.iter().filter(|p| !p["ended_at"].is_null()).count(),
+            "seats": seats,
+            "total_cost_usd": run["total_cost_usd"],
+        });
+        if let Some((_, cancels)) = live
+            && cancels > 0
+        {
+            doc["cancel"] = json!(if cancels == 1 { "requested" } else { "forced" });
+        }
+        if !running && stop_reason == "running" {
+            doc["stale"] = json!(true);
+            doc["note"] =
+                json!("run.json was never finished: the process that ran it stopped mid-run");
+        }
+        Ok(doc)
+    }
+
+    /// `events.jsonl` rows after row `since` (0 = from the start), paged by
+    /// characters like `room_read`.
+    pub fn events(&self, id: &str, since: u64, max_chars: Option<usize>) -> Result<String, String> {
+        let dir = self.dir_of(id)?;
+        let running = lock(&self.entries)
+            .get(id)
+            .is_some_and(|e| e.live.is_some());
+        let text = std::fs::read_to_string(dir.join("events.jsonl")).unwrap_or_default();
+        let complete = match text.rfind('\n') {
+            Some(end) => &text[..=end],
+            None => "",
+        };
+        let rows: Vec<&str> = complete.lines().collect();
+        let start = usize::try_from(since).unwrap_or(usize::MAX).min(rows.len());
+        let limit = bounded(max_chars, EVENTS_PAGE_CHARS);
+        let mut size = 0;
+        let mut page: Vec<&str> = Vec::new();
+        for row in &rows[start..] {
+            let cost = row.chars().count() + 1;
+            if !page.is_empty() && size + cost > limit {
+                break;
+            }
+            page.push(row);
+            size += cost;
+        }
+        let next = start + page.len();
+        let mut out = if page.is_empty() {
+            "(no new events)".to_string()
+        } else {
+            page.join("\n")
+        };
+        if next < rows.len() {
+            out.push_str(&format!(
+                "\n\nMORE: {} more rows. Call run_events with since={next} to continue.",
+                rows.len() - next
+            ));
+        } else if running {
+            out.push_str(&format!(
+                "\n\nEND of events so far; the run is still going. Call run_events with since={next} later."
+            ));
+        } else {
+            out.push_str("\n\nEND of events.");
+        }
+        Ok(out)
+    }
+
+    pub fn result(&self, id: &str, max_chars: Option<usize>) -> Result<Value, String> {
+        let status = self.status(id)?;
+        let dir = self.dir_of(id)?;
+        let run = read_json(&dir.join("run.json")).unwrap_or(Value::Null);
+        let limit = bounded(max_chars, REPORT_CHARS);
+        let report = run["files"]["report"]
+            .as_str()
+            .and_then(|name| run_file(&dir, name).map(|p| (name.to_string(), p)))
+            .and_then(|(name, path)| {
+                let text = std::fs::read_to_string(path).ok()?;
+                let chars = text.chars().count();
+                let (text, truncated) = cap(&text, limit);
+                Some(json!({"file": name, "chars": chars, "truncated": truncated, "text": text}))
+            });
+        let ledger_file = std::fs::read_to_string(dir.join("events.jsonl"))
+            .unwrap_or_default()
+            .lines()
+            .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+            .filter(|e| e["event"] == "ledger")
+            .filter_map(|e| e["fields"]["file"].as_str().map(str::to_string))
+            .next_back();
+        let ledger = ledger_file
+            .as_deref()
+            .and_then(|name| run_file(&dir, name).map(|p| (name.to_string(), p)))
+            .and_then(|(name, path)| {
+                let text = std::fs::read_to_string(path).ok()?;
+                if text.chars().count() > limit {
+                    let (head, _) = cap(&text, limit);
+                    return Some(json!({"file": name, "truncated": true, "text": head}));
+                }
+                let entries: Value = serde_json::from_str(&text).ok()?;
+                Some(json!({"file": name, "truncated": false, "entries": entries}))
+            });
+        Ok(json!({
+            "run_id": id,
+            "running": status["running"],
+            "stop_reason": status["stop_reason"],
+            "error": status["error"],
+            "report": report,
+            "ledger": ledger,
+            "run": run,
+        }))
+    }
+
+    /// The first call stops the run cleanly; a second kills its seats.
+    pub fn cancel(&self, id: &str) -> Result<Value, String> {
+        let mut entries = lock(&self.entries);
+        let entry = entries
+            .get_mut(id)
+            .ok_or_else(|| format!("no run {id:?}"))?;
+        let Some(live) = entry.live.as_mut() else {
+            return Ok(json!({"run_id": id, "cancel": "not running"}));
+        };
+        live.cancels += 1;
+        if live.cancels == 1 {
+            live.stop.cancel();
+            Ok(json!({"run_id": id, "cancel": "requested",
+                      "note": "seats are closing; call run_cancel again to kill them now"}))
+        } else {
+            live.stop.cancel();
+            live.force.cancel();
+            Ok(json!({"run_id": id, "cancel": "forced"}))
+        }
+    }
+
+    /// Stops every live run and refuses new ones; `force` kills seats still
+    /// closing once cancelled. Returns when every run task has ended.
+    pub async fn shutdown(&self, force: CancellationToken) {
+        self.stop_all.cancel();
+        let tasks: Vec<JoinHandle<()>> = lock(&self.tasks).drain(..).collect();
+        let all = futures_join(tasks);
+        tokio::pin!(all);
+        tokio::select! {
+            _ = &mut all => return,
+            _ = force.cancelled() => self.force_all.cancel(),
+        }
+        all.await;
+    }
+}
+
+async fn futures_join(tasks: Vec<JoinHandle<()>>) {
+    for task in tasks {
+        let _ = task.await;
+    }
+}
