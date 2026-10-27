@@ -372,7 +372,7 @@ def preflight(
         checks.append(
             (
                 "bridge reachable, serving target",
-                not err and ".sol" in listing,
+                not err and ("Solidity sources" in listing or ".sol" in listing),
                 listing.splitlines()[0][:80],
             )
         )
