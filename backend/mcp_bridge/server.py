@@ -162,9 +162,46 @@ def _resolve_readable(relative: str) -> Path:
     return target
 
 
+def _forge_sandbox_violation(root: Path) -> str | None:
+    """Why forge must not run here, or None.
+
+    A proof is Solidity the agent wrote. With `ffi` on, vm.ffi runs any shell
+    command; with fs_permissions outside the repo, vm.readFile reads any file.
+    Either escapes the audit (and, in a benchmark, reaches the answer key).
+    FOUNDRY_FFI cannot override a foundry.toml that sets ffi = true, so the
+    effective config is checked instead.
+    """
+    try:
+        raw = subprocess.run(  # noqa: S603
+            [shutil.which("forge") or "forge", "config", "--json"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+        config = json.loads(raw)
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None  # no readable config: forge falls back to safe defaults
+    if config.get("ffi"):
+        return "foundry.toml enables ffi (vm.ffi runs shell commands)"
+    for perm in config.get("fs_permissions") or []:
+        path = (root / str(perm.get("path", ""))).resolve()
+        if path != root.resolve() and root.resolve() not in path.parents:
+            return f"fs_permissions grants access outside the repo: {perm.get('path')!r}"
+    return None
+
+
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     """Run a command in the repo root and return combined output."""
     _reject_network_access(args)
+    if args[0] == "forge" and args[1:2] != ["config"]:
+        why = _forge_sandbox_violation(_repo_root())
+        if why:
+            raise ToolError(
+                f"Refused to run forge: {why}. Proofs run without ffi and with file "
+                "access limited to the repo; set ffi = false and keep fs_permissions "
+                "inside the repo."
+            )
     binary = shutil.which(args[0])
     if binary is None:
         raise ToolError(f"{args[0]!r} is not on PATH. Install Foundry (foundryup).")
@@ -183,8 +220,16 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     output = (completed.stdout or "") + (completed.stderr or "")
     output = output.strip() or f"(no output, exit code {completed.returncode})"
     if len(output) > MAX_OUTPUT_CHARS:
+        # Keep both ends: forge prints its verdict ("Suite result: ok. N passed")
+        # and compile-error summaries last, so cutting the tail turned passing
+        # proofs into "not executed".
         omitted = len(output) - MAX_OUTPUT_CHARS
-        output = output[:MAX_OUTPUT_CHARS] + f"\n... [{omitted} chars truncated]"
+        half = MAX_OUTPUT_CHARS // 2
+        output = (
+            output[:half]
+            + f"\n... [{omitted} chars truncated] ...\n"
+            + output[-half:]
+        )
     return f"exit_code: {completed.returncode}\n\n{output}"
 
 
@@ -394,7 +439,7 @@ def _evaluate_forge_output(result: str) -> tuple[bool, bool]:
     no_tests = (
         "Nothing to compile" in result
         or "No tests to run" in result
-        or "0 tests" in result
+        or re.search(r"\b0 tests\b", result) is not None  # not "Ran 10 tests"
         or (re.search(r"\b0 passed\b", result) is not None)
     )
     passed = exit_ok and tests_executed and not no_tests
