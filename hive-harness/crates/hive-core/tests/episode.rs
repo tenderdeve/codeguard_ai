@@ -1198,3 +1198,18 @@ prompt = "second"
     assert!(live["phases"][1]["ended_at"].is_null());
     assert_eq!(live["phases"][0]["outcome"], "ok");
 }
+
+#[test]
+fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
+    fn spawnable<T: Future + Send + 'static>(_: T) {}
+    let pb = Playbook::parse(
+        "schema = \"hive.playbook/1\"\nname = \"x\"",
+        std::path::PathBuf::from("."),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let opts = options(dir.path());
+    spawnable(async move {
+        let _ = hive_core::run(&pb, opts, CancellationToken::new()).await;
+    });
+}
