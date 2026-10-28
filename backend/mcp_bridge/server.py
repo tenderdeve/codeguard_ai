@@ -269,7 +269,7 @@ def tool_list_contracts(args: dict[str, Any]) -> str:
     skip = {
         "lib", "node_modules", "out", "cache", ".git", "test", "tests", "script",
         "scripts", "abi", "artifacts", "deployments", "broadcast", "snapshots",
-        "txs", "tasks", "web3-functions", "mocks", "gitmodules", "deploy",
+        "txs", "tasks", "web3-functions", "mocks", "gitmodules",
     }
     under = (args.get("under") or "").strip().strip("/")
     if under and _is_excluded(f"{under}/x.sol"):
