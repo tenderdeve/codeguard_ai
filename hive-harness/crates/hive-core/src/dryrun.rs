@@ -154,11 +154,16 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
             });
             let from = match card {
                 CardSource::Inline(_) => "inline".to_string(),
-                CardSource::File(p) => p
-                    .strip_prefix(&pb.base_dir)
-                    .unwrap_or(p)
-                    .display()
-                    .to_string(),
+                CardSource::Files(paths) => paths
+                    .iter()
+                    .map(|p| {
+                        p.strip_prefix(&pb.base_dir)
+                            .unwrap_or(p)
+                            .display()
+                            .to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join("+"),
             };
             let _ = write!(line, " card={mode}:{from} ({size})");
         }

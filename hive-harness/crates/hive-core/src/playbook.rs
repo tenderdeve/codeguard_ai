@@ -61,6 +61,8 @@ pub struct SeatSettings {
     pub fallback_model: Option<String>,
     pub card: Option<String>,
     pub card_file: Option<PathBuf>,
+    /// Several card files, joined with a blank line in order.
+    pub card_files: Option<Vec<PathBuf>>,
     pub card_mode: Option<CardMode>,
     /// Seconds.
     pub turn_timeout: Option<f64>,
@@ -526,13 +528,19 @@ impl Playbook {
             .collect();
         let command: Option<Vec<String>> = pick(&layers, |l| l.command.clone());
         let agent = pick(&layers, |l| l.agent).unwrap_or(AgentPreset::Claude);
-        let card_text = pick(&layers, |l| l.card.clone());
-        let card_file = pick(&layers, |l| l.card_file.clone());
-        let card = match (card_text, card_file) {
-            (Some(text), _) => Some(CardSource::Inline(text)),
-            (None, Some(file)) => Some(CardSource::File(self.base_dir.join(file))),
-            (None, None) => None,
-        };
+        let card = pick(&layers, |l| {
+            let files = l
+                .card_files
+                .clone()
+                .or_else(|| l.card_file.clone().map(|f| vec![f]));
+            match (&l.card, files) {
+                (Some(text), _) => Some(CardSource::Inline(text.clone())),
+                (None, Some(files)) => Some(CardSource::Files(
+                    files.iter().map(|f| self.base_dir.join(f)).collect(),
+                )),
+                (None, None) => None,
+            }
+        });
         let default_mode = if command.is_none() && agent == AgentPreset::Claude {
             CardMode::System
         } else {
@@ -602,16 +610,43 @@ impl Launch {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CardSource {
     Inline(String),
-    File(PathBuf),
+    Files(Vec<PathBuf>),
 }
 
 impl CardSource {
+    /// The card text with `<!-- ... -->` comments removed; several files are
+    /// joined with a blank line.
     pub fn read(&self) -> std::io::Result<String> {
-        match self {
-            Self::Inline(text) => Ok(text.clone()),
-            Self::File(path) => std::fs::read_to_string(path),
-        }
+        let text = match self {
+            Self::Inline(text) => text.clone(),
+            Self::Files(paths) => {
+                let mut parts = Vec::with_capacity(paths.len());
+                for path in paths {
+                    let text = std::fs::read_to_string(path).map_err(|e| {
+                        std::io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+                    })?;
+                    parts.push(text.trim_end().to_string());
+                }
+                parts.join("\n\n")
+            }
+        };
+        Ok(strip_html_comments(&text).trim().to_string())
     }
+}
+
+/// `text` without `<!-- ... -->` comments; an unclosed `<!--` is kept.
+pub fn strip_html_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        let Some(len) = rest[start + 4..].find("-->") else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        rest = &rest[start + 4 + len + 3..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A seat with defaults and role settings applied.
@@ -766,5 +801,54 @@ meta = { extraArgs = { strict-mcp-config = "@null" } }
         pb.seats[0].settings.env.insert("E".into(), "@null".into());
         let a = pb.resolve_seat("a").unwrap();
         assert_eq!(a.env["E"], "@null");
+    }
+
+    #[test]
+    fn card_files_join_in_order_without_html_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("a.md"),
+            "<!-- maintainer note -->\nFirst.\n\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("b.md"),
+            "Second <!-- inline -->part.\n<!--\nmulti\nline\n-->\n",
+        )
+        .unwrap();
+        let pb = Playbook::parse(
+            r#"
+schema = "hive.playbook/1"
+name = "cards"
+[roles.worker]
+card = "role text"
+[[seats]]
+name = "a"
+role = "worker"
+card_files = ["a.md", "b.md"]
+[[seats]]
+name = "b"
+role = "worker"
+"#,
+            dir.path().to_path_buf(),
+        )
+        .unwrap();
+        let a = pb.resolve_seat("a").unwrap();
+        assert_eq!(
+            a.card,
+            Some(CardSource::Files(vec![
+                dir.path().join("a.md"),
+                dir.path().join("b.md")
+            ]))
+        );
+        assert_eq!(a.card.unwrap().read().unwrap(), "First.\n\nSecond part.");
+        let b = pb.resolve_seat("b").unwrap();
+        assert_eq!(b.card.unwrap().read().unwrap(), "role text");
+    }
+
+    #[test]
+    fn strip_html_comments_keeps_an_unclosed_one() {
+        assert_eq!(strip_html_comments("a<!--x-->b<!--y"), "ab<!--y");
+        assert_eq!(strip_html_comments("<!---->"), "");
     }
 }

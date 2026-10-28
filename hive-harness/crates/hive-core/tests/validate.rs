@@ -302,3 +302,39 @@ fn card_files_outside_the_playbook_directory_warn() {
         ]
     );
 }
+
+#[test]
+fn card_file_and_card_files_together_are_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.md"), "a").unwrap();
+    let pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "t"
+[[seats]]
+name = "a"
+role = "worker"
+card_file = "a.md"
+card_files = ["a.md", "missing.md"]
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let errors = hive_core::validate(&pb).errors;
+    assert_eq!(
+        errors,
+        [
+            format!(
+                "seats[0] (a): card_file {} not found",
+                dir.path().join("missing.md").display()
+            ),
+            "seats[0] (a): set card_file or card_files, not both".to_string(),
+        ]
+    );
+}
