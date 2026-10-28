@@ -44,3 +44,19 @@ def test_start_line_past_end_is_an_error(repo):
     with pytest.raises(server.ToolError, match="past the end"):
         server.tool_read_file({"path": "A.sol", "start_line": 9})
 
+
+def test_big_listing_summarises_and_under_narrows(repo, monkeypatch):
+    monkeypatch.setattr(server, "MAX_OUTPUT_CHARS", 700)
+    for pkg in ("core", "vaults"):
+        d = repo / pkg / "contracts"
+        d.mkdir(parents=True)
+        for i in range(10):
+            (d / f"Contract{i}.sol").write_text("contract X {}")
+    (repo / "gitmodules" / "oz").mkdir(parents=True)
+    (repo / "gitmodules" / "oz" / "ERC20.sol").write_text("contract E {}")
+    full = server.tool_list_contracts({})
+    assert "too many" in full and "vaults/  (10 files)" in full
+    assert "gitmodules" not in full
+    one = server.tool_list_contracts({"under": "vaults/contracts"})
+    assert "vaults/contracts/Contract9.sol" in one and "core/" not in one
+

@@ -263,23 +263,42 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
 # --------------------------------------------------------------------------
 
 
-def tool_list_contracts(_args: dict[str, Any]) -> str:
+def tool_list_contracts(args: dict[str, Any]) -> str:
     """List the Solidity source files in the audited repo (excluding deps/tests)."""
     root = _repo_root()
     skip = {
         "lib", "node_modules", "out", "cache", ".git", "test", "tests", "script",
         "scripts", "abi", "artifacts", "deployments", "broadcast", "snapshots",
-        "txs", "tasks", "web3-functions", "mocks",
+        "txs", "tasks", "web3-functions", "mocks", "gitmodules", "deploy",
     }
+    under = (args.get("under") or "").strip().strip("/")
+    if under and _is_excluded(f"{under}/x.sol"):
+        raise ToolError(f"Refused: '{under}' is withheld from this audit.")
+    base = _resolve_readable(under) if under else root
+    if not base.is_dir():
+        raise ToolError(f"Not a directory: {under}. Call list_contracts with no arguments.")
     found: list[str] = []
-    for path in sorted(root.rglob("*.sol")):
+    for path in sorted(base.rglob("*.sol")):
         rel = path.relative_to(root)
-        if any(part in skip for part in rel.parts) or _is_excluded(rel.as_posix()):
+        parts = rel.relative_to(under).parts if under else rel.parts
+        if any(part in skip for part in parts) or _is_excluded(rel.as_posix()):
             continue
         found.append(f"{rel}  ({path.stat().st_size} bytes)")
     if not found:
-        return "No in-scope .sol sources found under the repo root."
-    return "In-scope Solidity sources:\n" + "\n".join(found)
+        return "No in-scope .sol sources found under " + (under or "the repo root") + "."
+    listing = "In-scope Solidity sources:\n" + "\n".join(found)
+    if len(listing) <= MAX_OUTPUT_CHARS:
+        return listing
+    counts: dict[str, int] = {}
+    for line in found:
+        parts = Path(line.split("  (")[0]).parts
+        key = "/".join(parts[: len(Path(under).parts) + 2 if under else 2][:-1]) or "."
+        counts[key] = counts.get(key, 0) + 1
+    rows = "\n".join(f"{d}/  ({n} files)" for d, n in sorted(counts.items()))
+    return (
+        f"{len(found)} Solidity sources — too many for one listing. Directories:\n{rows}\n"
+        "Call list_contracts with under=<directory> to list one of them."
+    )
 
 
 def tool_read_file(args: dict[str, Any]) -> str:
@@ -897,7 +916,15 @@ TOOLS: list[dict[str, Any]] = [
             "Call this first to see what contracts exist — the code is reachable only "
             "through these tools, not as files in your workspace."
         ),
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "under": {
+                    "type": "string",
+                    "description": "Optional directory (repo-relative) to list, e.g. silo-vaults/contracts",
+                }
+            },
+        },
         "handler": tool_list_contracts,
     },
     {
