@@ -45,3 +45,37 @@ def test_multiples_of_ten(n):
     out = OK_10.replace("10", str(n))
     assert server._evaluate_forge_output(out)[0] is True
 
+
+def _fake_forge_config(monkeypatch, tmp_path, config: str):
+    monkeypatch.setenv("AUDIT_MCP_ROOT", str(tmp_path))
+    script = tmp_path / "fake-forge"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"if [ \"$1\" = config ]; then echo '{config}'; exit 0; fi\n"
+        "echo 'Suite result: ok. 1 passed'\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(server.shutil, "which", lambda _b: str(script))
+
+
+def test_ffi_project_is_refused(monkeypatch, tmp_path):
+    _fake_forge_config(monkeypatch, tmp_path, '{"ffi": true, "fs_permissions": []}')
+    with pytest.raises(server.ToolError, match="ffi"):
+        server._run(["forge", "test"])
+
+
+def test_fs_permission_outside_repo_is_refused(monkeypatch, tmp_path):
+    _fake_forge_config(
+        monkeypatch, tmp_path, '{"ffi": false, "fs_permissions": [{"access": "read", "path": "../"}]}'
+    )
+    with pytest.raises(server.ToolError, match="outside the repo"):
+        server._run(["forge", "test"])
+
+
+def test_repo_local_permissions_run(monkeypatch, tmp_path):
+    _fake_forge_config(
+        monkeypatch,
+        tmp_path,
+        '{"ffi": false, "fs_permissions": [{"access": true, "path": "./"}, {"access": "read", "path": "out"}]}',
+    )
+    assert "1 passed" in server._run(["forge", "test"])

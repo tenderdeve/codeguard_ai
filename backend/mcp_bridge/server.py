@@ -167,6 +167,28 @@ def _withheld_present(root: Path) -> str | None:
     return None
 
 
+def _forge_sandbox_violation(root: Path) -> str | None:
+    """Reason the effective forge config lets a proof escape the repo, or None."""
+    try:
+        raw = subprocess.run(  # noqa: S603
+            [shutil.which("forge") or "forge", "config", "--json"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+        config = json.loads(raw)
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return None  # no readable config: forge falls back to safe defaults
+    if config.get("ffi"):
+        return "foundry.toml enables ffi (vm.ffi runs shell commands)"
+    for perm in config.get("fs_permissions") or []:
+        path = (root / str(perm.get("path", ""))).resolve()
+        if path != root.resolve() and root.resolve() not in path.parents:
+            return f"fs_permissions grants access outside the repo: {perm.get('path')!r}"
+    return None
+
+
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     """Run a command in the repo root and return combined output."""
     _reject_network_access(args)
@@ -176,6 +198,14 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
             raise ToolError(
                 f"Refused to run forge: withheld path {present!r} is inside the repo, and a "
                 "proof could read it. Remove withheld files from the repo before proving."
+            )
+    if args[0] == "forge" and args[1:2] != ["config"]:
+        why = _forge_sandbox_violation(_repo_root())
+        if why:
+            raise ToolError(
+                f"Refused to run forge: {why}. Proofs run without ffi and with file "
+                "access limited to the repo; set ffi = false and keep fs_permissions "
+                "inside the repo."
             )
     binary = shutil.which(args[0])
     if binary is None:
