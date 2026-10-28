@@ -538,3 +538,23 @@ prompt = "work"
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["stop_reason"], "interrupted");
 }
+
+#[test]
+fn version_prints_the_git_rev_it_was_built_from() {
+    let out = Command::new(HIVE).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap();
+    let rev = text
+        .trim()
+        .strip_prefix(concat!("hive ", env!("CARGO_PKG_VERSION"), " ("))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{text}"));
+    let rev = rev.strip_suffix("-dirty").unwrap_or(rev);
+    assert_eq!(rev, head.trim(), "{text}");
+}

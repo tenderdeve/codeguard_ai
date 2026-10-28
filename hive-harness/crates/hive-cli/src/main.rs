@@ -4,12 +4,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use hive_core::{DryRunOptions, Playbook, RunOptions, StopReason, Validation};
 use tokio_util::sync::CancellationToken;
 
 #[derive(Parser)]
-#[command(name = "hive", version, about = "Run multi-agent playbooks over ACP")]
+#[command(name = "hive", about = "Run multi-agent playbooks over ACP")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -110,7 +110,16 @@ fn load(path: &Path) -> Result<(Playbook, Validation), ExitCode> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let version: &'static str = Box::leak(
+        format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            hive_core::telemetry::GIT_REV
+        )
+        .into_boxed_str(),
+    );
+    let matches = Cli::command().version(version).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     match cli.command {
         Command::Validate { playbook } => match load(&playbook) {
             Ok((pb, _)) => {
