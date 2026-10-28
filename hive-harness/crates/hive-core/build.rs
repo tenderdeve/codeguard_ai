@@ -9,7 +9,10 @@ fn git(args: &[&str]) -> Option<String> {
 }
 
 fn main() {
-    let rev = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
+    let mut rev = git(&["rev-parse", "HEAD"]).unwrap_or_else(|| "unknown".into());
+    if git(&["status", "--porcelain", "--untracked-files=no"]).is_some() {
+        rev.push_str("-dirty");
+    }
     println!("cargo:rustc-env=HIVE_GIT_REV={rev}");
     for dir in [
         git(&["rev-parse", "--git-dir"]),
@@ -19,6 +22,7 @@ fn main() {
     .flatten()
     {
         println!("cargo:rerun-if-changed={dir}/HEAD");
+        println!("cargo:rerun-if-changed={dir}/index");
         println!("cargo:rerun-if-changed={dir}/refs/heads");
         println!("cargo:rerun-if-changed={dir}/packed-refs");
     }
