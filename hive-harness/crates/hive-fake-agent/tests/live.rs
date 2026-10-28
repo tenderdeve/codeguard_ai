@@ -1,10 +1,10 @@
-//! Real Claude Code seats over ACP. Opt-in: `cargo test --test live -- --ignored`.
+//! Real Claude Code and Codex seats over ACP. Opt-in: `cargo test --test live -- --ignored`.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use hive_acp::{AcpError, Seat, SeatConfig, SessionOptions, claude_command};
+use hive_acp::{AcpError, Seat, SeatConfig, SessionOptions, claude_command, codex_command};
 use hive_room::{Room, RoomServer};
 use serde_json::json;
 
@@ -138,4 +138,39 @@ async fn claude_seat_survives_timeout_and_cancel() {
         unsafe { libc::kill(pid, 0) } != 0,
         "seat process left behind"
     );
+}
+
+/// One Codex seat on the user's own `~/.codex` login: the model hint picks
+/// gpt-6-astra, a prompt round-trips, and close leaves no process behind.
+#[tokio::test]
+#[ignore = "spawns a real Codex seat"]
+async fn codex_seat_round_trips_a_prompt_and_closes() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = SeatConfig::new("codex", codex_command(), dir.path());
+    cfg.startup_timeout = Duration::from_secs(180);
+    let options = SessionOptions {
+        cwd: dir.path().to_path_buf(),
+        mcp_servers: vec![],
+        model_hint: Some("6-astra".into()),
+        meta: None,
+    };
+    let mut seat = Seat::start(cfg, options).await.unwrap();
+    let pid = seat.pid();
+    eprintln!("codex model: {:?}", seat.model());
+    assert!(
+        seat.model().is_some_and(|m| m.contains("6-astra")),
+        "{:?}",
+        seat.model()
+    );
+    let turn = seat
+        .prompt("Reply with the single word: ok", TURN)
+        .await
+        .unwrap();
+    eprintln!("codex said: {:?} (stop: {})", turn.text, turn.stop_reason);
+    assert!(turn.text.to_lowercase().contains("ok"), "{}", turn.text);
+    seat.close().await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    // SAFETY: signal 0 only checks that the process or its group exists.
+    let (proc_alive, group_alive) = unsafe { (libc::kill(pid, 0) == 0, libc::kill(-pid, 0) == 0) };
+    assert!(!proc_alive && !group_alive, "codex seat left behind");
 }
