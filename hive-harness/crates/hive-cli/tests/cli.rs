@@ -387,3 +387,154 @@ prompt = "p"
         "{session_new}"
     );
 }
+
+#[test]
+fn serve_mcp_refuses_to_start_without_a_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(HIVE)
+        .args(["serve-mcp", "--port", "0", "--playbooks"])
+        .arg(dir.path())
+        .arg("--out")
+        .arg(dir.path().join("runs"))
+        .env_remove("HIVE_SERVE_TOKEN")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("bearer token is required"), "{stderr}");
+}
+
+async fn call_tool(url: &str, token: &str, name: &str, args: Value) -> Value {
+    let reply: Value = reqwest::Client::new()
+        .post(url)
+        .header("Accept", "application/json, text/event-stream")
+        .header("Authorization", format!("Bearer {token}"))
+        .json(
+            &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": {"name": name, "arguments": args}}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert_ne!(reply["result"]["isError"], true, "{text}");
+    serde_json::from_str(text).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_on_serve_mcp_stops_live_runs_and_their_seats() {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let books = dir.path().join("books");
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(work.join("ws")).unwrap();
+    let rules = books.join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"[{"match": "work", "script": {"op": "grandchild"}}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        books.join("busy.toml"),
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "busy"
+[defaults]
+command = [{fake:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?} }}
+kill_grace = 1
+[[seats]]
+name = "busy"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "prompt"
+seat = "busy"
+prompt = "work"
+"#,
+            fake = fake_agent().display().to_string(),
+            rules = rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let token = "cli-test-token-0123456789";
+    let mut child = Command::new(HIVE)
+        .args(["serve-mcp", "--port", "0", "--playbooks"])
+        .arg(&books)
+        .arg("--out")
+        .arg(dir.path().join("runs"))
+        .arg("--workspace-root")
+        .arg(&work)
+        .env("HIVE_SERVE_TOKEN", token)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line
+        .trim()
+        .strip_prefix("hive serve-mcp: ")
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_string();
+
+    let started = call_tool(
+        &url,
+        token,
+        "run_start",
+        serde_json::json!({"playbook": "busy", "workspace": "ws"}),
+    )
+    .await;
+    let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    let grandchild: i32 = wait_for(Duration::from_secs(20), || {
+        let log = std::fs::read_to_string(run_dir.join("acp-busy.jsonl")).ok()?;
+        let tail = log.split("pid=").nth(1)?;
+        tail.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    })
+    .expect("seat started its grandchild");
+    let status = call_tool(
+        &url,
+        token,
+        "run_status",
+        serde_json::json!({"run_id": started["run_id"]}),
+    )
+    .await;
+    assert_eq!(status["running"], true);
+    let seat: i32 = std::fs::read_to_string(run_dir.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|e| e["event"] == "seat_open")
+        .map(|e| e["fields"]["pid"].as_i64().unwrap() as i32)
+        .unwrap();
+
+    // SAFETY: sends SIGINT to the hive process this test spawned.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let exit = wait_for(Duration::from_secs(15), || child.try_wait().unwrap())
+        .expect("serve-mcp exits after SIGINT");
+    assert!(exit.success(), "{exit:?}");
+    assert!(
+        wait_for(Duration::from_secs(5), || (!alive(seat)
+            && !alive(grandchild))
+        .then_some(()))
+        .is_some(),
+        "seat or grandchild left running"
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+}
