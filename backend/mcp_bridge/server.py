@@ -167,6 +167,44 @@ def _withheld_present(root: Path) -> str | None:
     return None
 
 
+def _forge_sandbox_violation(root: Path) -> str | None:
+    """Reason the effective forge config lets a proof escape the repo, or None."""
+    try:
+        raw = subprocess.run(  # noqa: S603
+            [shutil.which("forge") or "forge", "config", "--json"],
+            cwd=root,
+            env=_forge_env(),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        ).stdout
+        config = json.loads(raw)
+    except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
+        return "the effective forge config could not be read"
+    if config.get("ffi"):
+        return "foundry.toml enables ffi (vm.ffi runs shell commands)"
+    for perm in config.get("fs_permissions") or []:
+        path = (root / str(perm.get("path", ""))).resolve()
+        if path != root.resolve() and root.resolve() not in path.parents:
+            return f"fs_permissions grants access outside the repo: {perm.get('path')!r}"
+    return None
+
+
+_FORGE_ENV_KEEP = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SVM_HOME")
+_NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network-outbound (remote ip))"
+
+
+def _forge_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k in _FORGE_ENV_KEEP}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("FOUNDRY_")})
+    return env
+
+
+def _offline(argv: list[str]) -> list[str]:
+    sandbox = shutil.which("sandbox-exec")
+    return [sandbox, "-p", _NO_NETWORK_PROFILE, *argv] if sandbox else argv
+
+
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     """Run a command in the repo root and return combined output."""
     _reject_network_access(args)
@@ -177,17 +215,32 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
                 f"Refused to run forge: withheld path {present!r} is inside the repo, and a "
                 "proof could read it. Remove withheld files from the repo before proving."
             )
+    if args[0] == "forge" and args[1:2] != ["config"]:
+        why = _forge_sandbox_violation(_repo_root())
+        if why:
+            raise ToolError(
+                f"Refused to run forge: {why}. Proofs run without ffi and with file "
+                "access limited to the repo; set ffi = false and keep fs_permissions "
+                "inside the repo."
+            )
     binary = shutil.which(args[0])
     if binary is None:
         raise ToolError(f"{args[0]!r} is not on PATH. Install Foundry (foundryup).")
 
+    argv = [binary, *args[1:]]
+    env = None
+    if args[0] == "forge":
+        env = _forge_env()
+        if args[1:2] == ["test"]:
+            argv = _offline(argv)
     try:
         completed = subprocess.run(  # noqa: S603 - argv list, never a shell string
-            [binary, *args[1:]],
+            argv,
             cwd=_repo_root(),
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         raise ToolError(f"{args[0]} timed out after {timeout}s.") from None
@@ -196,7 +249,12 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     output = output.strip() or f"(no output, exit code {completed.returncode})"
     if len(output) > MAX_OUTPUT_CHARS:
         omitted = len(output) - MAX_OUTPUT_CHARS
-        output = output[:MAX_OUTPUT_CHARS] + f"\n... [{omitted} chars truncated]"
+        half = MAX_OUTPUT_CHARS // 2
+        output = (
+            output[:half]
+            + f"\n... [{omitted} chars truncated] ...\n"
+            + output[-half:]
+        )
     return f"exit_code: {completed.returncode}\n\n{output}"
 
 
@@ -358,7 +416,7 @@ def _evaluate_forge_output(result: str) -> tuple[bool, bool]:
     no_tests = (
         "Nothing to compile" in result
         or "No tests to run" in result
-        or "0 tests" in result
+        or re.search(r"\b0 tests\b", result) is not None
         or (re.search(r"\b0 passed\b", result) is not None)
     )
     passed = exit_ok and tests_executed and not no_tests
