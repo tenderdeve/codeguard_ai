@@ -1,4 +1,4 @@
-//! `hive`: validate, dry-run and run multi-agent playbooks.
+//! `hive`: validate, dry-run, run and serve multi-agent playbooks.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,32 @@ enum Command {
         /// Do not echo events to stderr.
         #[arg(long)]
         quiet: bool,
+    },
+    /// Serve an MCP endpoint (streamable HTTP) that lists playbooks and
+    /// starts, watches and cancels runs.
+    ServeMcp {
+        /// Directory searched for playbooks (repeatable); only these can be run.
+        #[arg(long = "playbooks", required = true)]
+        playbooks: Vec<PathBuf>,
+        /// Run directories go here; existing ones are indexed at startup.
+        #[arg(long, default_value = "runs")]
+        out: PathBuf,
+        /// Refuse workspaces outside this directory; relative workspaces resolve under it.
+        #[arg(long)]
+        workspace_root: Option<PathBuf>,
+        /// Runs allowed at the same time.
+        #[arg(long, default_value_t = 1)]
+        max_concurrent: usize,
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: std::net::IpAddr,
+        #[arg(long, default_value_t = hive_serve::DEFAULT_PORT)]
+        port: u16,
+        /// Bearer token clients must send (at least 16 characters).
+        #[arg(long, env = "HIVE_SERVE_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+        /// Extra Host header value to accept besides loopback (repeatable).
+        #[arg(long = "allow-host")]
+        allowed_hosts: Vec<String>,
     },
 }
 
@@ -155,7 +181,58 @@ async fn main() -> ExitCode {
             };
             run(&pb, options).await
         }
+        Command::ServeMcp {
+            playbooks,
+            out,
+            workspace_root,
+            max_concurrent,
+            bind,
+            port,
+            token,
+            allowed_hosts,
+        } => {
+            let config = hive_serve::ServeConfig {
+                playbooks,
+                out,
+                workspace_root,
+                max_concurrent,
+            };
+            let listen = hive_serve::ListenConfig {
+                bind,
+                port,
+                token: token.unwrap_or_default(),
+                allowed_hosts,
+            };
+            serve(config, listen).await
+        }
     }
+}
+
+/// Serves until the first signal, then stops every run cleanly; a second
+/// signal kills seats that are still closing.
+async fn serve(config: hive_serve::ServeConfig, listen: hive_serve::ListenConfig) -> ExitCode {
+    let stop = CancellationToken::new();
+    let force = CancellationToken::new();
+    watch_signals(stop.clone(), force.clone());
+    let server = match hive_serve::HiveServer::bind(config, listen).await {
+        Ok(server) => server,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    println!("hive serve-mcp: {}", server.url());
+    let indexed = server.runs().run_ids().len();
+    if indexed > 0 {
+        eprintln!("hive: indexed {indexed} earlier run(s)");
+    }
+    stop.cancelled().await;
+    let live = server.runs().running();
+    if live > 0 {
+        eprintln!("hive: stopping {live} run(s)");
+    }
+    server.shutdown(force).await;
+    ExitCode::SUCCESS
 }
 
 /// The first SIGINT, SIGTERM, SIGHUP or SIGQUIT stops the run cleanly; a

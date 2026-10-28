@@ -571,6 +571,7 @@ dependencies = [
  "hive-core",
  "hive-serve",
  "libc",
+ "reqwest",
  "serde_json",
  "tempfile",
  "tokio",
