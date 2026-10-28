@@ -173,13 +173,14 @@ def _forge_sandbox_violation(root: Path) -> str | None:
         raw = subprocess.run(  # noqa: S603
             [shutil.which("forge") or "forge", "config", "--json"],
             cwd=root,
+            env=_forge_env(),
             capture_output=True,
             text=True,
             timeout=60,
         ).stdout
         config = json.loads(raw)
     except (OSError, subprocess.TimeoutExpired, json.JSONDecodeError):
-        return None  # no readable config: forge falls back to safe defaults
+        return "the effective forge config could not be read"
     if config.get("ffi"):
         return "foundry.toml enables ffi (vm.ffi runs shell commands)"
     for perm in config.get("fs_permissions") or []:
@@ -187,6 +188,21 @@ def _forge_sandbox_violation(root: Path) -> str | None:
         if path != root.resolve() and root.resolve() not in path.parents:
             return f"fs_permissions grants access outside the repo: {perm.get('path')!r}"
     return None
+
+
+_FORGE_ENV_KEEP = ("PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "SVM_HOME")
+_NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network-outbound (remote ip))"
+
+
+def _forge_env() -> dict[str, str]:
+    env = {k: v for k, v in os.environ.items() if k in _FORGE_ENV_KEEP}
+    env.update({k: v for k, v in os.environ.items() if k.startswith("FOUNDRY_")})
+    return env
+
+
+def _offline(argv: list[str]) -> list[str]:
+    sandbox = shutil.which("sandbox-exec")
+    return [sandbox, "-p", _NO_NETWORK_PROFILE, *argv] if sandbox else argv
 
 
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
@@ -211,13 +227,20 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     if binary is None:
         raise ToolError(f"{args[0]!r} is not on PATH. Install Foundry (foundryup).")
 
+    argv = [binary, *args[1:]]
+    env = None
+    if args[0] == "forge":
+        env = _forge_env()
+        if args[1:2] == ["test"]:
+            argv = _offline(argv)
     try:
         completed = subprocess.run(  # noqa: S603 - argv list, never a shell string
-            [binary, *args[1:]],
+            argv,
             cwd=_repo_root(),
             capture_output=True,
             text=True,
             timeout=timeout,
+            env=env,
         )
     except subprocess.TimeoutExpired:
         raise ToolError(f"{args[0]} timed out after {timeout}s.") from None
