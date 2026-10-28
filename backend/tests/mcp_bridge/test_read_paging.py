@@ -12,6 +12,7 @@ from mcp_bridge import server
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     monkeypatch.setenv("AUDIT_MCP_ROOT", str(tmp_path))
+    monkeypatch.delenv("AUDIT_MCP_EXCLUDE", raising=False)
     monkeypatch.setattr(server, "MAX_OUTPUT_CHARS", 200)
     return tmp_path
 
@@ -60,3 +61,16 @@ def test_big_listing_summarises_and_under_narrows(repo, monkeypatch):
     one = server.tool_list_contracts({"under": "vaults/contracts"})
     assert "vaults/contracts/Contract9.sol" in one and "core/" not in one
 
+
+def test_paging_and_listing_respect_exclusions(repo, monkeypatch):
+    (repo / "src").mkdir()
+    (repo / "src" / "A.sol").write_text("contract A {}\n")
+    (repo / "src" / "audits").mkdir()
+    (repo / "src" / "audits" / "Note.sol").write_text("contract N {}\n" * 50)
+    monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "audits/")
+    listing = server.tool_list_contracts({"under": "src"})
+    assert "A.sol" in listing and "Note.sol" not in listing
+    with pytest.raises(server.ToolError, match="withheld"):
+        server.tool_list_contracts({"under": "src/audits"})
+    with pytest.raises(server.ToolError, match="withheld"):
+        server.tool_read_file({"path": "src/audits/Note.sol", "start_line": 5})
