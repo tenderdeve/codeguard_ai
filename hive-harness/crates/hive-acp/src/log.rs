@@ -12,6 +12,7 @@ use crate::redact::{redact_bearer, redact_value};
 pub struct FrameLog {
     path: PathBuf,
     file: Mutex<File>,
+    secrets: Vec<String>,
 }
 
 impl FrameLog {
@@ -21,7 +22,15 @@ impl FrameLog {
         Ok(Self {
             path,
             file: Mutex::new(file),
+            secrets: Vec::new(),
         })
+    }
+
+    /// Also replaces each of `secrets` (non-empty literals) wherever it
+    /// appears in a logged row.
+    pub fn with_secrets(mut self, secrets: Vec<String>) -> Self {
+        self.secrets = secrets.into_iter().filter(|s| !s.is_empty()).collect();
+        self
     }
 
     pub fn path(&self) -> &Path {
@@ -53,10 +62,46 @@ impl FrameLog {
     }
 
     fn write(&self, row: &Value) {
-        let mut line = row.to_string();
+        let mut line = redact_literals(&row.to_string(), &self.secrets);
         line.push('\n');
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         // A full disk must not take the seat down with it.
         let _ = file.write_all(line.as_bytes());
+    }
+}
+
+/// `text` with every JSON-escaped occurrence of each secret replaced.
+pub fn redact_literals(text: &str, secrets: &[String]) -> String {
+    let mut out = text.to_string();
+    for secret in secrets {
+        let escaped = serde_json::to_string(secret).unwrap_or_default();
+        let inner = &escaped[1..escaped.len().saturating_sub(1).max(1)];
+        for needle in [secret.as_str(), inner] {
+            if !needle.is_empty() && out.contains(needle) {
+                out = out.replace(needle, crate::REDACTED);
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn literal_secrets_are_redacted_in_rows_and_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = FrameLog::open(dir.path().join("log.jsonl"))
+            .unwrap()
+            .with_secrets(vec!["s3cr\"et-value".into(), String::new()]);
+        log.frame(
+            "out",
+            &serde_json::json!({"params": {"url": "http://h/?k=s3cr\"et-value", "x": 1}}),
+        );
+        log.line("err", "leaked s3cr\"et-value here");
+        let text = std::fs::read_to_string(dir.path().join("log.jsonl")).unwrap();
+        assert!(!text.contains("s3cr"), "{text}");
+        assert_eq!(text.matches(crate::REDACTED).count(), 2, "{text}");
     }
 }
