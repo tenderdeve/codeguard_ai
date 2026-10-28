@@ -263,23 +263,42 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
 # --------------------------------------------------------------------------
 
 
-def tool_list_contracts(_args: dict[str, Any]) -> str:
+def tool_list_contracts(args: dict[str, Any]) -> str:
     """List the Solidity source files in the audited repo (excluding deps/tests)."""
     root = _repo_root()
     skip = {
         "lib", "node_modules", "out", "cache", ".git", "test", "tests", "script",
         "scripts", "abi", "artifacts", "deployments", "broadcast", "snapshots",
-        "txs", "tasks", "web3-functions", "mocks",
+        "txs", "tasks", "web3-functions", "mocks", "gitmodules",
     }
+    under = (args.get("under") or "").strip().strip("/")
+    if under and _is_excluded(f"{under}/x.sol"):
+        raise ToolError(f"Refused: '{under}' is withheld from this audit.")
+    base = _resolve_readable(under) if under else root
+    if not base.is_dir():
+        raise ToolError(f"Not a directory: {under}. Call list_contracts with no arguments.")
     found: list[str] = []
-    for path in sorted(root.rglob("*.sol")):
+    for path in sorted(base.rglob("*.sol")):
         rel = path.relative_to(root)
-        if any(part in skip for part in rel.parts) or _is_excluded(rel.as_posix()):
+        parts = rel.relative_to(under).parts if under else rel.parts
+        if any(part in skip for part in parts) or _is_excluded(rel.as_posix()):
             continue
         found.append(f"{rel}  ({path.stat().st_size} bytes)")
     if not found:
-        return "No in-scope .sol sources found under the repo root."
-    return "In-scope Solidity sources:\n" + "\n".join(found)
+        return "No in-scope .sol sources found under " + (under or "the repo root") + "."
+    listing = "In-scope Solidity sources:\n" + "\n".join(found)
+    if len(listing) <= MAX_OUTPUT_CHARS:
+        return listing
+    counts: dict[str, int] = {}
+    for line in found:
+        parts = Path(line.split("  (")[0]).parts
+        key = "/".join(parts[: len(Path(under).parts) + 2 if under else 2][:-1]) or "."
+        counts[key] = counts.get(key, 0) + 1
+    rows = "\n".join(f"{d}/  ({n} files)" for d, n in sorted(counts.items()))
+    return (
+        f"{len(found)} Solidity sources — too many for one listing. Directories:\n{rows}\n"
+        "Call list_contracts with under=<directory> to list one of them."
+    )
 
 
 def tool_read_file(args: dict[str, Any]) -> str:
@@ -290,10 +309,27 @@ def tool_read_file(args: dict[str, Any]) -> str:
     target = _resolve_readable(rel)
     if not target.is_file():
         raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
-    text = target.read_text(encoding="utf-8", errors="replace")
-    if len(text) > MAX_OUTPUT_CHARS:
-        text = text[:MAX_OUTPUT_CHARS] + f"\n... [truncated, {len(text) - MAX_OUTPUT_CHARS} more chars]"
-    return f"// {rel}\n{text}"
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    start = max(int(args.get("start_line") or 1), 1)
+    if start > len(lines) and lines:
+        raise ToolError(f"{rel} has {len(lines)} lines; start_line {start} is past the end.")
+    page: list[str] = []
+    size = 0
+    end = start - 1
+    for line in lines[start - 1 :]:
+        if page and size + len(line) > MAX_OUTPUT_CHARS:
+            break
+        page.append(line)
+        size += len(line)
+        end += 1
+    header = f"// {rel}" + (f" (lines {start}-{end} of {len(lines)})" if start > 1 or end < len(lines) else "")
+    footer = (
+        f"\n... [lines {end + 1}-{len(lines)} not shown: call read_file with "
+        f"path={rel!r} start_line={end + 1}]"
+        if end < len(lines)
+        else ""
+    )
+    return f"{header}\n{''.join(page)}{footer}"
 
 
 def tool_match_historical_exploits(args: dict[str, Any]) -> str:
@@ -880,7 +916,15 @@ TOOLS: list[dict[str, Any]] = [
             "Call this first to see what contracts exist — the code is reachable only "
             "through these tools, not as files in your workspace."
         ),
-        "inputSchema": {"type": "object", "properties": {}},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "under": {
+                    "type": "string",
+                    "description": "Optional directory (repo-relative) to list, e.g. silo-vaults/contracts",
+                }
+            },
+        },
         "handler": tool_list_contracts,
     },
     {
@@ -893,7 +937,11 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Repo-relative file path, e.g. src/VulnBank.sol"}
+                "path": {"type": "string", "description": "Repo-relative file path, e.g. src/VulnBank.sol"},
+                "start_line": {
+                    "type": "integer",
+                    "description": "1-based line to start from; long files are paged and the reply names the next start_line",
+                },
             },
             "required": ["path"],
         },
