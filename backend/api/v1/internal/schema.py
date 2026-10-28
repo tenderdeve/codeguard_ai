@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from core.analysis.memory.schema import MemoryASTEntry
 from core.models.scan import Scan
@@ -35,6 +35,8 @@ class PrecedentMatchRequest(BaseModel):
     hypothesis: str | None = None
     top_k: int = 5
     min_score: float | None = None
+    # Corpus ``external_id``s to leave out of the results.
+    exclude_external_ids: list[str] = Field(default_factory=list)
 
 
 class MemoryAutoUpdatePayload(BaseModel):

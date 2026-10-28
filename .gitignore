@@ -31,3 +31,5 @@ optimization/**/*
 .qa-agent/node_modules/
 
 docker-compose.override.yml
+benchmarks/hack-bench/.vendor-cache/
+benchmarks/hack-bench/exports/
