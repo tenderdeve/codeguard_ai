@@ -196,7 +196,12 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     output = output.strip() or f"(no output, exit code {completed.returncode})"
     if len(output) > MAX_OUTPUT_CHARS:
         omitted = len(output) - MAX_OUTPUT_CHARS
-        output = output[:MAX_OUTPUT_CHARS] + f"\n... [{omitted} chars truncated]"
+        half = MAX_OUTPUT_CHARS // 2
+        output = (
+            output[:half]
+            + f"\n... [{omitted} chars truncated] ...\n"
+            + output[-half:]
+        )
     return f"exit_code: {completed.returncode}\n\n{output}"
 
 
@@ -358,7 +363,7 @@ def _evaluate_forge_output(result: str) -> tuple[bool, bool]:
     no_tests = (
         "Nothing to compile" in result
         or "No tests to run" in result
-        or "0 tests" in result
+        or re.search(r"\b0 tests\b", result) is not None
         or (re.search(r"\b0 passed\b", result) is not None)
     )
     passed = exit_ok and tests_executed and not no_tests

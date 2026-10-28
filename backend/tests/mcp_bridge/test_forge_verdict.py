@@ -1,0 +1,47 @@
+"""Forge verdict parsing and the forge sandbox check in the audit MCP bridge."""
+
+from __future__ import annotations
+
+import pytest
+
+from mcp_bridge import server
+
+OK_10 = (
+    "exit_code: 0\n\nRan 10 tests for test/auditagent/proof-of-code/P.sol:P\n"
+    "[PASS] test_a() (gas: 1)\n"
+    "Suite result: ok. 10 passed; 0 failed; 0 skipped; finished in 1ms\n"
+)
+
+
+def test_ten_tests_is_not_zero_tests():
+    assert server._evaluate_forge_output(OK_10) == (True, True)
+
+
+def test_zero_tests_still_inconclusive():
+    out = "exit_code: 0\n\nRan 0 tests for test/P.sol:P\nSuite result: ok. 0 passed; 0 failed"
+    assert server._evaluate_forge_output(out) == (False, False)
+
+
+def test_long_trace_keeps_the_verdict(monkeypatch, tmp_path):
+    monkeypatch.setenv("AUDIT_MCP_ROOT", str(tmp_path))
+    trace = "  ├─ [123] Vault::deposit()\n" * 3000
+    script = tmp_path / "fake-forge"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo 'Ran 1 test for test/P.sol:P'\n"
+        f"cat <<'EOF'\n{trace}EOF\n"
+        "echo 'Suite result: ok. 1 passed; 0 failed; 0 skipped'\n"
+    )
+    script.chmod(0o755)
+    monkeypatch.setattr(server.shutil, "which", lambda _b: str(script))
+    out = server._run(["forge", "test"])
+    assert "Suite result: ok. 1 passed" in out
+    assert "chars truncated" in out
+    assert server._evaluate_forge_output(out) == (True, True)
+
+
+@pytest.mark.parametrize("n", [20, 30, 100])
+def test_multiples_of_ten(n):
+    out = OK_10.replace("10", str(n))
+    assert server._evaluate_forge_output(out)[0] is True
+
