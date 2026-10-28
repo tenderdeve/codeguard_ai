@@ -114,3 +114,20 @@ def test_precedent_without_exclude_is_unchanged(monkeypatch):
     out = server.tool_match_historical_exploits({"hypothesis": "oracle manipulation"})
     assert "exclude_external_ids" not in sent[0]
     assert "ResupplyFi" in out
+
+
+def test_forge_refused_while_withheld_files_are_in_the_repo(repo, monkeypatch):
+    (repo / "audit-report").mkdir()
+    (repo / "audit-report" / "desk-audit.pdf").write_text("%PDF generated")
+    monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "audits/")
+    with pytest.raises(server.ToolError, match="withheld path 'audits"):
+        server._run(["forge", "test"])
+    monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "*.pdf,disclosures/")
+    for p in (repo / "audits").iterdir():
+        p.unlink()
+    (repo / "audits").rmdir()
+    (repo / "docs" / "disclosures" / "Hack.sol").unlink()
+    (repo / "docs" / "disclosures").rmdir()
+    monkeypatch.setattr(server.shutil, "which", lambda _b: None)
+    with pytest.raises(server.ToolError, match="not on PATH"):
+        server._run(["forge", "test"])

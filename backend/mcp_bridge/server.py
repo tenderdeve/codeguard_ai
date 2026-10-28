@@ -155,9 +155,28 @@ def _resolve_readable(relative: str) -> Path:
     return target
 
 
+def _withheld_present(root: Path) -> str | None:
+    if not _csv_env("AUDIT_MCP_EXCLUDE"):
+        return None
+    for path in root.rglob("*"):
+        rel = path.relative_to(root).as_posix()
+        if rel.split("/", 1)[0] in {"audit-report", "out", "cache"}:
+            continue
+        if _is_excluded(rel if path.is_file() else f"{rel}/x"):
+            return rel
+    return None
+
+
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
     """Run a command in the repo root and return combined output."""
     _reject_network_access(args)
+    if args[0] == "forge":
+        present = _withheld_present(_repo_root())
+        if present:
+            raise ToolError(
+                f"Refused to run forge: withheld path {present!r} is inside the repo, and a "
+                "proof could read it. Remove withheld files from the repo before proving."
+            )
     binary = shutil.which(args[0])
     if binary is None:
         raise ToolError(f"{args[0]!r} is not on PATH. Install Foundry (foundryup).")
