@@ -266,3 +266,18 @@ def test_single_finding_block_stops_at_ruled_out_section():
         "an oracle-manipulation attack via share price donation was not demonstrated."
     )
     assert grade.grade_vector(VECTOR, b).verdict == "MISS"
+
+
+def test_strip_withheld_matches_directories_at_any_depth(tmp_path):
+    import run
+
+    (tmp_path / "audits").mkdir()
+    (tmp_path / "audits" / "a.md").write_text("x")
+    nested = tmp_path / "lib" / "oz" / "audits"
+    nested.mkdir(parents=True)
+    (nested / "README.md").write_text("x")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "A.sol").write_text("contract A {}")
+    removed = run.strip_withheld(tmp_path, ["audits/"])
+    assert sorted(removed) == ["audits/", "lib/oz/audits/"]
+    assert (tmp_path / "src" / "A.sol").exists() and not nested.exists()

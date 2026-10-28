@@ -230,19 +230,25 @@ def git_dirs(root: Path) -> list[str]:
 
 
 def strip_withheld(root: Path, patterns: list[str]) -> list[str]:
+    """Delete withheld paths as the bridge matches them: "dir/" at any depth,
+    other patterns as globs anywhere."""
     removed = []
     for pattern in patterns:
         if pattern.endswith("/"):
-            target = root / pattern.rstrip("/")
-            if target.exists():
-                shutil.rmtree(target)
-                removed.append(pattern)
+            name = pattern.rstrip("/")
+            hits = sorted(
+                (p for p in root.rglob(name) if p.is_dir()), key=lambda p: len(p.parts)
+            )
+            for path in hits:
+                if path.exists():
+                    shutil.rmtree(path)
+                    rel = path.relative_to(root).as_posix()
+                    removed.append(pattern if rel == name else rel + "/")
         else:
             for path in root.rglob(pattern):
-                if "node_modules" in path.parts:
-                    continue
-                path.unlink()
-                removed.append(path.relative_to(root).as_posix())
+                if path.is_file():
+                    path.unlink()
+                    removed.append(path.relative_to(root).as_posix())
     return removed
 
 
