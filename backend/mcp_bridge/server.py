@@ -290,10 +290,27 @@ def tool_read_file(args: dict[str, Any]) -> str:
     target = _resolve_readable(rel)
     if not target.is_file():
         raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
-    text = target.read_text(encoding="utf-8", errors="replace")
-    if len(text) > MAX_OUTPUT_CHARS:
-        text = text[:MAX_OUTPUT_CHARS] + f"\n... [truncated, {len(text) - MAX_OUTPUT_CHARS} more chars]"
-    return f"// {rel}\n{text}"
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+    start = max(int(args.get("start_line") or 1), 1)
+    if start > len(lines) and lines:
+        raise ToolError(f"{rel} has {len(lines)} lines; start_line {start} is past the end.")
+    page: list[str] = []
+    size = 0
+    end = start - 1
+    for line in lines[start - 1 :]:
+        if page and size + len(line) > MAX_OUTPUT_CHARS:
+            break
+        page.append(line)
+        size += len(line)
+        end += 1
+    header = f"// {rel}" + (f" (lines {start}-{end} of {len(lines)})" if start > 1 or end < len(lines) else "")
+    footer = (
+        f"\n... [lines {end + 1}-{len(lines)} not shown: call read_file with "
+        f"path={rel!r} start_line={end + 1}]"
+        if end < len(lines)
+        else ""
+    )
+    return f"{header}\n{''.join(page)}{footer}"
 
 
 def tool_match_historical_exploits(args: dict[str, Any]) -> str:
@@ -893,7 +910,11 @@ TOOLS: list[dict[str, Any]] = [
         "inputSchema": {
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "Repo-relative file path, e.g. src/VulnBank.sol"}
+                "path": {"type": "string", "description": "Repo-relative file path, e.g. src/VulnBank.sol"},
+                "start_line": {
+                    "type": "integer",
+                    "description": "1-based line to start from; long files are paged and the reply names the next start_line",
+                },
             },
             "required": ["path"],
         },
