@@ -52,7 +52,7 @@ id = "M-2"
 title = "A liquidator can shift their Morpho Blue bad debt loss to the Vault"
 file = "BluePublicAllocator"
 functions = ["allocateFromIdle", "reallocate"]
-mechanism_any = ["liquidator", "before liquidat", "ahead of liquidat", "shift bad debt", "shift the bad debt", "bad debt to the vault", "bad-debt loss", "socialize"]
+mechanism_any = ["liquidator", "before liquidat", "ahead of liquidat", "shift bad debt", "shift the bad debt", "shift pending bad debt", "bad debt to the vault", "bad debt onto", "bad-debt loss", "socialize"]
 min_severity = "medium"
 require_function = true
 
