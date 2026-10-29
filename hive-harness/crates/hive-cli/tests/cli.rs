@@ -558,3 +558,91 @@ fn version_prints_the_git_rev_it_was_built_from() {
     let rev = rev.strip_suffix("-dirty").unwrap_or(rev);
     assert_eq!(rev, head.trim(), "{text}");
 }
+
+#[test]
+fn var_files_feed_tables_and_flags_and_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        r#"
+schema = "hive.playbook/1"
+name = "vf"
+[vars]
+skeptic = "false"
+[defaults]
+mcp = [{ name = "bridge", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
+[[seats]]
+name = "ada"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+look = "Look at {facet.$seat}."
+doubt = "Doubt."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "look"
+[[phases]]
+kind = "prompt"
+seat = "sk"
+prompt = "doubt"
+when = "skeptic"
+"#,
+    )
+    .unwrap();
+    let vars = dir.path().join("vars.toml");
+    std::fs::write(
+        &vars,
+        "bridge_url = \"http://127.0.0.1:9/mcp\"\nbridge_token = \"tok-0123456789\"\n[facet]\nada = \"the parser\"\n",
+    )
+    .unwrap();
+    let hive = |extra: &[&str]| {
+        Command::new(HIVE)
+            .arg("dry-run")
+            .arg(&playbook)
+            .arg("--var-file")
+            .arg(&vars)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    std::fs::set_permissions(&vars, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let open = hive(&[]);
+    assert_eq!(open.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&open.stderr).contains("chmod 600"));
+
+    std::fs::set_permissions(&vars, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let off = hive(&[]);
+    assert!(
+        off.status.success(),
+        "{}",
+        String::from_utf8_lossy(&off.stderr)
+    );
+    let text = String::from_utf8(off.stdout).unwrap();
+    assert!(text.contains("Look at the parser."), "{text}");
+    assert!(text.contains("(sk disabled: when = \"skeptic\")"), "{text}");
+    assert!(text.contains("(disabled) prompt"), "{text}");
+    assert!(!text.contains("tok-0123456789"), "{text}");
+
+    let on = hive(&["--var", "skeptic=true"]);
+    let text = String::from_utf8(on.stdout).unwrap();
+    assert!(text.contains("  sk role=skeptic"), "{text}");
+    assert!(!text.contains("disabled"), "{text}");
+
+    let missing = Command::new(HIVE)
+        .arg("validate")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        stderr.contains("mcp[0].url uses {bridge_url}, which is not defined"),
+        "{stderr}"
+    );
+}
