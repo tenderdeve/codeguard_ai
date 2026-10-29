@@ -190,7 +190,8 @@ impl Context {
         Some(value)
     }
 
-    fn resolve(&self, var: &VarRef) -> String {
+    /// The text `var` renders to in this context.
+    pub fn resolve(&self, var: &VarRef) -> String {
         let text = match self.lookup(var) {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(s.clone()),

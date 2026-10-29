@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::template::Template;
+use crate::template::{Context, Template};
 
 pub const SCHEMA: &str = "hive.playbook/1";
 
@@ -102,6 +102,8 @@ pub struct SeatSpec {
     pub settings: SeatSettings,
     /// Template variables only this seat sees.
     pub vars: BTreeMap<String, String>,
+    /// A flag variable; the seat is dropped by [`Playbook::bind`] when it is off.
+    pub when: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -111,6 +113,7 @@ struct SeatIdentity {
     role: String,
     #[serde(default)]
     vars: BTreeMap<String, String>,
+    when: Option<String>,
 }
 
 /// Splits `table` into the entries named in `keys` and the rest.
@@ -145,7 +148,7 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
         Some(name) => format!("seats[{i}] ({name})"),
         None => format!("seats[{i}]"),
     };
-    let (identity, settings) = split(table, &["name", "role", "vars"]);
+    let (identity, settings) = split(table, &["name", "role", "vars", "when"]);
     let identity = SeatIdentity::deserialize(toml::Value::Table(identity))
         .map_err(|e| format!("{label}: {e}"))?;
     let settings = SeatSettings::deserialize(toml::Value::Table(settings))
@@ -155,6 +158,7 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
         role: identity.role,
         settings,
         vars: identity.vars,
+        when: identity.when,
     })
 }
 
@@ -165,6 +169,8 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
 pub struct PhaseSpec {
     pub kind: String,
     pub id: Option<String>,
+    /// A flag variable; the phase is dropped by [`Playbook::bind`] when it is off.
+    pub when: Option<String>,
     pub seat: Option<String>,
     #[serde(default)]
     pub seats: Vec<String>,
@@ -225,11 +231,12 @@ pub struct PhaseSpec {
 pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
     match kind {
         "prompt" => &[
-            "kind", "id", "seat", "seats", "roles", "prompt", "capture", "post", "width",
+            "kind", "id", "when", "seat", "seats", "roles", "prompt", "capture", "post", "width",
         ],
         "blind" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "seats",
             "roles",
@@ -241,6 +248,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "round" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "seats",
             "roles",
@@ -252,6 +260,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "discuss" => &[
             "kind",
             "id",
+            "when",
             "seats",
             "roles",
             "host",
@@ -266,6 +275,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "ledger" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "prompt",
             "repair_prompt",
@@ -277,10 +287,19 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "support_field",
             "output",
         ],
-        "report" => &["kind", "id", "seat", "prompt", "ledger_prompt", "output"],
+        "report" => &[
+            "kind",
+            "id",
+            "when",
+            "seat",
+            "prompt",
+            "ledger_prompt",
+            "output",
+        ],
         "check" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "fix_prompt",
             "section",
@@ -303,7 +322,7 @@ struct RawPlaybook {
     #[serde(default)]
     defaults: toml::Table,
     #[serde(default)]
-    vars: BTreeMap<String, String>,
+    vars: BTreeMap<String, toml::Value>,
     #[serde(default)]
     roles: BTreeMap<String, toml::Table>,
     #[serde(default)]
@@ -325,7 +344,8 @@ pub struct Playbook {
     pub description: String,
     pub brief: String,
     pub defaults: Defaults,
-    pub vars: BTreeMap<String, String>,
+    /// Global template variables: strings, or tables for `{a.b.$seat}` lookups.
+    pub vars: BTreeMap<String, Value>,
     pub roles: BTreeMap<String, SeatSettings>,
     pub seats: Vec<SeatSpec>,
     pub prompts: BTreeMap<String, String>,
@@ -333,6 +353,38 @@ pub struct Playbook {
     /// Problems found while reading phases (unknown kinds, unknown fields),
     /// reported by [`crate::validate`].
     pub phase_errors: Vec<String>,
+    /// Seats [`Playbook::bind`] dropped because their `when` flag is off.
+    pub disabled_seats: Vec<SeatSpec>,
+    /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
+    pub disabled_phases: Vec<PhaseSpec>,
+}
+
+/// Whether the flag expression `when` is on: a variable name, optionally
+/// wrapped in braces and prefixed with `!`. A variable is on when it is
+/// `true`, a non-zero number, or a string `true`/`yes`/`on`/`1` (any case).
+pub fn flag_on(vars: &BTreeMap<String, Value>, when: &str) -> bool {
+    let expr = when.trim();
+    let (negate, expr) = match expr.strip_prefix('!') {
+        Some(rest) => (true, rest.trim()),
+        None => (false, expr),
+    };
+    let name = expr
+        .strip_prefix('{')
+        .and_then(|e| e.strip_suffix('}'))
+        .unwrap_or(expr)
+        .trim();
+    let on = match vars.get(name) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => {
+            matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "true" | "yes" | "on" | "1"
+            )
+        }
+        _ => false,
+    };
+    on != negate
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -438,13 +490,38 @@ impl Playbook {
             description: raw.description,
             brief: raw.brief,
             defaults,
-            vars: raw.vars,
+            vars: raw
+                .vars
+                .iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
             roles,
             seats,
             prompts: raw.prompts,
             phases,
             phase_errors,
+            disabled_seats: Vec::new(),
+            disabled_phases: Vec::new(),
         })
+    }
+
+    /// Adds `vars` (over `[vars]`) and drops the seats and phases whose
+    /// `when` flag is off. Call once, before validating and running.
+    pub fn bind(mut self, vars: BTreeMap<String, Value>) -> Self {
+        self.vars.extend(vars);
+        let on = |when: &Option<String>| when.as_deref().is_none_or(|w| flag_on(&self.vars, w));
+        let (seats, off): (Vec<SeatSpec>, Vec<SeatSpec>) = std::mem::take(&mut self.seats)
+            .into_iter()
+            .partition(|s| on(&s.when));
+        let (phases, off_phases): (Vec<PhaseSpec>, Vec<PhaseSpec>) =
+            std::mem::take(&mut self.phases)
+                .into_iter()
+                .partition(|p| on(&p.when));
+        self.seats = seats;
+        self.disabled_seats = off;
+        self.phases = phases;
+        self.disabled_phases = off_phases;
+        self
     }
 
     pub fn seat(&self, name: &str) -> Option<&SeatSpec> {
@@ -667,6 +744,89 @@ pub struct ResolvedSeat {
     pub vars: BTreeMap<String, String>,
 }
 
+/// Values shorter than this are not treated as secrets when redacting
+/// rendered `mcp`/`env` strings; they would blank out ordinary text.
+pub const MIN_SECRET_CHARS: usize = 6;
+
+fn render_strings(value: &mut Value, ctx: &Context, used: &mut Vec<String>) {
+    match value {
+        Value::String(s) => *s = render_one(s, ctx, used),
+        Value::Array(items) => items.iter_mut().for_each(|v| render_strings(v, ctx, used)),
+        Value::Object(map) => map.values_mut().for_each(|v| render_strings(v, ctx, used)),
+        _ => {}
+    }
+}
+
+/// Built-in variables whose values are never treated as secrets.
+const PUBLIC_VARS: &[&str] = &[
+    "name",
+    "role",
+    "model",
+    "brief",
+    "workspace",
+    "playbook",
+    "roster",
+    "phase",
+];
+
+fn render_one(text: &str, ctx: &Context, used: &mut Vec<String>) -> String {
+    let template = Template::parse(text);
+    for var in template.vars() {
+        if PUBLIC_VARS.contains(&var.root()) {
+            continue;
+        }
+        let value = ctx.resolve(var);
+        if value.chars().count() >= MIN_SECRET_CHARS && !used.contains(&value) {
+            used.push(value);
+        }
+    }
+    template.render(ctx)
+}
+
+/// Every string in `mcp` entries and every `env` value, as templates.
+pub fn launch_templates(seat: &ResolvedSeat) -> Vec<(String, Template)> {
+    fn walk(at: &str, value: &Value, out: &mut Vec<(String, Template)>) {
+        match value {
+            Value::String(s) => out.push((at.to_string(), Template::parse(s))),
+            Value::Array(items) => {
+                for (i, v) in items.iter().enumerate() {
+                    walk(&format!("{at}[{i}]"), v, out);
+                }
+            }
+            Value::Object(map) => {
+                for (k, v) in map {
+                    walk(&format!("{at}.{k}"), v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for (i, entry) in seat.mcp.iter().enumerate() {
+        walk(&format!("mcp[{i}]"), entry, &mut out);
+    }
+    for (key, value) in &seat.env {
+        out.push((format!("env.{key}"), Template::parse(value)));
+    }
+    out
+}
+
+impl ResolvedSeat {
+    /// Renders `{var}` in every string of the seat's `mcp` entries and in its
+    /// `env` values. Returns the values substituted for non-built-in
+    /// variables (at least [`MIN_SECRET_CHARS`] long) so records can redact them.
+    pub fn render_launch(&mut self, ctx: &Context) -> Vec<String> {
+        let mut used = Vec::new();
+        for entry in &mut self.mcp {
+            render_strings(entry, ctx, &mut used);
+        }
+        for value in self.env.values_mut() {
+            *value = render_one(value, ctx, &mut used);
+        }
+        used
+    }
+}
+
 fn pick<T>(layers: &[&SeatSettings], f: impl Fn(&SeatSettings) -> Option<T>) -> Option<T> {
     layers.iter().rev().find_map(|l| f(l))
 }
@@ -850,5 +1010,68 @@ role = "worker"
     fn strip_html_comments_keeps_an_unclosed_one() {
         assert_eq!(strip_html_comments("a<!--x-->b<!--y"), "ab<!--y");
         assert_eq!(strip_html_comments("<!---->"), "");
+    }
+
+    #[test]
+    fn render_launch_fills_mcp_and_env_and_reports_long_values() {
+        let pb = Playbook::parse(
+            r#"
+schema = "hive.playbook/1"
+name = "launch"
+[defaults]
+mcp = [{ name = "b", url = "{base}/{name}", headers = [{ name = "Authorization", value = "Bearer {tok}" }], keep = "{{literal}}" }]
+env = { KEY = "{tok}", ROLE = "{role}" }
+[[seats]]
+name = "a"
+role = "worker"
+"#,
+            PathBuf::from("."),
+        )
+        .unwrap();
+        let mut seat = pb.resolve_seat("a").unwrap();
+        let ctx = Context::new()
+            .set("base", "http://x")
+            .set("tok", "long-secret")
+            .set("name", "a")
+            .set("role", "worker");
+        let mut used = seat.render_launch(&ctx);
+        used.sort();
+        assert_eq!(seat.mcp[0]["url"], "http://x/a");
+        assert_eq!(seat.mcp[0]["headers"][0]["value"], "Bearer long-secret");
+        assert_eq!(seat.mcp[0]["keep"], "{literal}");
+        assert_eq!(seat.env["KEY"], "long-secret");
+        assert_eq!(seat.env["ROLE"], "worker");
+        assert_eq!(used, ["http://x", "long-secret"]);
+    }
+
+    #[test]
+    fn flags_accept_bools_numbers_words_braces_and_negation() {
+        let vars: BTreeMap<String, Value> = [
+            ("t", json!(true)),
+            ("f", json!(false)),
+            ("one", json!(1)),
+            ("zero", json!(0)),
+            ("yes", json!("Yes")),
+            ("no", json!("no")),
+            ("obj", json!({"a": 1})),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        for (expr, on) in [
+            ("t", true),
+            ("f", false),
+            ("one", true),
+            ("zero", false),
+            ("yes", true),
+            ("{yes}", true),
+            ("no", false),
+            ("obj", false),
+            ("missing", false),
+            ("!missing", true),
+            ("! t", false),
+        ] {
+            assert_eq!(flag_on(&vars, expr), on, "{expr}");
+        }
     }
 }

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use crate::playbook::{
-    CardMode, CardSource, Launch, PhaseSpec, Playbook, SCHEMA, phase_prompt_refs,
+    CardMode, CardSource, Launch, PhaseSpec, Playbook, SCHEMA, launch_templates, phase_prompt_refs,
 };
 use crate::template::Template;
 
@@ -14,6 +14,8 @@ pub const GLOBAL_VARS: &[&str] = &["brief", "workspace", "playbook", "phase", "r
 pub const SEAT_VARS: &[&str] = &["name", "role", "model", "since", "others", "seats"];
 pub const HOST_VARS: &[&str] = &["tick", "max_ticks", "width", "pending"];
 pub const TURN_VARS: &[&str] = &["instruction", "pending", "pending_note"];
+/// Seat variables `mcp` and `env` templates can use (they render at launch).
+pub const LAUNCH_VARS: &[&str] = &["name", "role", "model"];
 pub const LEDGER_VARS: &[&str] = &["ledger", "ledger_count"];
 pub const CHECK_VARS: &[&str] = &["gaps"];
 /// Files every run directory already holds (plus `acp-<seat>.jsonl`).
@@ -205,6 +207,21 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
         ] {
             check_seconds(out, &at, name, value);
         }
+        for (field, template) in launch_templates(&seat) {
+            for var in template.vars() {
+                let root = var.root();
+                let known = (GLOBAL_VARS.contains(&root) && root != "phase")
+                    || LAUNCH_VARS.contains(&root)
+                    || pb.vars.contains_key(root)
+                    || spec.vars.contains_key(root);
+                if !known {
+                    out.errors.push(format!(
+                        "{at}: {field} uses {{{}}}, which is not defined",
+                        var.display()
+                    ));
+                }
+            }
+        }
         for (k, entry) in seat.mcp.iter().enumerate() {
             if entry.get("name").and_then(|n| n.as_str()).is_none() {
                 out.errors.push(format!("{at}: mcp[{k}] needs a \"name\""));
@@ -215,7 +232,12 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
             }
         }
     }
-    let seated: BTreeSet<&str> = pb.seats.iter().map(|s| s.role.as_str()).collect();
+    let seated: BTreeSet<&str> = pb
+        .seats
+        .iter()
+        .chain(&pb.disabled_seats)
+        .map(|s| s.role.as_str())
+        .collect();
     for role in pb.roles.keys() {
         if !seated.contains(role.as_str()) {
             out.warnings
@@ -226,14 +248,25 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
 
 fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validation) {
     for name in phase.seat.iter().chain(&phase.seats) {
-        if pb.seat(name).is_none() {
-            out.errors
-                .push(format!("{at}: seat {name:?} is not a seat"));
+        if pb.seat(name).is_some() {
+            continue;
+        }
+        match pb.disabled_seats.iter().find(|s| &s.name == name) {
+            Some(off) => out.errors.push(format!(
+                "{at}: seat {name:?} is disabled (when = {:?})",
+                off.when.as_deref().unwrap_or_default()
+            )),
+            None => out
+                .errors
+                .push(format!("{at}: seat {name:?} is not a seat")),
         }
     }
     for role in &phase.roles {
         if !pb.seats.iter().any(|s| &s.role == role) {
-            out.errors.push(format!("{at}: no seat has role {role:?}"));
+            let off = pb.disabled_seats.iter().any(|s| &s.role == role);
+            let why = if off { " enabled" } else { "" };
+            out.errors
+                .push(format!("{at}: no{why} seat has role {role:?}"));
         }
     }
 }
@@ -532,6 +565,9 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
         if let Some(name) = &phase.capture {
             scope.globals.insert(name.clone());
         }
+    }
+    for phase in &pb.disabled_phases {
+        used.extend(phase_prompt_refs(phase).into_iter().map(|(_, name)| name));
     }
     for name in pb.prompts.keys() {
         if !used.contains(name) {

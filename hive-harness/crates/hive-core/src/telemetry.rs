@@ -66,6 +66,7 @@ pub struct Telemetry {
     pub started_at: SystemTime,
     echo: bool,
     inner: Mutex<Inner>,
+    secrets: Mutex<Vec<String>>,
 }
 
 impl Telemetry {
@@ -84,6 +85,7 @@ impl Telemetry {
                 timeline: Vec::new(),
                 opened: Vec::new(),
             }),
+            secrets: Mutex::new(Vec::new()),
         })
     }
 
@@ -111,13 +113,33 @@ impl Telemetry {
             "event": event,
             "fields": fields,
         });
-        let mut line = row.to_string();
+        let mut line = self.redact(&row.to_string());
         if self.echo {
             let short: String = line.chars().take(300).collect();
             eprintln!("{short}");
         }
         line.push('\n');
         let _ = self.lock().events.write_all(line.as_bytes());
+    }
+
+    /// `text` with every registered secret replaced.
+    pub fn redact(&self, text: &str) -> String {
+        let secrets = self
+            .secrets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        hive_acp::redact_literals(text, &secrets)
+    }
+
+    /// Values to redact from every later event row.
+    pub fn add_secrets(&self, values: &[String]) {
+        let mut secrets = self.secrets.lock().unwrap_or_else(|e| e.into_inner());
+        for value in values {
+            if !value.is_empty() && !secrets.contains(value) {
+                secrets.push(value.clone());
+            }
+        }
     }
 
     pub fn phase_start(&self, phase: &str, kind: &str) {

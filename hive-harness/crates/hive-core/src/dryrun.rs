@@ -14,7 +14,7 @@ use crate::template::Context;
 pub struct DryRunOptions<'a> {
     pub workspace: Option<&'a Path>,
     pub brief: Option<&'a str>,
-    pub vars: &'a BTreeMap<String, String>,
+    pub vars: &'a BTreeMap<String, Value>,
 }
 
 fn indent(text: &str) -> String {
@@ -96,7 +96,7 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
         .vars
         .iter()
         .chain(opts.vars)
-        .map(|(k, v)| (k.clone(), json!(v)))
+        .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     let brief = opts.brief.unwrap_or(&pb.brief);
     if !brief.is_empty() {
@@ -185,6 +185,14 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
         let _ = writeln!(out, "{line}");
     }
 
+    for spec in &pb.disabled_seats {
+        let _ = writeln!(
+            out,
+            "  ({} disabled: when = {:?})",
+            spec.name,
+            spec.when.as_deref().unwrap_or_default()
+        );
+    }
     let _ = writeln!(out, "\nphases:");
     for (i, phase) in pb.phases.iter().enumerate() {
         let id = pb.phase_id(i);
@@ -257,6 +265,15 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
             }
             _ => {}
         }
+    }
+    for phase in &pb.disabled_phases {
+        let _ = writeln!(
+            out,
+            "\n(disabled) {} {:?}: when = {:?}",
+            phase.kind,
+            phase.id.as_deref().unwrap_or("-"),
+            phase.when.as_deref().unwrap_or_default()
+        );
     }
     out
 }

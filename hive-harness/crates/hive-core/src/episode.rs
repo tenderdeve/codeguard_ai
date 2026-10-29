@@ -35,7 +35,7 @@ pub struct RunOptions {
     /// Replaces the playbook's `brief` when set.
     pub brief: Option<String>,
     /// Added to (and overriding) the playbook's `[vars]`.
-    pub vars: BTreeMap<String, String>,
+    pub vars: BTreeMap<String, Value>,
     /// Echo each event to stderr.
     pub echo: bool,
     /// Once cancelled, seats still closing are killed at once instead of
@@ -200,7 +200,7 @@ pub async fn run(
         .vars
         .iter()
         .chain(&opts.vars)
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     vars.insert("brief".into(), Value::String(brief.clone()));
     vars.insert(
@@ -315,10 +315,14 @@ impl Episode<'_> {
     }
 
     async fn open(&self, slot: &Slot) -> Result<(), String> {
-        let s = &slot.seat;
+        let mut launch = slot.seat.clone();
+        let secrets = launch.render_launch(&self.seat_ctx(&launch.name, &[], None));
+        self.tel.add_secrets(&secrets);
+        let s = &launch;
         let run = &self.pb.defaults.run;
         let mut config = SeatConfig::new(&s.name, s.launch.argv(), &self.dir);
         config.env = s.env.clone();
+        config.secrets = secrets;
         config.cancel_grace = secs(run.cancel_grace.unwrap_or(30.0));
         config.kill_grace = secs(run.kill_grace.unwrap_or(10.0));
         config.startup_timeout = secs(run.startup_timeout.unwrap_or(120.0));
@@ -1118,7 +1122,9 @@ impl Episode<'_> {
                 "report": report,
             },
         });
-        let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
+        let text = self
+            .tel
+            .redact(&serde_json::to_string_pretty(&doc).unwrap_or_default());
         static WRITES: AtomicU64 = AtomicU64::new(0);
         let n = WRITES.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(format!(".run.json.{n}.tmp"));
