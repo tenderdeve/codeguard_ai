@@ -908,7 +908,28 @@ def _adjudicate(
     return ("PROVEN_SEVERITY_HELD", f"severity_floor={severity}; {reason}")
 
 
+CHECKLIST_PATH = Path(__file__).with_name("audit_checklist.md")
+
+
+def audit_checklist_text() -> str:
+    return CHECKLIST_PATH.read_text(encoding="utf-8")
+
+
+def tool_audit_checklist(_args: dict[str, Any]) -> str:
+    """Return the vulnerability-class checklist and proof policy for this audit."""
+    return audit_checklist_text()
+
+
 TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "audit_checklist",
+        "description": (
+            "The vulnerability classes to check every in-scope contract against, and "
+            "the proof and severity policy. Call this before reviewing any code."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": tool_audit_checklist,
+    },
     {
         "name": "list_contracts",
         "description": (
@@ -1004,7 +1025,8 @@ TOOLS: list[dict[str, Any]] = [
             "Write a Foundry test that demonstrates a vulnerability against the "
             "audited code, then run that test alone. Returns test_passed plus the "
             "exact command to re-run it. A finding counts as Proven only when this "
-            "reports test_passed: true."
+            "reports test_passed: true. Deploy local mocks for external dependencies "
+            "inside the test; a mainnet fork is never required."
         ),
         "inputSchema": {
             "type": "object",
@@ -1099,6 +1121,7 @@ def dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {"tools": {}},
             "serverInfo": {"name": SERVER_NAME, "version": SERVER_VERSION},
+            "instructions": audit_checklist_text(),
         }
     if method == "tools/list":
         return {"tools": _TOOL_MANIFEST}
