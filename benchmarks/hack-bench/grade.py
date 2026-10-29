@@ -219,13 +219,16 @@ def forge_suites(path: Path | None) -> dict[str, str]:
 
 
 def unmatched_serious(
-    blocks: list[Block], vectors: list[dict], results: list[VectorResult]
+    blocks: list[Block],
+    vectors: list[dict],
+    results: list[VectorResult],
+    levels: frozenset[str] = frozenset({"critical", "high"}),
 ) -> list[str]:
     matched_labels = {r.finding_label for r in results if r.finding_label}
     files = [v["file"].lower() for v in vectors]
     seen, out = set(), []
     for b in blocks:
-        if b.severity not in {"critical", "high"} or b.label.startswith("#"):
+        if b.severity not in levels or b.label.startswith("#"):
             continue
         if b.label in matched_labels or b.label in seen:
             continue
@@ -292,6 +295,7 @@ def main() -> int:
             r.proof_status = "none cited" if not r.proofs else "not re-run"
 
     extra = unmatched_serious(blocks, vectors, results)
+    extra_medium = unmatched_serious(blocks, vectors, results, frozenset({"medium"}))
     scan_paths = ([args.events] if args.events else []) + [
         p for p in args.transcripts if p.exists()
     ]
@@ -315,6 +319,9 @@ def main() -> int:
     )
     for line in extra or ["(none)"]:
         print(f"- {line}")
+    print(f"\nMedium not matching any vector: {len(extra_medium)}")
+    for line in extra_medium:
+        print(f"- {line}")
     if scan_paths:
         print(f"\nLeak scan ({len(scan_paths)} sources: events + seat transcripts):")
         if not leaks:
@@ -334,6 +341,7 @@ def main() -> int:
                     "hits": hits,
                     "vectors": [asdict(r) for r in results],
                     "unmatched_critical_high": extra,
+                    "unmatched_medium": extra_medium,
                     "leaks": leaks,
                 },
                 indent=2,
