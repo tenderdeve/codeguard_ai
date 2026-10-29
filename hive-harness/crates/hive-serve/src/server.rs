@@ -105,7 +105,7 @@ pub fn tools() -> Vec<Tool> {
                     "playbook": {"type": "string", "description": "name or path"},
                     "workspace": {"type": "string"},
                     "brief": {"type": "string"},
-                    "vars": {"type": "object", "additionalProperties": {"type": "string"}},
+                    "vars": {"type": "object", "description": "template variables: strings, flags or objects (for {a.$seat} lookups)"},
                 },
                 "required": ["playbook", "workspace"],
             })),
@@ -176,18 +176,9 @@ pub fn call_tool(runs: &Arc<Runs>, name: &str, args: &JsonObject) -> Result<Stri
                 Some(Value::String(s)) => Some(s.clone()),
                 Some(other) => return Err(format!("`brief` must be a string, got {other}")),
             };
-            let vars: BTreeMap<String, String> = match args.get("vars") {
+            let vars: BTreeMap<String, Value> = match args.get("vars") {
                 None | Some(Value::Null) => BTreeMap::new(),
-                Some(Value::Object(map)) => map
-                    .iter()
-                    .map(|(k, v)| {
-                        let v = match v {
-                            Value::String(s) => s.clone(),
-                            other => other.to_string(),
-                        };
-                        (k.clone(), v)
-                    })
-                    .collect(),
+                Some(Value::Object(map)) => map.clone().into_iter().collect(),
                 Some(other) => return Err(format!("`vars` must be an object, got {other}")),
             };
             runs.start(

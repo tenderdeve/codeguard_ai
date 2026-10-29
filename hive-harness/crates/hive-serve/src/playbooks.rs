@@ -105,7 +105,9 @@ pub fn discover(roots: &[PathBuf]) -> Vec<Found> {
         .into_iter()
         .filter(|p| declares_schema(p))
         .map(|path| Found {
-            loaded: Playbook::load(&path).map_err(|e| e.to_string()),
+            loaded: Playbook::load(&path)
+                .map(|pb| pb.bind(Default::default()))
+                .map_err(|e| e.to_string()),
             path,
         })
         .collect()

@@ -159,24 +159,26 @@ impl Runs {
 
     pub fn playbook_validate(&self, wanted: &str) -> Result<Value, String> {
         let path = playbooks::resolve(self.roots()?, wanted)?;
-        Ok(match Playbook::load(&path) {
-            Ok(pb) => {
-                let report = hive_core::validate(&pb);
-                json!({
-                    "name": pb.name,
+        Ok(
+            match Playbook::load(&path).map(|pb| pb.bind(BTreeMap::new())) {
+                Ok(pb) => {
+                    let report = hive_core::validate(&pb);
+                    json!({
+                        "name": pb.name,
+                        "path": path,
+                        "ok": report.is_ok(),
+                        "errors": report.errors,
+                        "warnings": report.warnings,
+                    })
+                }
+                Err(e) => json!({
                     "path": path,
-                    "ok": report.is_ok(),
-                    "errors": report.errors,
-                    "warnings": report.warnings,
-                })
-            }
-            Err(e) => json!({
-                "path": path,
-                "ok": false,
-                "errors": [e.to_string()],
-                "warnings": [],
-            }),
-        })
+                    "ok": false,
+                    "errors": [e.to_string()],
+                    "warnings": [],
+                }),
+            },
+        )
     }
 
     // ---- runs ----
@@ -220,14 +222,14 @@ impl Runs {
         playbook: &str,
         workspace: &str,
         brief: Option<String>,
-        vars: BTreeMap<String, String>,
+        vars: BTreeMap<String, Value>,
     ) -> Result<Value, String> {
         if self.stop_all.is_cancelled() {
             return Err("the server is shutting down".into());
         }
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
-        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
+        let pb = Playbook::load(&path).map_err(|e| e.to_string())?.bind(vars);
         let report = hive_core::validate(&pb);
         if !report.is_ok() {
             return Err(format!(
@@ -270,7 +272,7 @@ impl Runs {
             workspace,
             run_dir: run_dir.clone(),
             brief,
-            vars,
+            vars: BTreeMap::new(),
             echo: false,
             force,
         };
