@@ -26,6 +26,7 @@ import argparse
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -292,8 +293,6 @@ def export_dest(incident: dict) -> Path:
 
 def disable_ffi(root: Path) -> list[str]:
     """Set `ffi = false` in the export's root foundry.toml."""
-    import re
-
     toml = root / "foundry.toml"
     if not toml.exists():
         return []
@@ -377,7 +376,9 @@ def named_giveaways(incident: dict, single: bool) -> list[str]:
         f for v in incident["vectors"] for f in v.get("functions", [])
     }
     giveaways |= set(incident.get("blind", {}).get("leak_markers", []))
-    return sorted(g for g in giveaways if g.lower() in text)
+    return sorted(
+        g for g in giveaways if re.search(rf"(?<!\w){re.escape(g.lower())}(?!\w)", text)
+    )
 
 
 def preflight(
