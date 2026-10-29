@@ -55,7 +55,7 @@ fn field_not_allowed_for_kind() {
     assert_eq!(
         one("[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\nhost = \"h\"\n"),
         "phases[0] (prompt): field \"host\" not allowed for kind prompt \
-         (allowed: id, seat, seats, roles, prompt, capture, post, width)"
+         (allowed: id, when, seat, seats, roles, prompt, capture, post, width)"
     );
 }
 
@@ -336,5 +336,107 @@ prompt = "p"
             ),
             "seats[0] (a): set card_file or card_files, not both".to_string(),
         ]
+    );
+}
+
+const OPTIONAL: &str = r#"
+schema = "hive.playbook/1"
+name = "opt"
+[vars]
+skeptic = "no"
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+p = "hello"
+doubt = "doubt it"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+[[phases]]
+kind = "round"
+roles = ["skeptic"]
+prompt = "doubt"
+when = "{skeptic}"
+"#;
+
+fn bound(text: &str, vars: &[(&str, serde_json::Value)]) -> Playbook {
+    Playbook::parse(text, PathBuf::from(".")).unwrap().bind(
+        vars.iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+fn disabled_seats_and_phases_leave_no_errors_or_warnings() {
+    let off = bound(OPTIONAL, &[]);
+    assert_eq!(off.seats.len(), 1);
+    assert_eq!(off.phases.len(), 1);
+    let report = hive_core::validate(&off);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    let on = bound(OPTIONAL, &[("skeptic", serde_json::json!("true"))]);
+    assert_eq!(on.seats.len(), 2);
+    assert_eq!(on.phases.len(), 2);
+    assert!(hive_core::validate(&on).is_ok());
+}
+
+#[test]
+fn an_enabled_phase_that_needs_a_disabled_seat_says_so() {
+    let text = OPTIONAL.replace("when = \"{skeptic}\"", "");
+    let errors = hive_core::validate(&bound(&text, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[1] (round): no enabled seat has role \"skeptic\""]
+    );
+    let text = format!("{OPTIONAL}[[phases]]\nkind = \"prompt\"\nseat = \"sk\"\nprompt = \"p\"\n");
+    let errors = hive_core::validate(&bound(&text, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[1] (prompt): seat \"sk\" is disabled (when = \"skeptic\")"]
+    );
+}
+
+#[test]
+fn mcp_and_env_templates_must_use_known_variables() {
+    let text = r#"
+schema = "hive.playbook/1"
+name = "launch"
+[vars]
+bridge_url = "http://x"
+[defaults]
+mcp = [{ name = "b", url = "{bridge_url}/{name}", headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
+env = { ROLE = "{role}", LENS = "{lens}", PHASE = "{phase}" }
+[[seats]]
+name = "a"
+role = "worker"
+vars = { lens = "x" }
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#;
+    let errors = hive_core::validate(&bound(text, &[])).errors;
+    assert_eq!(
+        errors,
+        [
+            "seats[0] (a): mcp[0].headers[0].value uses {bridge_token}, which is not defined",
+            "seats[0] (a): env.PHASE uses {phase}, which is not defined",
+        ]
+    );
+    let ok = bound(text, &[("bridge_token", serde_json::json!("t"))]);
+    let errors = hive_core::validate(&ok).errors;
+    assert_eq!(
+        errors,
+        ["seats[0] (a): env.PHASE uses {phase}, which is not defined"]
     );
 }

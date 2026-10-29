@@ -1213,3 +1213,94 @@ fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
         let _ = hive_core::run(&pb, opts, CancellationToken::new()).await;
     });
 }
+
+#[tokio::test]
+async fn bound_vars_render_into_mcp_env_cards_and_prompts_and_secrets_stay_out_of_records() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("base.md"),
+        "<!-- for maintainers only -->\nBase card.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("extra.md"), "Extra card.").unwrap();
+    let pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "bound"
+[vars]
+skeptic = "false"
+[defaults]
+card_mode = "prompt"
+card_files = ["base.md", "extra.md"]
+mcp = [{ type = "http", name = "bridge", url = "http://127.0.0.1:9/{bridge_path}/{name}",
+         headers = [{ name = "Authorization", value = "Bearer {bridge_token}" },
+                    { name = "X-Desk", value = "{desk_key}" }] }]
+env = { DESK_KEY = "{desk_key}", SEAT_ROLE = "{role}" }
+[[seats]]
+name = "ada"
+role = "worker"
+[[seats]]
+name = "ben"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+look = "Look at {facet.$seat}."
+doubt = "Doubt it."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "look"
+[[phases]]
+kind = "prompt"
+roles = ["skeptic"]
+prompt = "doubt"
+when = "skeptic"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap()
+    .bind(BTreeMap::from([
+        ("bridge_path".to_string(), json!("v1")),
+        ("bridge_token".to_string(), json!("tok-abcdef-123")),
+        ("desk_key".to_string(), json!("desk-secret-456")),
+        (
+            "facet".to_string(),
+            json!({"ada": "the parser", "ben": "the cache"}),
+        ),
+    ]));
+    let report = hive_core::validate(&pb);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(pb.seats.len(), 2);
+    assert_eq!(pb.phases.len(), 1);
+    let mut pb = pb;
+    let scripts = BTreeMap::from([
+        ("ada", json!([rule("Look", echo("seen"))])),
+        ("ben", json!([rule("Look", echo("seen"))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+
+    let ada = std::fs::read_to_string(run_dir.join("acp-ada.jsonl")).unwrap();
+    let new = ada.lines().find(|l| l.contains("session/new")).unwrap();
+    assert!(new.contains("http://127.0.0.1:9/v1/ada"), "{new}");
+    assert!(ada.contains("Base card.\\n\\nExtra card.\\n\\n---\\n\\nLook at the parser."));
+    assert!(!ada.contains("maintainers"));
+    let ben = std::fs::read_to_string(run_dir.join("acp-ben.jsonl")).unwrap();
+    assert!(ben.contains("Look at the cache."));
+    for file in ["acp-ada.jsonl", "acp-ben.jsonl", "events.jsonl", "run.json"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        for secret in ["tok-abcdef-123", "desk-secret-456"] {
+            assert!(!text.contains(secret), "{file} leaks {secret}");
+        }
+    }
+    assert!(!run_dir.join("acp-sk.jsonl").exists());
+}
