@@ -6,6 +6,7 @@ use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use hive_core::{DryRunOptions, Playbook, RunOptions, StopReason, Validation};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Parser)]
@@ -18,7 +19,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Check a playbook: schema, seats, phase references and template variables.
-    Validate { playbook: PathBuf },
+    Validate {
+        playbook: PathBuf,
+        #[command(flatten)]
+        vars: VarArgs,
+    },
     /// Print the resolved seats and every prompt, without starting any agent.
     DryRun {
         playbook: PathBuf,
@@ -27,9 +32,8 @@ enum Command {
         /// Replaces the playbook's brief.
         #[arg(long)]
         brief: Option<String>,
-        /// Extra template variable, KEY=VALUE (repeatable).
-        #[arg(long = "var", value_parser = parse_var)]
-        vars: Vec<(String, String)>,
+        #[command(flatten)]
+        vars: VarArgs,
     },
     /// Run a playbook against a workspace.
     Run {
@@ -40,9 +44,8 @@ enum Command {
         /// Replaces the playbook's brief.
         #[arg(long)]
         brief: Option<String>,
-        /// Extra template variable, KEY=VALUE (repeatable).
-        #[arg(long = "var", value_parser = parse_var)]
-        vars: Vec<(String, String)>,
+        #[command(flatten)]
+        vars: VarArgs,
         /// Runs go to <out>/<UTC stamp>-<playbook name>.
         #[arg(long, default_value = "runs")]
         out: PathBuf,
@@ -81,6 +84,27 @@ enum Command {
     },
 }
 
+#[derive(clap::Args)]
+struct VarArgs {
+    /// Template variable or flag, KEY=VALUE (repeatable); wins over --var-file.
+    #[arg(long = "var", value_parser = parse_var)]
+    vars: Vec<(String, String)>,
+    /// TOML or JSON table of variables (strings or tables), readable only by you.
+    #[arg(long = "var-file")]
+    var_file: Option<PathBuf>,
+}
+
+impl VarArgs {
+    fn collect(self) -> Result<BTreeMap<String, Value>, String> {
+        let mut vars = match &self.var_file {
+            Some(path) => hive_core::load_var_file(path)?,
+            None => BTreeMap::new(),
+        };
+        vars.extend(self.vars.into_iter().map(|(k, v)| (k, Value::String(v))));
+        Ok(vars)
+    }
+}
+
 fn parse_var(text: &str) -> Result<(String, String), String> {
     let (k, v) = text
         .split_once('=')
@@ -88,11 +112,19 @@ fn parse_var(text: &str) -> Result<(String, String), String> {
     Ok((k.trim().to_string(), v.to_string()))
 }
 
-fn load(path: &Path) -> Result<(Playbook, Validation), ExitCode> {
-    let playbook = Playbook::load(path).map_err(|e| {
+/// Loads `path`, binds `vars` (dropping seats and phases whose `when` flag
+/// is off) and validates the result.
+fn load(path: &Path, vars: VarArgs) -> Result<(Playbook, Validation), ExitCode> {
+    let vars = vars.collect().map_err(|e| {
         eprintln!("error: {e}");
         ExitCode::from(2)
     })?;
+    let playbook = Playbook::load(path)
+        .map_err(|e| {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        })?
+        .bind(vars);
     let report = hive_core::validate(&playbook);
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
@@ -121,7 +153,7 @@ async fn main() -> ExitCode {
     let matches = Cli::command().version(version).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     match cli.command {
-        Command::Validate { playbook } => match load(&playbook) {
+        Command::Validate { playbook, vars } => match load(&playbook, vars) {
             Ok((pb, _)) => {
                 println!(
                     "ok: {} ({} seats, {} phases)",
@@ -138,9 +170,8 @@ async fn main() -> ExitCode {
             workspace,
             brief,
             vars,
-        } => match load(&playbook) {
+        } => match load(&playbook, vars) {
             Ok((pb, _)) => {
-                let vars: BTreeMap<String, String> = vars.into_iter().collect();
                 print!(
                     "{}",
                     hive_core::dry_run(
@@ -148,7 +179,7 @@ async fn main() -> ExitCode {
                         &DryRunOptions {
                             workspace: workspace.as_deref(),
                             brief: brief.as_deref(),
-                            vars: &vars,
+                            vars: &BTreeMap::new(),
                         }
                     )
                 );
@@ -165,7 +196,7 @@ async fn main() -> ExitCode {
             run_dir,
             quiet,
         } => {
-            let (pb, _) = match load(&playbook) {
+            let (pb, _) = match load(&playbook, vars) {
                 Ok(loaded) => loaded,
                 Err(code) => return code,
             };
@@ -184,7 +215,7 @@ async fn main() -> ExitCode {
                 workspace,
                 run_dir,
                 brief,
-                vars: vars.into_iter().collect(),
+                vars: BTreeMap::new(),
                 echo: !quiet,
                 force: CancellationToken::new(),
             };
