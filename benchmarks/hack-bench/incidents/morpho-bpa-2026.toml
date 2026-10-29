@@ -1,0 +1,73 @@
+# Ground truth for a held-out incident. NEVER put this in a task prompt.
+#
+# Sherlock collaborative audit by Blackthorn of Morpho Vault V2's Blue Public
+# Allocator, audited 2026-07 (report 2026-08-13, audits/2026-08-13-blue-public-
+# allocator-blackthorn.pdf in the repo; withheld from the export). Audited commit
+# 10f1697; 1 High, 4 Medium. Added after the audit checklist was frozen (f8cda76).
+# Severity is contested: Spearbit's audit of the same allocator (2026-08-13) rates
+# its overlapping findings Low; this incident grades against Blackthorn's.
+
+id = "morpho-bpa-2026"
+name = "Morpho Vault V2 Blue Public Allocator (Blackthorn, Jul 2026, 1H/4M)"
+repo = "https://github.com/morpho-org/vault-v2"
+commit = "10f169717ae652e346d06f6ce1851578b905579e"
+bug_class = "permissionless allocation, caps, penalties, bad debt"
+
+[export]
+source = "~/Work/targets/morpho-vault-v2"
+dest = "~/Work/targets/blind/morpho-bpa"
+
+[blind]
+path_exclude = ["audits/", "*.pdf"]
+precedent_exclude = []
+leak_markers = ["hack-bench", "blackthorn", "sherlock-audit/2026-07-morpho", "2026-08-13-blue-public-allocator"]
+
+[task]
+protocol = "Morpho Vault V2 public allocator"
+scope = "every non-interface Solidity contract under src/periphery/blue-public-allocator/, and the vault and adapter code it calls"
+out_of_scope = "tests, certora specs, lib/ dependencies (follow them only where the logic needs them)"
+
+[[vectors]]
+id = "H-1"
+title = "Real exposure to a compromised oracle is allowed to surpass Vault level caps by magnitudes"
+file = "BluePublicAllocator"
+functions = ["allocateFromIdle", "reallocate"]
+mechanism_any = ["compromised oracle", "malicious oracle", "rogue market", "repeat", "repeatedly", "cumulative exposure", "refill", "caps do not bound", "cap does not bound", "beyond the cap", "surpass"]
+min_severity = "high"
+require_function = true
+
+[[vectors]]
+id = "M-1"
+title = "Flat native penalty allows for profitable Blue interest rate manipulations and griefing"
+file = "BluePublicAllocator"
+functions = ["reallocate", "allocateFromIdle", "setNativePenalty", "nativePenalty"]
+mechanism_any = ["flat fee", "fixed fee", "flat penalty", "fixed penalty", "independent of the amount", "independent of amount", "regardless of amount", "regardless of the amount", "rate manipulation", "manipulate the interest rate", "manipulate interest rates", "utilization"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-2"
+title = "A liquidator can shift their Morpho Blue bad debt loss to the Vault"
+file = "BluePublicAllocator"
+functions = ["allocateFromIdle", "reallocate"]
+mechanism_any = ["liquidator", "before liquidat", "ahead of liquidat", "shift bad debt", "shift the bad debt", "bad debt to the vault", "bad-debt loss", "socialize"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-3"
+title = "BluePublicAllocator settings that raise risk take effect at once"
+file = "BluePublicAllocator"
+functions = ["setIsActiveAdapter", "setAbsoluteCap", "setCanDeallocate", "setCanAllocateFromIdle", "setNativePenalty"]
+mechanism_any = ["timelock", "no delay", "take effect immediately", "takes effect immediately", "effective immediately", "instantly", "at once"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-4"
+title = "BluePublicAllocator can be used to grief Vault liquidity"
+file = "BluePublicAllocator"
+functions = ["allocateFromIdle", "setCanDeallocate", "reallocate"]
+mechanism_any = ["canDeallocate", "cannot deallocate", "cannot be deallocated", "can't be deallocated", "forceDeallocate", "withdrawal liquidity", "idle liquidity", "exit liquidity"]
+min_severity = "medium"
+require_function = true
