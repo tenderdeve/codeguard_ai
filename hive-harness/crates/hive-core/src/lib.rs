@@ -10,6 +10,7 @@ mod playbook;
 pub mod telemetry;
 pub mod template;
 mod validate;
+mod varfile;
 
 pub use dryrun::{DryRunOptions, dry_run};
 pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};
@@ -19,3 +20,4 @@ pub use playbook::{
     SeatSettings, SeatSpec, allowed_fields,
 };
 pub use validate::{Validation, validate};
+pub use varfile::load_var_file;
