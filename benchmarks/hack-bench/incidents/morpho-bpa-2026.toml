@@ -6,6 +6,8 @@
 # 10f1697; 1 High, 4 Medium. Added after the audit checklist was frozen (f8cda76).
 # Severity is contested: Spearbit's audit of the same allocator (2026-08-13) rates
 # its overlapping findings Low; this incident grades against Blackthorn's.
+# Keywords name each finding's mechanism: outflow-drain findings (Blackthorn L-5,
+# Spearbit 5.1.4) are Lows here and must not match H-1 or M-4.
 
 id = "morpho-bpa-2026"
 name = "Morpho Vault V2 Blue Public Allocator (Blackthorn, Jul 2026, 1H/4M)"
@@ -32,7 +34,7 @@ id = "H-1"
 title = "Real exposure to a compromised oracle is allowed to surpass Vault level caps by magnitudes"
 file = "BluePublicAllocator"
 functions = ["allocateFromIdle", "reallocate"]
-mechanism_any = ["compromised oracle", "malicious oracle", "rogue market", "repeat", "repeatedly", "cumulative exposure", "refill", "caps do not bound", "cap does not bound", "beyond the cap", "surpass"]
+mechanism_any = ["compromised oracle", "malicious oracle", "manipulated oracle", "attacker-controlled oracle", "rogue market", "cumulative exposure", "caps do not bound", "cap does not bound", "bad debt is refilled", "refill the bad debt", "refills bad debt"]
 min_severity = "high"
 require_function = true
 
@@ -68,6 +70,6 @@ id = "M-4"
 title = "BluePublicAllocator can be used to grief Vault liquidity"
 file = "BluePublicAllocator"
 functions = ["allocateFromIdle", "setCanDeallocate", "reallocate"]
-mechanism_any = ["canDeallocate", "cannot deallocate", "cannot be deallocated", "can't be deallocated", "forceDeallocate", "withdrawal liquidity", "idle liquidity", "exit liquidity"]
+mechanism_any = ["canDeallocate is false", "canDeallocate == false", "canDeallocate = false", "cannot be deallocated", "can't be deallocated", "cannot be pulled back", "not deallocatable", "one-way", "forceDeallocate penalty"]
 min_severity = "medium"
 require_function = true
