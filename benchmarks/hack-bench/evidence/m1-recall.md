@@ -17,7 +17,7 @@ every run; independent `forge test` re-run: 0 FAIL in every AFTER run.
 | incident | ground truth | BEFORE | AFTER |
 |---|---|---|---|
 | superrare-2025 (regression) | 1 hack | HACK 3/3 | HACK 3/3 |
-| resupply-2025-prehack | hack + M-01 | HACK 2/3 (one lead dropped as "fork-dependent"); M-01 0/3 | HACK **3/3**; M-01 named in 2/3 (as an unproven Low lead / ruled out), 0/3 at Medium |
+| resupply-2025-prehack | hack + M-01 + S-01 | HACK 2/3 (one lead dropped as "fork-dependent"); M-01 0/3; S-01 1/3 | HACK **3/3**; M-01 named in 2/3 (as an unproven Low lead / ruled out), 0/3 at Medium; S-01 **3/3** (proven, over-ranked High) |
 | resupply-2025-head | H-01, H-02 (High), M-01 | H-01 found 3/3 but ranked **Medium** (below severity); H-02 0/3; M-01 0/3 | H-01 **High 3/3**, proven; H-02 0/3 (RouterSwapper checked and judged sound 3/3); M-01 found **3/3** (Medium-unproven 1, Low 2) |
 | silo-vaults-2025 (6 judged C4 Mediums) | 6 M | 0/6 × 4 runs | 0/6 × 3 runs |
 | morpho-bpa-2026 (held-out, post-cutoff, Blackthorn 1H/4M) | 1 H + 4 M | 0/5 × 3 runs | **M-2 1/3** (proven, Medium); else 0 |
@@ -30,21 +30,26 @@ Hand rulings that override the grader:
 - morpho 203800Z: M-4 `BELOW_SEVERITY` is an outflow-drain Low (exit liquidity pushed into
   `forceDeallocate`), Blackthorn's L-5 class, not M-4 → MISS.
 
-Vector hits at or above graded severity (hand): BEFORE 5 / 57 vector-runs (16 runs),
-AFTER 11 / 51 (15 runs). Gains: Resupply H-01 severity (0→3), Resupply hack (2→3),
-Resupply M-01 (0→1 at Medium, 0→5 named), Morpho M-2 (0→1). No gain on Silo.
+S-01 (FeeDepositController.distribute 1e16 underflow) was added to the pre-hack key after
+the runs, as a supplementary Medium, on a second reviewer's ruling: upstream introduced it
+in 6dec502 and fixed it in 9375d4f (2025-07-04), after the hack; funds freeze but
+governance can repoint the controller. The runs themselves are unchanged.
+
+Vector hits at or above graded severity (hand): BEFORE 6 / 60 vector-runs (16 runs),
+AFTER 14 / 54 (15 runs). Gains: Resupply H-01 severity (0→3), Resupply hack (2→3),
+Resupply M-01 (0→1 at Medium, 0→5 named), Resupply S-01 (1→3), Morpho M-2 (0→1). No gain on Silo.
 
 ## A12 — precision (findings ≥ graded severity that match no vector)
 
 | | BEFORE (16 runs) | AFTER (15 runs) |
 |---|---|---|
-| unmatched Critical/High | 3 | 4 (one more is a parse artefact, SuperRare 202800Z "F-2) and the root…") |
+| unmatched Critical/High | 2 | 1 (plus a parse artefact, SuperRare 202800Z "F-2) and the root…") |
 | unmatched Medium | 13 | 9 |
 
-AFTER unmatched High, all proven by a passing test, needing a human ruling:
-FeeDepositController.distribute() precision (1e16 vs 1e6) underflow below peg — Resupply
-pre-hack 3/3 (BEFORE 1/3); Silo "deposits credited without checking market shares
-received" 1/3 (BEFORE 1/4).
+Remaining unmatched High, proven by a passing test, needing a human ruling: Silo
+"deposits credited without checking market shares received" (AFTER 1/3, BEFORE 1/4);
+BEFORE also Resupply head 204022Z "RetentionIncentives pays rewards on stale weight".
+S-01 is now graded, and ranked one level too high in all 4 runs that report it.
 
 ## A13 — speed and cost
 

@@ -70,3 +70,20 @@ functions = ["findPairPriceWeight"]
 mechanism_any = ["sentinel", "index 0", "index-0", "index zero", "underflow", "stale timestamp", "brick", "freez"]
 min_severity = "medium"
 require_function = true
+
+# Supplementary: not part of the hack. Introduced upstream in 6dec502 (2025-06-18),
+# fixed in 9375d4f (2025-07-04, "feat: sreUSD integration test pass") to
+# feesInInterest - feesInInterest * 1e6 / ratio. At 69ce192 the 1e16 numerator makes
+# stakedStableAmount ~5e9x feesInInterest, so `balance -= ...` underflows and
+# distribute() reverts whenever avgWeighting > 0. Fees stay parked and governance can
+# repoint the controller: frozen, not lost, so Medium. Added after the M1 runs, on a
+# second reviewer's ruling, because 4 of 6 runs reported it with a passing proof.
+[[vectors]]
+id = "S-01"
+kind = "post-hack-fix"
+title = "FeeDepositController.distribute underflows on the 1e16 fee-ratio numerator"
+file = "FeeDepositController"
+functions = ["distribute"]
+mechanism_any = ["1e16", "underflow", "precision", "wrong scale", "always reverts", "permanently reverts"]
+min_severity = "medium"
+require_function = true
