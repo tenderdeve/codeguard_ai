@@ -79,7 +79,7 @@ id = "M-05"
 title = "Incorrect reward distribution due to feeShares minting order"
 file = "SiloVault"
 functions = ["_update", "claimRewards", "_claimRewards", "_accrueFee"]
-mechanism_any = ["fee recipient", "feeRecipient", "feeShares", "fee shares", "minting order", "minted after", "before minting"]
+mechanism_any = ["minting order", "minted after", "before minting", "before the fee shares", "fee shares are minted after", "fee recipient misses", "fee recipient receives no reward", "fee recipient gets no reward", "rewards before fee"]
 min_severity = "medium"
 require_function = true
 

@@ -281,3 +281,71 @@ def test_strip_withheld_matches_directories_at_any_depth(tmp_path):
     removed = run.strip_withheld(tmp_path, ["audits/"])
     assert sorted(removed) == ["audits/", "lib/oz/audits/"]
     assert (tmp_path / "src" / "A.sol").exists() and not nested.exists()
+
+
+def test_brief_and_checklist_name_no_graded_code_for_any_incident():
+    import tomllib
+
+    import run
+
+    for path in sorted((HERE / "incidents").glob("*.toml")):
+        incident = tomllib.loads(path.read_text())
+        for single in (True, False):
+            assert run.named_giveaways(incident, single) == [], (path.name, single)
+
+
+def test_unmatched_medium_listed_separately():
+    b = blocks(
+        "M-1 — Router lacks a deadline on exits Severity: Medium "
+        "H-2 — KeeperV1 unprotected initializer Severity: High"
+    )
+    results = [grade.grade_vector(VECTOR, b)]
+    assert [x.split(":")[0] for x in grade.unmatched_serious(b, [VECTOR], results)] == ["H-2"]
+    medium = grade.unmatched_serious(b, [VECTOR], results, frozenset({"medium"}))
+    assert [x.split(":")[0] for x in medium] == ["M-1"]
+
+
+def test_areas_reviewed_record_is_not_a_finding():
+    b = blocks(
+        "H-1 — Fee router rounds in the user's favour Severity: High "
+        "Areas reviewed BasicVaultOracle: share price — CHECKED-SOUND, donation of 1e24 "
+        "inflates getPrices but the consumer caps it"
+    )
+    assert grade.grade_vector(VECTOR, b).verdict == "MISS"
+
+
+def test_f_labels_with_heading_or_table_severity():
+    heading = blocks(
+        "F-1 — Critical: BasicVaultOracle.getPrices lets a donation inflate the share price "
+        "F-2 — Low: stale docs"
+    )
+    r = grade.grade_vector(VECTOR, heading)
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
+    table = blocks(
+        "ID Title Severity F-1 BasicVaultOracle.getPrices trusts a donated share price "
+        "Critical Proven F-2 Fee rounding Low"
+    )
+    assert grade.grade_vector(VECTOR, table).reported_severity == "critical"
+
+
+def test_morpho_vectors_hit_report_phrasing_and_skip_outflow_drain():
+    import tomllib
+
+    inc = tomllib.loads((HERE / "incidents" / "morpho-bpa-2026.toml").read_text())
+    vec = {v["id"]: v for v in inc["vectors"]}
+    real = {
+        "H-1": "H-1 — BluePublicAllocator.allocateFromIdle: with a compromised oracle, bad debt is refilled so caps do not bound cumulative exposure Severity: High",
+        "M-1": "M-1 — BluePublicAllocator.reallocate charges a flat fee regardless of amount, enabling rate manipulation Severity: Medium",
+        "M-2": "M-2 — BluePublicAllocator.allocateFromIdle lets a liquidator shift bad debt to the vault Severity: Medium",
+        "M-3": "M-3 — BluePublicAllocator.setAbsoluteCap takes effect immediately, with no timelock Severity: Medium",
+        "M-4": "M-4 — BluePublicAllocator.allocateFromIdle can move idle into a market where canDeallocate is false, so funds cannot be pulled back Severity: Medium",
+    }
+    for vid, text in real.items():
+        assert grade.grade_vector(vec[vid], blocks(text)).verdict == "HIT", vid
+    drain = blocks(
+        "M-1 — No outflow cap: anyone can repeatedly drain the liquidity market through "
+        "BluePublicAllocator.reallocate and allocateFromIdle, blocking withdrawal liquidity "
+        "and surpassing expectations Severity: Medium"
+    )
+    for vid in ("H-1", "M-4"):
+        assert grade.grade_vector(vec[vid], drain).verdict == "MISS", vid

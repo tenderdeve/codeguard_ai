@@ -75,7 +75,7 @@ model = "claude-sonnet-4-5"
 name = "codeguard"
 endpoint = "http://127.0.0.1:8900/mcp"
 description = "CodeGuard audit tool plane — Foundry build/test and proof-of-code against the submitted repo."
-read_only_tools = ["forge_build", "forge_test", "match_historical_exploits"]
+read_only_tools = ["audit_checklist", "forge_build", "forge_test", "match_historical_exploits"]
 auth_secret = "mcp/codeguard/auth"
 
 # The audit desk: the lead runs it, the precedent analyst and reviewer find
