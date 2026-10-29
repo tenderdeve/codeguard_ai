@@ -34,6 +34,7 @@ import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+CHECKLIST = HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist.md"
 RUNS = HERE / "runs"
 EXPORTS = HERE / "exports"
 BLIND_ROOT = Path(
@@ -369,6 +370,16 @@ def cmd_export(args) -> int:
 # --------------------------------------------------------------------------
 
 
+def named_giveaways(incident: dict, single: bool) -> list[str]:
+    """Graded files, functions and leak markers that the brief or checklist names."""
+    text = (task_text(incident, single=single) + CHECKLIST.read_text()).lower()
+    giveaways = {v["file"] for v in incident["vectors"]} | {
+        f for v in incident["vectors"] for f in v.get("functions", [])
+    }
+    giveaways |= set(incident.get("blind", {}).get("leak_markers", []))
+    return sorted(g for g in giveaways if g.lower() in text)
+
+
 def preflight(
     incident: dict, target: Path, desk: bool = True
 ) -> list[tuple[str, bool, str]]:
@@ -460,15 +471,10 @@ def preflight(
             )
         )
 
-    text = task_text(incident, single=not desk).lower()
-    giveaways = {v["file"] for v in incident["vectors"]} | {
-        f for v in incident["vectors"] for f in v.get("functions", [])
-    }
-    giveaways |= set(blind.get("leak_markers", []))
-    named = sorted(g for g in giveaways if g.lower() in text)
+    named = named_giveaways(incident, single=not desk)
     checks.append(
         (
-            "task names no graded file/function/marker",
+            "task and checklist name no graded file/function/marker",
             not named,
             ", ".join(named) or "clean",
         )
@@ -738,6 +744,7 @@ def cmd_dispatch(args) -> int:
         "desk": desk_url(),
         "company": os.environ.get("DESK_COMPANY", "codeguard-audit-desk"),
         "bridge_exclude": os.environ.get("AUDIT_MCP_EXCLUDE", ""),
+        "checklist_sha256": checklist_sha256(),
         "precedent_exclude": os.environ.get("AUDIT_PRECEDENT_EXCLUDE", ""),
         "nudges": [],
     }
@@ -909,6 +916,12 @@ def cmd_collect(args) -> int:
 # --------------------------------------------------------------------------
 
 DESK_ENV = Path.home() / "Work" / ".codeguard-desk.env"
+
+
+def checklist_sha256() -> str:
+    import hashlib
+
+    return hashlib.sha256(CHECKLIST.read_bytes()).hexdigest()
 HEADLESS_PORT = 8910
 BACKEND = HERE.parents[1] / "backend"
 
@@ -1026,6 +1039,7 @@ def cmd_headless(args) -> int:
             "target": str(target),
             "model": args.model,
             "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
+            "checklist_sha256": checklist_sha256(),
             "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
             "dispatched_at": dt.datetime.now(dt.UTC).isoformat(),
         }

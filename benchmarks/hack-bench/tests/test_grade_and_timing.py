@@ -281,3 +281,34 @@ def test_strip_withheld_matches_directories_at_any_depth(tmp_path):
     removed = run.strip_withheld(tmp_path, ["audits/"])
     assert sorted(removed) == ["audits/", "lib/oz/audits/"]
     assert (tmp_path / "src" / "A.sol").exists() and not nested.exists()
+
+
+def test_brief_and_checklist_name_no_graded_code_for_any_incident():
+    import tomllib
+
+    import run
+
+    for path in sorted((HERE / "incidents").glob("*.toml")):
+        incident = tomllib.loads(path.read_text())
+        for single in (True, False):
+            assert run.named_giveaways(incident, single) == [], (path.name, single)
+
+
+def test_unmatched_medium_listed_separately():
+    b = blocks(
+        "M-1 — Router lacks a deadline on exits Severity: Medium "
+        "H-2 — KeeperV1 unprotected initializer Severity: High"
+    )
+    results = [grade.grade_vector(VECTOR, b)]
+    assert [x.split(":")[0] for x in grade.unmatched_serious(b, [VECTOR], results)] == ["H-2"]
+    medium = grade.unmatched_serious(b, [VECTOR], results, frozenset({"medium"}))
+    assert [x.split(":")[0] for x in medium] == ["M-1"]
+
+
+def test_areas_reviewed_record_is_not_a_finding():
+    b = blocks(
+        "H-1 — Fee router rounds in the user's favour Severity: High "
+        "Areas reviewed BasicVaultOracle: share price — CHECKED-SOUND, donation of 1e24 "
+        "inflates getPrices but the consumer caps it"
+    )
+    assert grade.grade_vector(VECTOR, b).verdict == "MISS"
