@@ -239,7 +239,6 @@ def unmatched_serious(
     levels: frozenset[str] = frozenset({"critical", "high"}),
 ) -> list[str]:
     matched_labels = {r.finding_label for r in results if r.finding_label}
-    files = [v["file"].lower() for v in vectors]
     seen, out = set(), []
     for b in blocks:
         if b.severity not in levels or b.label.startswith("#"):
@@ -247,10 +246,7 @@ def unmatched_serious(
         if b.label in matched_labels or b.label in seen:
             continue
         seen.add(b.label)
-        title = (b.own or b.text)[:160]
-        if any(f in title.lower() for f in files):
-            continue
-        out.append(f"{b.label}: {title}")
+        out.append(f"{b.label}: {(b.own or b.text)[:160]}")
     return out
 
 
