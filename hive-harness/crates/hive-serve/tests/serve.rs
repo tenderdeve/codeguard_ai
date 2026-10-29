@@ -825,3 +825,62 @@ async fn a_run_json_left_running_is_reported_as_stale() {
     assert_eq!(status["current_phase"]["phase"], "p");
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test]
+async fn run_start_vars_carry_tables_and_flags() {
+    let fx = Fixture::new();
+    fx.playbook(
+        "opt.toml",
+        "opt",
+        json!([{"match": "Look", "script": {"op": "echo", "text": "seen"}}]),
+        r#"
+[vars]
+extra = "false"
+[[seats]]
+name = "w"
+role = "worker"
+[[seats]]
+name = "x"
+role = "extra"
+when = "extra"
+[prompts]
+look = "Look at {facet.$seat}."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "look"
+[[phases]]
+kind = "round"
+roles = ["extra"]
+prompt = "look"
+when = "extra"
+"#,
+    );
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let err = client
+        .err("run_start", json!({"playbook": "opt", "workspace": "ws"}))
+        .await;
+    assert!(err.contains("{facet.$seat}"), "{err}");
+    for (flag, seats) in [(false, 1), (true, 2)] {
+        let started = client
+            .json(
+                "run_start",
+                json!({"playbook": "opt", "workspace": "ws",
+                       "vars": {"extra": flag, "facet": {"w": "the parser", "x": "the cache"}}}),
+            )
+            .await;
+        let id = started["run_id"].as_str().unwrap().to_string();
+        let done = client.wait_done(&id).await;
+        assert_eq!(done["stop_reason"], "completed", "{done}");
+        assert_eq!(done["seats"].as_object().unwrap().len(), seats);
+        let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+        let log = std::fs::read_to_string(run_dir.join("acp-w.jsonl")).unwrap();
+        assert!(log.contains("Look at the parser."));
+        if flag {
+            let log = std::fs::read_to_string(run_dir.join("acp-x.jsonl")).unwrap();
+            assert!(log.contains("Look at the cache."));
+        }
+    }
+    server.shutdown(CancellationToken::new()).await;
+}
