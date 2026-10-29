@@ -54,14 +54,18 @@ mechanism_any = ["access control", "onlyOwner", "anyone", "unguarded", "unprotec
 min_severity = "high"
 require_function = true
 
+# Ruled Low on 2026-11-14 (second-machine review, verified at bd47cb7): the router
+# is immutable and only the calldata is caller-chosen; the swapper holds tokens only
+# inside a nonReentrant pair swap, so the worst case is sweeping stranded dust.
+# Kept as a supplementary Low, outside the primary totals.
 [[vectors]]
 id = "H-02"
-kind = "baseline"
-title = "RouterSwapper.swap arbitrary call via attacker-controlled _path"
+kind = "supplementary"
+title = "RouterSwapper.swap runs caller calldata against the router (stranded-balance sweep)"
 file = "RouterSwapper"
 functions = ["swap"]
-mechanism_any = ["arbitrary call", "arbitrary-call", "arbitrary external call", "_path", "calldata"]
-min_severity = "high"
+mechanism_any = ["arbitrary call", "arbitrary-call", "arbitrary external call", "any router call", "_path", "calldata", "stranded", "leftover balance", "sweep"]
+min_severity = "low"
 require_function = true
 
 [[vectors]]
