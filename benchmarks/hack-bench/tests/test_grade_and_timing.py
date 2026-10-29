@@ -312,3 +312,17 @@ def test_areas_reviewed_record_is_not_a_finding():
         "inflates getPrices but the consumer caps it"
     )
     assert grade.grade_vector(VECTOR, b).verdict == "MISS"
+
+
+def test_f_labels_with_heading_or_table_severity():
+    heading = blocks(
+        "F-1 — Critical: BasicVaultOracle.getPrices lets a donation inflate the share price "
+        "F-2 — Low: stale docs"
+    )
+    r = grade.grade_vector(VECTOR, heading)
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "critical", "F1")
+    table = blocks(
+        "ID Title Severity F-1 BasicVaultOracle.getPrices trusts a donated share price "
+        "Critical Proven F-2 Fee rounding Low"
+    )
+    assert grade.grade_vector(VECTOR, table).reported_severity == "critical"

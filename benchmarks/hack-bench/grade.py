@@ -30,6 +30,8 @@ SECTION = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL)\b")
 FINDING_ID = re.compile(r"(?<![A-Za-z0-9])([CHMLI])-\s?(\d{1,2})(?![\d])")
 NUMBERED_ITEM = re.compile(r"(?<=\s)(\d{1,2})\.\s+(?=src/|`?src/)")
 FINDING_WORD = re.compile(r"\bFinding\s+#?(\d{1,2})\b")
+F_LABEL = re.compile(r"(?<![A-Za-z0-9])F-\s?(\d{1,2})(?![\d])")
+SEVERITY_WORD = re.compile(r"\b(Critical|High|Medium|Low|Informational)\b", re.I)
 SEVERITY_LINE = re.compile(
     r"Severity\s*[:\-]\s*(Critical|High|Medium|Low|Info\w*)", re.I
 )
@@ -113,6 +115,18 @@ def split_blocks(text: str) -> list[Block]:
             (
                 m.start(),
                 f"F{m.group(1)}",
+                "informational" if level and level.startswith("info") else level,
+            )
+        )
+    for m in F_LABEL.finditer(text):
+        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400) or SEVERITY_WORD.search(
+            text, m.end(), m.end() + 200
+        )
+        level = sev.group(1).lower() if sev else None
+        anchors.append(
+            (
+                m.start(),
+                f"F{int(m.group(1))}",
                 "informational" if level and level.startswith("info") else level,
             )
         )
