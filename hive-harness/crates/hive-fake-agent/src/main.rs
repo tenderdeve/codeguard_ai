@@ -23,7 +23,7 @@
 //! With `HIVE_FAKE_DUMP=<file>` it writes `{"mcpServers", "env"}` to that file
 //! on `session/new`, `env` holding the variables named in the comma-separated
 //! `HIVE_FAKE_DUMP_ENV`. With `HIVE_FAKE_NEW_ERROR` set, `session/new` fails
-//! with a message naming the first MCP server's URL.
+//! with a message naming the last MCP server's URL.
 //!
 //! With `HIVE_FAKE_SCRIPT=<file>` a prompt that is not itself a JSON script is
 //! matched against the rules in that file, a JSON array of
@@ -263,7 +263,10 @@ fn handle(state: &Shared, out: &Out, message: Value) {
             }
             if std::env::var_os("HIVE_FAKE_NEW_ERROR").is_some() {
                 let url = params
-                    .pointer("/mcpServers/0/url")
+                    .get("mcpServers")
+                    .and_then(Value::as_array)
+                    .and_then(|servers| servers.last())
+                    .and_then(|server| server.get("url"))
                     .and_then(Value::as_str)
                     .unwrap_or("none");
                 out.send(json!({"jsonrpc": "2.0", "id": id,
