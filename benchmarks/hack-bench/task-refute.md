@@ -28,6 +28,15 @@ For every candidate that holds:
     <severity>". Drop a lead only when the code or a mocked test shows it cannot
     happen, and say why.
 
+Reviewer severities are opinions, not evidence: ignore them and rank each candidate
+from its trigger and impact alone.
+
+Before you rank any candidate Low, or drop it, argue its side: write the strongest
+case for the higher severity (who triggers it, who loses, how much). Keep the lower
+rating only if you can quote the line or give the numbers that break that case; if
+you cannot, rank it at the higher severity. A role being trusted does not break the
+case when a user or an outsider still loses value through it.
+
 Rank by impact and by who can trigger it, not by how unusual the setup is:
   - Medium at least: anyone, or normal operation, can make a user lose value or
     leave a user operation reverting or misrouted; a user receives less than the
