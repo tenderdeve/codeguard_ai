@@ -14,7 +14,14 @@ Use trace_calls to see what runs before what across helpers and inherited hooks.
 Reason from the code; do not assume the protocol is correct. Do not write proofs or
 a report.
 
+Do not stop at the first guard you find: when a check exists, ask what it is
+measured on and what still gets through it.
+
 Your final message is your notes, under 1500 words, in exactly these sections:
+
+## FUNCTIONS
+Every external or public state-changing function in scope, one line each: who can
+call it, and which of your classes apply.
 
 ## FOUND
 Each: title; severity you would give; file, function and line; the trigger as a

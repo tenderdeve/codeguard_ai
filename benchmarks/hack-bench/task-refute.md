@@ -11,7 +11,10 @@ combine it, prove what holds, and write the report. Call audit_checklist first.
    user can lose value or be blocked.
 2. Combine notes that touch the same function or flow: an ordering note and an
    integration note can be one bug. Use trace_calls to settle what runs first.
-3. Confirm or refute every FOUND and LEAD from the code.
+3. Confirm or refute every FOUND and LEAD from the code. Refuting needs a quoted
+   line on the attack path or numbers, not "unlikely". When two or more reviewers
+   flag the same area, or the same root cause holds in another contract, treat it
+   as a finding.
 
 For every candidate that holds:
   - call match_historical_exploits with a plain-language hypothesis of the bug class,
