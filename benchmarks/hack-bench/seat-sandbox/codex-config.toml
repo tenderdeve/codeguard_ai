@@ -2,7 +2,7 @@
 # $HACKBENCH_CODEX_HOME/config.toml; launch the desk with CODEX_HOME set to it.
 # No network from commands, no web search, no ChatGPT connectors, and never asks
 # to escalate (the desk auto-approves whatever a seat asks for).
-model = "gpt-5.6-sol"
+model = "gpt-6-astra"
 model_reasoning_effort = "xhigh"
 approval_policy = "never"
 sandbox_mode = "workspace-write"
