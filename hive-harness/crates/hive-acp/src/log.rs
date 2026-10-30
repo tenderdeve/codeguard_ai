@@ -104,4 +104,35 @@ mod tests {
         assert!(!text.contains("s3cr"), "{text}");
         assert_eq!(text.matches(crate::REDACTED).count(), 2, "{text}");
     }
+
+    #[test]
+    fn secrets_are_redacted_inside_strings_only_longest_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = FrameLog::open(dir.path().join("log.jsonl"))
+            .unwrap()
+            .with_secrets(vec![
+                "200000".into(),
+                "abcdef".into(),
+                "abcdefgh".into(),
+                "params".into(),
+            ]);
+        log.frame(
+            "in",
+            &serde_json::json!({"params": {"tokens": 200000, "s": "x abcdefgh y",
+                                           "n": "200000", "t": "abcdef!"}}),
+        );
+        log.line("err", "stderr abcdefgh");
+        let text = std::fs::read_to_string(dir.path().join("log.jsonl")).unwrap();
+        let rows: Vec<Value> = text
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}")))
+            .collect();
+        let p = &rows[0]["params"];
+        assert_eq!(p["tokens"], 200000);
+        assert_eq!(p["s"], "x [REDACTED] y");
+        assert_eq!(p["n"], "[REDACTED]");
+        assert_eq!(p["t"], "[REDACTED]!");
+        assert_eq!(rows[1]["line"], "stderr [REDACTED]");
+        assert!(!text.contains("gh"), "{text}");
+    }
 }
