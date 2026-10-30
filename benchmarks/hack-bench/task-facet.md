@@ -24,7 +24,7 @@ Every external or public state-changing function in scope, one line each: who ca
 call it, and which of your classes apply.
 
 ## FOUND
-Each: title; severity you would give; file, function and line; the trigger as a
+Each: title; file, function and line; the trigger as a
 numbered sequence of calls; the impact, with numbers where you have them.
 
 ## LEADS
