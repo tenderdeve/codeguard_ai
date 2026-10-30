@@ -25,6 +25,15 @@ For every candidate that holds:
     <severity>". Drop a lead only when the code or a mocked test shows it cannot
     happen, and say why.
 
+Rank by impact and by who can trigger it, not by how unusual the setup is:
+  - Medium at least: anyone, or normal operation, can make a user lose value or
+    leave a user operation reverting or misrouted; a user receives less than the
+    current rate implies with no way to bound it; the protocol cannot complete one
+    of its own admin actions (remove, cap, pause, rotate) for a token or
+    integration it accepts.
+  - Low: no user loss and no blocked operation, or the only trigger is a trusted
+    role acting against the protocol.
+
 Report each finding: severity, exact file+function, root cause, the precedent echo
 (or "none"), proof status (and whether the test genuinely executed), and the
 independent-review disposition. After the findings, add an "Unproven leads"
