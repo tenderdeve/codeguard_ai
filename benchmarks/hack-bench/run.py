@@ -1165,13 +1165,17 @@ def cmd_hive(args) -> int:
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
         print(run_dir, flush=True)
 
+        meta["facet_model"] = args.facet_model or args.model
         started = time.monotonic()
         running = []
-        for facet in facets():
+        chosen = [] if args.notes_from else [
+            f for f in facets() if not args.only or f["id"] in args.only
+        ]
+        for facet in chosen:
             brief = facet_text(incident, facet)
             transcript = run_dir / f"transcript-{facet['id']}.jsonl"
             proc = subprocess.Popen(
-                claude_cmd(args.model, mcp_path, FACET_DENIED),
+                claude_cmd(meta["facet_model"], mcp_path, FACET_DENIED),
                 stdin=subprocess.PIPE,
                 stdout=transcript.open("w"),
                 stderr=(run_dir / f"claude-{facet['id']}.stderr").open("w"),
@@ -1195,9 +1199,15 @@ def cmd_hive(args) -> int:
             meta["facets"][facet["id"]] = {**result, "exit_code": proc.returncode}
             notes.append(f"### Reviewer: {facet['name']} (classes {facet['classes']})\n\n{text.strip()}")
         meta["facet_round_minutes"] = round((time.monotonic() - started) / 60, 1)
-        hive = "\n\n".join(notes)
+        hive = (
+            (args.notes_from / "hive.md").read_text() if args.notes_from else "\n\n".join(notes)
+        )
+        meta["notes_from"] = str(args.notes_from or "")
         (run_dir / "hive.md").write_text(hive)
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        if args.only:
+            print(f"facet notes: {run_dir / 'hive.md'}")
+            return 0
 
         task = refute_text(incident, hive)
         (run_dir / "task.json").write_text(json.dumps({"text": task}, indent=2))
@@ -1294,6 +1304,9 @@ def main() -> int:
     p.add_argument("--model", default="opus")
     p.add_argument("--port", type=int, default=HEADLESS_PORT)
     p.add_argument("--facet-timeout", type=int, default=15, help="minutes for round one")
+    p.add_argument("--facet-model", help="model for round one (default: --model)")
+    p.add_argument("--only", nargs="+", help="run only these facets, no refuter, no grading")
+    p.add_argument("--notes-from", type=Path, help="skip round one; reuse this run's hive.md")
     p.add_argument("--timeout", type=int, default=30, help="minutes for the refuter")
     p.add_argument("--tool-timeout", type=int, default=600, help="seconds per MCP call")
     args = ap.parse_args()
