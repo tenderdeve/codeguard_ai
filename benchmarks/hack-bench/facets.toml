@@ -9,7 +9,8 @@ focus = """For every external or public function that changes state, and for eve
 - has every accumulator this step reads (interest, fees, rewards, total supply, total assets) been brought up to date first?
 - is a claim created before a distribution that should exclude it, or after one that should include it?
 - does any path that moves balances (holder-to-holder sends included) skip an accrual or checkpoint that the entry and exit paths perform?
-- can value recognized in one step be captured by entering just before it?"""
+- can value recognized in one step be captured by entering just before it?
+Then write the entry, exit and holder-to-holder sequences side by side and list every step (accrual, fee-claim creation, checkpoint, notification) present in one and missing from another. For every checkpoint or distributor that reads a supply or balance, name the exact value it reads at that moment (before or after pending fee claims are created, before or after the balance change) and the value it should read."""
 
 [[facets]]
 id = "integrations"
