@@ -53,6 +53,27 @@ result. Elsewhere (`env`, `vars`, prompts) `"@null"` stays a string.
     [roles.worker]
     meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
 
+Variables come from `[vars]`, then `--var-file <file>` (TOML or JSON; values are
+strings or tables; refused on unix if group or others can read it, so secrets never
+need the command line), then `--var k=v`. A table var serves per-seat lookups such as
+`{facet.$seat}`. String values in `mcp` entries and `env` values are templates too,
+rendered at seat launch from the globals, the seat's vars and `{name}`/`{role}`/`{model}`:
+
+    mcp = [{ type = "http", name = "bridge", url = "{bridge_url}",
+             headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
+
+An unknown variable there is a validation error. Values substituted for non-built-in
+variables (6+ characters) are redacted from `acp-*.jsonl`, `events.jsonl` and
+`run.json`; dry-run prints only mcp names and env keys.
+
+`when = "flag"` on a seat or phase (also `"{flag}"`, `"!flag"`) keeps it only when the
+variable is on (`true`, a non-zero number, or `true`/`yes`/`on`/`1`). Dropped seats and
+phases are listed by dry-run; a role whose seats are all off, and prompts only off
+phases use, do not fail or warn, but an enabled phase that needs an off seat is an
+error. `card_files = ["a.md", "b.md"]` joins files with a blank line in order; the
+most specific layer that sets `card`, `card_files` or `card_file` wins, and `<!-- -->`
+comments are stripped from every card before it is sent.
+
 Examples: `examples/review.toml` (independent review, challenge, discussion, judge)
 and `examples/episode.toml` (the Python episode shape in neutral wording).
 
@@ -60,7 +81,8 @@ and `examples/episode.toml` (the Python episode shape in neutral wording).
 
     cargo run -p hive-cli -- validate examples/review.toml
     cargo run -p hive-cli -- dry-run examples/review.toml
-    cargo run -p hive-cli -- run examples/review.toml --workspace <dir> [--brief "..."] [--var k=v] [--out runs/]
+    cargo run -p hive-cli -- run examples/review.toml --workspace <dir> [--brief "..."] [--var k=v] [--var-file vars.toml] [--out runs/]
+    cargo run -p hive-cli -- --version     # hive 0.1.0 (<git rev>[-dirty])
 
 A run directory (`<out>/<UTC stamp>-<name>/`) holds `room.jsonl`, `events.jsonl`
 (`{v, ts, t, phase, seat, event, fields}`), `timeline.json`, `acp-<seat>.jsonl`,
@@ -99,7 +121,7 @@ or, as a `session/new.mcpServers` entry,
 |---|---|---|
 | `playbook_list` | — | JSON list: `name`, `path`, `description`, `seats`, `phases`, `valid` (or `error`) for every `*.toml` declaring `hive.playbook/1` under the roots, 3 levels deep |
 | `playbook_validate` | `playbook` (name, or path under a root) | `{name, path, ok, errors, warnings}` |
-| `run_start` | `playbook`, `workspace`, `brief?`, `vars?` (object of strings) | `{run_id, run_dir}`; the run goes on in the background |
+| `run_start` | `playbook`, `workspace`, `brief?`, `vars?` (object: strings, flags, tables) | `{run_id, run_dir}`; the run goes on in the background |
 | `run_status` | `run_id` | `running`, `stop_reason`, `error`, `current_phase`, `phases_done`, per-seat `turns`/`cost_usd`/`alive`/..., `total_cost_usd`, `elapsed_secs`, `cancel` once asked; `stale` when a run.json was left `running` by a process that died |
 | `run_events` | `run_id`, `since?` (rows already read, 0), `max_chars?` (default 40000) | raw `events.jsonl` rows, then `MORE: ... since=N`, `END of events.` or, while running, `END of events so far` |
 | `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json` |
