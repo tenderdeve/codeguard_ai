@@ -1122,9 +1122,9 @@ impl Episode<'_> {
                 "report": report,
             },
         });
-        let text = self
-            .tel
-            .redact(&serde_json::to_string_pretty(&doc).unwrap_or_default());
+        let mut doc = doc;
+        self.tel.redact_json(&mut doc);
+        let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
         static WRITES: AtomicU64 = AtomicU64::new(0);
         let n = WRITES.fetch_add(1, Ordering::Relaxed);
         let tmp = self.dir.join(format!(".run.json.{n}.tmp"));
