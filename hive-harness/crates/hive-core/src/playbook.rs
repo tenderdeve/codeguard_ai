@@ -1,7 +1,7 @@
 //! The `hive.playbook/1` schema: seats, roles, prompt templates and an
 //! ordered list of phases, loaded from TOML.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
@@ -357,6 +357,9 @@ pub struct Playbook {
     pub disabled_seats: Vec<SeatSpec>,
     /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
     pub disabled_phases: Vec<PhaseSpec>,
+    /// Variables supplied at bind time (var file, `--var`, a client); their
+    /// values are secrets once rendered into `mcp` or `env`.
+    pub bound: BTreeSet<String>,
 }
 
 /// Whether the flag expression `when` is on: a variable name, optionally
@@ -502,12 +505,14 @@ impl Playbook {
             phase_errors,
             disabled_seats: Vec::new(),
             disabled_phases: Vec::new(),
+            bound: BTreeSet::new(),
         })
     }
 
     /// Adds `vars` (over `[vars]`) and drops the seats and phases whose
     /// `when` flag is off. Call once, before validating and running.
     pub fn bind(mut self, vars: BTreeMap<String, Value>) -> Self {
+        self.bound.extend(vars.keys().cloned());
         self.vars.extend(vars);
         let on = |when: &Option<String>| when.as_deref().is_none_or(|w| flag_on(&self.vars, w));
         let (seats, off): (Vec<SeatSpec>, Vec<SeatSpec>) = std::mem::take(&mut self.seats)
@@ -526,6 +531,43 @@ impl Playbook {
 
     pub fn seat(&self, name: &str) -> Option<&SeatSpec> {
         self.seats.iter().find(|s| s.name == name)
+    }
+
+    /// The values run-time vars put into the seats' `mcp` and `env`.
+    pub fn launch_secrets(&self) -> Vec<String> {
+        self.launch_secrets_with(&self.vars, &self.bound)
+    }
+
+    /// [`Playbook::launch_secrets`] with explicit globals and secret roots.
+    pub fn launch_secrets_with(
+        &self,
+        globals: &BTreeMap<String, Value>,
+        roots: &BTreeSet<String>,
+    ) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for spec in &self.seats {
+            let mut seat = self.resolve(spec);
+            let mut vars: BTreeMap<String, Value> = seat
+                .vars
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            vars.insert("name".into(), Value::String(seat.name.clone()));
+            vars.insert("role".into(), Value::String(seat.role.clone()));
+            if let Some(model) = &seat.model {
+                vars.insert("model".into(), Value::String(model.clone()));
+            }
+            let ctx = Context::new()
+                .layer(globals.clone())
+                .layer(vars)
+                .for_seat(&spec.name);
+            for value in seat.render_launch(&ctx, roots) {
+                if !out.contains(&value) {
+                    out.push(value);
+                }
+            }
+        }
+        out
     }
 
     /// `id`, or `<kind><index>` when the phase has none.
@@ -744,39 +786,37 @@ pub struct ResolvedSeat {
     pub vars: BTreeMap<String, String>,
 }
 
-/// Values shorter than this are not treated as secrets when redacting
-/// rendered `mcp`/`env` strings; they would blank out ordinary text.
-pub const MIN_SECRET_CHARS: usize = 6;
-
-fn render_strings(value: &mut Value, ctx: &Context, used: &mut Vec<String>) {
+fn render_strings(
+    value: &mut Value,
+    ctx: &Context,
+    secret_roots: &BTreeSet<String>,
+    used: &mut Vec<String>,
+) {
     match value {
-        Value::String(s) => *s = render_one(s, ctx, used),
-        Value::Array(items) => items.iter_mut().for_each(|v| render_strings(v, ctx, used)),
-        Value::Object(map) => map.values_mut().for_each(|v| render_strings(v, ctx, used)),
+        Value::String(s) => *s = render_one(s, ctx, secret_roots, used),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|v| render_strings(v, ctx, secret_roots, used)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|v| render_strings(v, ctx, secret_roots, used)),
         _ => {}
     }
 }
 
-/// Built-in variables whose values are never treated as secrets.
-const PUBLIC_VARS: &[&str] = &[
-    "name",
-    "role",
-    "model",
-    "brief",
-    "workspace",
-    "playbook",
-    "roster",
-    "phase",
-];
-
-fn render_one(text: &str, ctx: &Context, used: &mut Vec<String>) -> String {
+fn render_one(
+    text: &str,
+    ctx: &Context,
+    secret_roots: &BTreeSet<String>,
+    used: &mut Vec<String>,
+) -> String {
     let template = Template::parse(text);
     for var in template.vars() {
-        if PUBLIC_VARS.contains(&var.root()) {
+        if !secret_roots.contains(var.root()) {
             continue;
         }
         let value = ctx.resolve(var);
-        if value.chars().count() >= MIN_SECRET_CHARS && !used.contains(&value) {
+        if !value.is_empty() && !used.contains(&value) {
             used.push(value);
         }
     }
@@ -813,15 +853,15 @@ pub fn launch_templates(seat: &ResolvedSeat) -> Vec<(String, Template)> {
 
 impl ResolvedSeat {
     /// Renders `{var}` in every string of the seat's `mcp` entries and in its
-    /// `env` values. Returns the values substituted for non-built-in
-    /// variables (at least [`MIN_SECRET_CHARS`] long) so records can redact them.
-    pub fn render_launch(&mut self, ctx: &Context) -> Vec<String> {
+    /// `env` values. Returns the values substituted for variables whose root
+    /// is in `secret_roots` (the run-time vars), so records can redact them.
+    pub fn render_launch(&mut self, ctx: &Context, secret_roots: &BTreeSet<String>) -> Vec<String> {
         let mut used = Vec::new();
         for entry in &mut self.mcp {
-            render_strings(entry, ctx, &mut used);
+            render_strings(entry, ctx, secret_roots, &mut used);
         }
         for value in self.env.values_mut() {
-            *value = render_one(value, ctx, &mut used);
+            *value = render_one(value, ctx, secret_roots, &mut used);
         }
         used
     }
@@ -1034,7 +1074,8 @@ role = "worker"
             .set("tok", "long-secret")
             .set("name", "a")
             .set("role", "worker");
-        let mut used = seat.render_launch(&ctx);
+        let roots = BTreeSet::from(["base".to_string(), "tok".to_string()]);
+        let mut used = seat.render_launch(&ctx, &roots);
         used.sort();
         assert_eq!(seat.mcp[0]["url"], "http://x/a");
         assert_eq!(seat.mcp[0]["headers"][0]["value"], "Bearer long-secret");

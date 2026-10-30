@@ -150,6 +150,8 @@ struct Episode<'a> {
     vars: Mutex<BTreeMap<String, Value>>,
     ledger: Mutex<Option<(LedgerSpec, Vec<Value>)>>,
     report: Mutex<Option<(String, PathBuf, String)>>,
+    /// Variables whose values are secrets once rendered into `mcp`/`env`.
+    secret_roots: BTreeSet<String>,
 }
 
 /// Runs `playbook` to completion, until `stop` is cancelled, or until a
@@ -209,6 +211,8 @@ pub async fn run(
     );
     vars.insert("playbook".into(), Value::String(pb.name.clone()));
     vars.insert("roster".into(), pb.roster());
+    let secret_roots: BTreeSet<String> = pb.bound.iter().chain(opts.vars.keys()).cloned().collect();
+    tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
     let episode = Episode {
         pb,
         dir: dir.clone(),
@@ -219,6 +223,7 @@ pub async fn run(
         vars: Mutex::new(vars),
         ledger: Mutex::new(None),
         report: Mutex::new(None),
+        secret_roots,
         opts,
     };
     episode.write_run_json(StopReason::Running, None, None);
@@ -242,7 +247,7 @@ pub async fn run(
     };
     let (reason, error) = match outcome {
         Ok(()) => (StopReason::Completed, None),
-        Err((reason, error)) => (reason, error),
+        Err((reason, error)) => (reason, error.map(|e| episode.tel.redact(&e))),
     };
     if reason == StopReason::Interrupted {
         episode.tel.event("", None, "interrupted", Value::Null);
@@ -316,13 +321,14 @@ impl Episode<'_> {
 
     async fn open(&self, slot: &Slot) -> Result<(), String> {
         let mut launch = slot.seat.clone();
-        let secrets = launch.render_launch(&self.seat_ctx(&launch.name, &[], None));
+        let secrets =
+            launch.render_launch(&self.seat_ctx(&launch.name, &[], None), &self.secret_roots);
         self.tel.add_secrets(&secrets);
         let s = &launch;
         let run = &self.pb.defaults.run;
         let mut config = SeatConfig::new(&s.name, s.launch.argv(), &self.dir);
         config.env = s.env.clone();
-        config.secrets = secrets;
+        config.secrets = self.tel.secret_values();
         config.cancel_grace = secs(run.cancel_grace.unwrap_or(30.0));
         config.kill_grace = secs(run.kill_grace.unwrap_or(10.0));
         config.startup_timeout = secs(run.startup_timeout.unwrap_or(120.0));
