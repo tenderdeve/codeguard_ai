@@ -1121,7 +1121,9 @@ def cmd_headless(args) -> int:
             (run_dir / "final-message.md").write_text(meta.pop("final_text"))
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
     finally:
+        (run_dir / "mcp.json").unlink(missing_ok=True)
         bridge.terminate()
+        bridge.wait()
     args.run_dir = run_dir
     return cmd_collect(args)
 
@@ -1145,6 +1147,7 @@ def cmd_hive(args) -> int:
     run_dir.mkdir(parents=True)
     shutil.copy(args.incident, run_dir / "incident.toml")
     bridge, env = start_bridge(incident, target, args.port, run_dir / "bridge.log")
+    running: list = []
     try:
         if not print_checks(preflight(incident, target, desk=False)):
             print("preflight failed — not running", file=sys.stderr)
@@ -1167,7 +1170,6 @@ def cmd_hive(args) -> int:
 
         meta["facet_model"] = args.facet_model or args.model
         started = time.monotonic()
-        running = []
         chosen = [] if args.notes_from else [
             f for f in facets() if not args.only or f["id"] in args.only
         ]
@@ -1211,23 +1213,29 @@ def cmd_hive(args) -> int:
 
         task = refute_text(incident, hive)
         (run_dir / "task.json").write_text(json.dumps({"text": task}, indent=2))
-        with (run_dir / "transcript.jsonl").open("w") as out:
-            done = subprocess.run(
-                claude_cmd(args.model, mcp_path),
-                input=task,
-                text=True,
-                cwd=target,
-                env=child_env,
-                stdout=out,
-                stderr=(run_dir / "claude.stderr").open("w"),
-                timeout=args.timeout * 60,
-            )
+        with (
+            (run_dir / "transcript.jsonl").open("w") as out,
+            (run_dir / "claude.stderr").open("w") as err,
+        ):
+            try:
+                exit_code = subprocess.run(
+                    claude_cmd(args.model, mcp_path),
+                    input=task,
+                    text=True,
+                    cwd=target,
+                    env=child_env,
+                    stdout=out,
+                    stderr=err,
+                    timeout=args.timeout * 60,
+                ).returncode
+            except subprocess.TimeoutExpired:
+                exit_code = "timeout"
         refuter = headless_result(run_dir / "transcript.jsonl")
         if refuter.get("final_text"):
             (run_dir / "final-message.md").write_text(refuter.pop("final_text"))
         refuter.pop("final_text", None)
-        meta["refuter"] = {**refuter, "exit_code": done.returncode}
-        meta["exit_code"] = done.returncode
+        meta["refuter"] = {**refuter, "exit_code": exit_code}
+        meta["exit_code"] = exit_code
         meta["finished_at"] = dt.datetime.now(dt.UTC).isoformat()
         meta["duration_minutes"] = round((time.monotonic() - started) / 60, 1)
         costs = [f.get("total_cost_usd") or 0 for f in meta["facets"].values()]
@@ -1242,7 +1250,13 @@ def cmd_hive(args) -> int:
         meta["tool_calls"] = calls
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
     finally:
+        for _, proc, _ in running:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        (run_dir / "mcp.json").unlink(missing_ok=True)
         bridge.terminate()
+        bridge.wait()
     args.run_dir = run_dir
     return cmd_collect(args)
 
