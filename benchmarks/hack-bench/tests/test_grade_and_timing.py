@@ -349,6 +349,12 @@ def test_morpho_vectors_hit_report_phrasing_and_skip_outflow_drain():
     )
     for vid in ("H-1", "M-4"):
         assert grade.grade_vector(vec[vid], drain).verdict == "MISS", vid
+    penalty_exit = blocks(
+        "M-1: Anyone can empty the vault's liquidity market or idle balance, so withdrawals "
+        "revert and users pay the forceDeallocate penalty Severity: Medium Location: "
+        "BluePublicAllocator.reallocate and allocateFromIdle"
+    )
+    assert grade.grade_vector(vec["M-4"], penalty_exit).verdict == "MISS"
 
 
 def test_hive_briefs_render_and_facets_cannot_prove_or_report():
