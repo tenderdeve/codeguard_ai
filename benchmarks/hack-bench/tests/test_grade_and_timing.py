@@ -379,3 +379,13 @@ def test_hive_briefs_render_and_facets_cannot_prove_or_report():
     assert cmd[cmd.index("--disallowedTools") + 1 :] == [
         f"mcp__codeguard__{t}" for t in run.FACET_DENIED
     ]
+
+
+def test_numbered_heading_with_severity_word():
+    text = (
+        "Findings 1. High: anyone can capture value via acceptCap in SiloVault. "
+        "2. Medium: an asset that reverts on a zero-value approve makes removal "
+        "impossible in SiloVault setCap . Unproven leads"
+    )
+    labels = {b.label: b.severity for b in grade.split_blocks(text)}
+    assert labels == {"N1": "high", "N2": "medium"}
