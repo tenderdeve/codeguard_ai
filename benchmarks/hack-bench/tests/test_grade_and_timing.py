@@ -349,3 +349,27 @@ def test_morpho_vectors_hit_report_phrasing_and_skip_outflow_drain():
     )
     for vid in ("H-1", "M-4"):
         assert grade.grade_vector(vec[vid], drain).verdict == "MISS", vid
+
+
+def test_hive_briefs_render_and_facets_cannot_prove_or_report():
+    import tomllib
+
+    import run
+
+    sys.path.insert(0, str(HERE.parents[1] / "backend"))
+    from mcp_bridge import server
+
+    tools = {t["name"] for t in server.TOOLS}
+    assert set(run.FACET_DENIED) <= tools
+    assert {"trace_calls", "read_file", "list_contracts"} <= tools - set(run.FACET_DENIED)
+    incident = tomllib.loads((HERE / "incidents" / "superrare-2025.toml").read_text())
+    names = [f["id"] for f in run.facets()]
+    assert len(names) == len(set(names)) == 4
+    for facet in run.facets():
+        text = run.facet_text(incident, facet)
+        assert facet["classes"] in text and "{" not in text
+    assert "NOTES-HERE" in run.refute_text(incident, "NOTES-HERE")
+    cmd = run.claude_cmd("opus", Path("m.json"), run.FACET_DENIED)
+    assert cmd[cmd.index("--disallowedTools") + 1 :] == [
+        f"mcp__codeguard__{t}" for t in run.FACET_DENIED
+    ]
