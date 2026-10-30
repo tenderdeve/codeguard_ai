@@ -12,7 +12,7 @@ use crate::redact::{redact_bearer, redact_value};
 pub struct FrameLog {
     path: PathBuf,
     file: Mutex<File>,
-    secrets: Vec<String>,
+    secrets: Secrets,
 }
 
 impl FrameLog {
@@ -22,14 +22,14 @@ impl FrameLog {
         Ok(Self {
             path,
             file: Mutex::new(file),
-            secrets: Vec::new(),
+            secrets: Secrets::default(),
         })
     }
 
-    /// Also replaces each of `secrets` (non-empty literals) wherever it
-    /// appears in a logged row.
+    /// Also replaces each of `secrets` (non-empty literals) inside the
+    /// string values of every logged row.
     pub fn with_secrets(mut self, secrets: Vec<String>) -> Self {
-        self.secrets = secrets.into_iter().filter(|s| !s.is_empty()).collect();
+        self.secrets = Secrets::new(secrets);
         self
     }
 
@@ -62,7 +62,9 @@ impl FrameLog {
     }
 
     fn write(&self, row: &Value) {
-        let mut line = redact_literals(&row.to_string(), &self.secrets);
+        let mut row = row.clone();
+        self.secrets.redact_json(&mut row);
+        let mut line = row.to_string();
         line.push('\n');
         let mut file = self.file.lock().unwrap_or_else(|e| e.into_inner());
         // A full disk must not take the seat down with it.
@@ -70,19 +72,55 @@ impl FrameLog {
     }
 }
 
-/// `text` with every JSON-escaped occurrence of each secret replaced.
-pub fn redact_literals(text: &str, secrets: &[String]) -> String {
-    let mut out = text.to_string();
-    for secret in secrets {
-        let escaped = serde_json::to_string(secret).unwrap_or_default();
-        let inner = &escaped[1..escaped.len().saturating_sub(1).max(1)];
-        for needle in [secret.as_str(), inner] {
-            if !needle.is_empty() && out.contains(needle) {
-                out = out.replace(needle, crate::REDACTED);
+/// Secret literals, longest first so one that contains another is
+/// replaced whole.
+#[derive(Debug, Clone, Default)]
+pub struct Secrets(Vec<String>);
+
+impl Secrets {
+    pub fn new(values: impl IntoIterator<Item = String>) -> Self {
+        let mut list: Vec<String> = values.into_iter().filter(|s| !s.is_empty()).collect();
+        list.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+        list.dedup();
+        Self(list)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn values(&self) -> &[String] {
+        &self.0
+    }
+
+    /// `text` with every secret replaced by [`crate::REDACTED`].
+    pub fn redact_text(&self, text: &str) -> String {
+        let mut out = text.to_string();
+        for secret in &self.0 {
+            if out.contains(secret.as_str()) {
+                out = out.replace(secret.as_str(), crate::REDACTED);
             }
         }
+        out
     }
-    out
+
+    /// Redacts inside every string value of `value`; keys, numbers and
+    /// other scalars are left alone, so the JSON stays valid.
+    pub fn redact_json(&self, value: &mut Value) {
+        if self.0.is_empty() {
+            return;
+        }
+        match value {
+            Value::String(s) => {
+                if self.0.iter().any(|secret| s.contains(secret.as_str())) {
+                    *s = self.redact_text(s);
+                }
+            }
+            Value::Array(items) => items.iter_mut().for_each(|v| self.redact_json(v)),
+            Value::Object(map) => map.values_mut().for_each(|v| self.redact_json(v)),
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
