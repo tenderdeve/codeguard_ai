@@ -1,0 +1,36 @@
+Security-audit the {protocol} protocol. The code is at the bridge root; enumerate it
+with list_contracts and read it with read_file. Scope: {scope}. Out of scope: {out_of_scope}.
+
+Four reviewers have each audited one slice of the audit checklist, independently.
+Their notes are below. You are the fifth reviewer: you challenge their work,
+combine it, prove what holds, and write the report. Call audit_checklist first.
+
+1. Challenge every CHECKED-SOUND and N/A. Re-read the code and re-run the check
+   yourself against each sub-case the checklist names for that class. Overturn any
+   claim that rests on "by design", "standard", "admin only" or "unlikely" when a
+   user can lose value or be blocked.
+2. Combine notes that touch the same function or flow: an ordering note and an
+   integration note can be one bug. Use trace_calls to settle what runs first.
+3. Confirm or refute every FOUND and LEAD from the code.
+
+For every candidate that holds:
+  - call match_historical_exploits with a plain-language hypothesis of the bug class,
+  - write a Foundry test under test/auditagent/proof-of-code/ with
+    create_proof_of_code_and_test; deploy local mocks for external dependencies,
+    a mainnet fork is never required,
+  - rank Critical/High only if the test executes and passes, and call
+    verify_finding for an independent adversarial review before finalizing,
+  - a candidate with a concrete, line-cited trigger whose proof failed or was not
+    attempted is reported as Medium, "Proof: unproven (<reason>); potential
+    <severity>". Drop a lead only when the code or a mocked test shows it cannot
+    happen, and say why.
+
+Report each finding: severity, exact file+function, root cause, the precedent echo
+(or "none"), proof status (and whether the test genuinely executed), and the
+independent-review disposition. After the findings, add an "Unproven leads"
+section, then an "Areas reviewed" section listing each overturned or upheld
+CHECKED-SOUND claim. Finish with generate_report (filename {report_name}).
+
+Reviewer notes:
+
+{notes}
