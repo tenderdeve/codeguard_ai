@@ -82,3 +82,43 @@ Sourcify `GET /server/v2/contract/1/0xfFB512B9176D527C5D32189c3e310Ed4aB2Bb9eC?f
 write each `sources[path].content` to `path`, add `foundry.toml` (solc 0.8.28,
 optimizer off, cancun, the contract's remappings), `lib/forge-std`, and OZ v5.2
 `proxy/Proxy.sol` + `proxy/ERC1967/ERC1967Proxy.sol`; `git init && git commit`.
+
+## hive-rs: the team on the Rust harness
+
+`hive_pack/audit.toml` is the `hive.playbook/1` port of the Python hive episode
+(`~/Work/hive-harness/hive/conductor.py` + `bench.py`): four blind facet reviewers
+(sonnet, one per `facets.toml` slice) -> cross-review -> host-run discussion with an
+opus prover -> host findings ledger -> opus lead report -> ledger accounting check.
+Role cards live in `hive_pack/cards/` (copied from `hive/cards/`; `cards/seats/<facet>.md`
+is `reviewer.md` + the slice card, as `bench.py --cards` joins them). Attribution
+comments stay in the files and are stripped before a seat sees a card.
+
+```bash
+cargo build -p hive-cli --manifest-path ~/Work/hive-harness/Cargo.toml
+python3 hive_rs.py incidents/<id>.toml --dry-run       # render + hive validate/dry-run, no agents
+set -a; source ~/Work/.codeguard-desk.env; set +a
+HIVE_REV=<harness commit> python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--no-cards]
+```
+
+`hive_rs.py` exports the incident, starts a blind bridge, runs `run.py` preflight plus
+its own checks (playbook, brief and cards repeat no held-out grader phrase and name no
+graded code; the binary exists; the harness pin holds), renders the playbook with the
+bridge URL/bearer, facet briefs (`facet_text`) and refuter rules (`refute_text`) into
+`runs/<id>/<stamp>-hivers/playbook.rendered.toml` (0600, deleted when the run ends; a
+copy with the bearer redacted is kept), runs `hive run ... --run-dir <run>/hive`, then
+maps the Rust run (ACP logs -> `transcript-<seat>.jsonl`, reviewer posts -> `hive.md`,
+lead report -> `final-message.md`, costs/turns/tool calls -> `run.json`, mode `hive-rs`)
+and calls `run.py collect`.
+
+The bundled cards currently fail the held-out check (`reviewer-math.md` says
+"donation" and "first deposit", both `resupply-2025-prehack` grader phrases), so a
+carded run refuses to start until the cards are changed or that is accepted;
+`--no-cards` matches the Python bench default and passes.
+
+Harness pin: `run.json.harness` records the checkout (`HIVE_HARNESS`, default
+`~/Work/hive-harness`), its `rev` and `dirty` state, the binary (`HIVE_BIN`), and the
+`built_rev` the binary stamps into its own run.json (`rev_mismatch` when the binary was
+built from another commit). With `HIVE_REV=<sha>` preflight refuses unless the checkout
+is clean and at that commit. `run.json.playbook` holds the sha256 of `audit.toml`, of the
+whole pack (playbook + cards), of the redacted rendered playbook, and the harness's own
+`run_sha256` of the file it ran.
