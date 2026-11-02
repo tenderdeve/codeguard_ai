@@ -925,7 +925,7 @@ name = "x"
 role = "x"
 when = "extra"
 [prompts]
-p = "Hi {{topic}} {{note|}}"
+p = "Hi {{topic}}"
 [[phases]]
 kind = "prompt"
 seat = "a"
