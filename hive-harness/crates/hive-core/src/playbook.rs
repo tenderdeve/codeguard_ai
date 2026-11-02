@@ -331,6 +331,18 @@ struct RawPlaybook {
     prompts: BTreeMap<String, String>,
     #[serde(default)]
     phases: Vec<toml::Table>,
+    #[serde(default)]
+    serve: ServeSection,
+}
+
+/// `[serve]`: what a remote client of `hive serve-mcp` may set.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServeSection {
+    /// Vars a client may set although the playbook defines them, uses them
+    /// in `mcp`/`env`, or reads them as `when` flags.
+    #[serde(default)]
+    pub client_vars: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -357,6 +369,7 @@ pub struct Playbook {
     pub disabled_seats: Vec<SeatSpec>,
     /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
     pub disabled_phases: Vec<PhaseSpec>,
+    pub serve: ServeSection,
     /// Variables supplied at bind time (var file, `--var`, a client); their
     /// values are secrets once rendered into `mcp` or `env`.
     pub bound: BTreeSet<String>,
@@ -506,6 +519,7 @@ impl Playbook {
             disabled_seats: Vec::new(),
             disabled_phases: Vec::new(),
             bound: BTreeSet::new(),
+            serve: raw.serve,
         })
     }
 
@@ -531,6 +545,62 @@ impl Playbook {
 
     pub fn seat(&self, name: &str) -> Option<&SeatSpec> {
         self.seats.iter().find(|s| s.name == name)
+    }
+
+    /// Why each of `keys` may not come from a remote client: a var the
+    /// playbook defines, uses in a seat's `mcp`/`env`, or reads as a `when`
+    /// flag must be listed in `[serve] client_vars`. Call before
+    /// [`Playbook::bind`].
+    pub fn client_var_errors<'k>(&self, keys: impl IntoIterator<Item = &'k str>) -> Vec<String> {
+        let allowed = |k: &str| self.serve.client_vars.iter().any(|c| c == k);
+        let flag_name = |w: &str| {
+            let w = w.trim().trim_start_matches('!').trim();
+            w.strip_prefix('{')
+                .and_then(|w| w.strip_suffix('}'))
+                .unwrap_or(w)
+                .trim()
+                .to_string()
+        };
+        let seats = self.seats.iter().chain(&self.disabled_seats);
+        let mut launch: BTreeMap<String, String> = BTreeMap::new();
+        for spec in seats.clone() {
+            for (field, template) in launch_templates(&self.resolve(spec)) {
+                for var in template.vars() {
+                    launch
+                        .entry(var.root().to_string())
+                        .or_insert_with(|| format!("seat {} {field}", spec.name));
+                }
+            }
+        }
+        let flags: BTreeSet<String> = seats
+            .filter_map(|s| s.when.as_deref())
+            .chain(
+                self.phases
+                    .iter()
+                    .chain(&self.disabled_phases)
+                    .filter_map(|p| p.when.as_deref()),
+            )
+            .map(flag_name)
+            .collect();
+        let mut errors = Vec::new();
+        for key in keys {
+            if allowed(key) {
+                continue;
+            }
+            let why = if let Some(at) = launch.get(key) {
+                format!("is used in {at}")
+            } else if self.vars.contains_key(key) {
+                "is set by the playbook's [vars]".to_string()
+            } else if flags.contains(key) {
+                "is a `when` flag".to_string()
+            } else {
+                continue;
+            };
+            errors.push(format!(
+                "var {key:?} {why}; a client may set it only if [serve] client_vars lists it"
+            ));
+        }
+        errors
     }
 
     /// The values run-time vars put into the seats' `mcp` and `env`.
