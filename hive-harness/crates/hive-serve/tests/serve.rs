@@ -979,3 +979,54 @@ when = "extra"
     );
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test]
+async fn run_result_redacts_the_runs_secrets_from_report_and_ledger() {
+    let fx = Fixture::new();
+    let ledger = r#"{"items": [{"id": "A1", "title": "leaked k-secret-1"}]}"#;
+    fx.playbook(
+        "leak.toml",
+        "leak",
+        json!([
+            {"match": "List", "script": {"op": "echo", "text": ledger}},
+            {"match": "Report", "script": {"op": "echo", "text": "A1: the key k-secret-1 leaked"}},
+        ]),
+        r#"
+[serve]
+client_vars = ["desk_key"]
+[vars]
+desk_key = ""
+[[seats]]
+name = "lead"
+role = "lead"
+env = { DESK = "{desk_key}" }
+[prompts]
+list = "List the items."
+report = "Report."
+[[phases]]
+kind = "ledger"
+seat = "lead"
+prompt = "list"
+[[phases]]
+kind = "report"
+seat = "lead"
+prompt = "report"
+"#,
+    );
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let started = client
+        .json(
+            "run_start",
+            json!({"playbook": "leak", "workspace": "ws", "vars": {"desk_key": "k-secret-1"}}),
+        )
+        .await;
+    let id = started["run_id"].as_str().unwrap().to_string();
+    client.wait_done(&id).await;
+    let result = client.ok("run_result", json!({"run_id": id})).await;
+    assert!(!result.contains("k-secret-1"), "{result}");
+    let result: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(result["report"]["text"], "A1: the key [REDACTED] leaked");
+    assert_eq!(result["ledger"]["entries"][0]["title"], "leaked [REDACTED]");
+    server.shutdown(CancellationToken::new()).await;
+}
