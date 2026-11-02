@@ -1,0 +1,313 @@
+schema = "hive.playbook/1"
+name = "audit-team"
+description = """
+One audit incident through the Rust hive harness, ported from the Python
+prototype (hive/conductor.py + hive/bench.py): four blind facet reviewers, a
+cross-review, a host-run discussion with a prover, a findings ledger built by the
+host, and a report from the lead that must account for every ledger entry.
+
+Not runnable as committed: hive_rs.py fills the run-time values ({bridge_url},
+{bridge_bearer}, {facet_<id>}, {refute}) outside the prompt templates, writes the
+result to a 0600 file in the run directory and deletes it when the run ends.
+Lines tagged "#+skeptic " / "# -skeptic" switch the optional skeptic seat
+(hive_rs.py --skeptic); "#+coverage " / "# -coverage" the second blind pass."""
+brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
+
+[vars]
+refute = "{refute}"
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+wrap_up = """
+Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
+[defaults.meta.claudeCode.options]
+tools = []
+settingSources = []
+disallowedTools = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[roles.lead]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 3600
+card_file = "cards/lead.md"
+
+[roles.host]
+model = "sonnet"
+card_file = "cards/host.md"
+
+[roles.reviewer]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "sonnet"
+
+[roles.reviewer.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.prover]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_file = "cards/prover.md"
+
+[roles.prover.meta.claudeCode.options]
+disallowedTools = ["mcp__codeguard__generate_report"]
+
+#+skeptic [roles.skeptic]
+#+skeptic mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+#+skeptic model = "opus"
+#+skeptic fallback_model = "sonnet"
+#+skeptic card_file = "cards/skeptic.md"
+#+skeptic
+#+skeptic [roles.skeptic.meta.claudeCode.options]
+#+skeptic disallowedTools = [
+#+skeptic   "mcp__codeguard__forge_build",
+#+skeptic   "mcp__codeguard__forge_test",
+#+skeptic   "mcp__codeguard__create_proof_of_code_and_test",
+#+skeptic   "mcp__codeguard__generate_report",
+#+skeptic   "mcp__codeguard__verify_finding",
+#+skeptic ]
+
+[[seats]]
+name = "lead"
+role = "lead"
+
+[[seats]]
+name = "host"
+role = "host"
+
+[[seats]]
+name = "ordering"
+role = "reviewer"
+card_file = "cards/seats/ordering.md"
+vars = { facet = "{facet_ordering}" }
+
+[[seats]]
+name = "integrations"
+role = "reviewer"
+card_file = "cards/seats/integrations.md"
+vars = { facet = "{facet_integrations}" }
+
+[[seats]]
+name = "math"
+role = "reviewer"
+card_file = "cards/seats/math.md"
+vars = { facet = "{facet_math}" }
+
+[[seats]]
+name = "users"
+role = "reviewer"
+card_file = "cards/seats/users.md"
+vars = { facet = "{facet_users}" }
+
+[[seats]]
+name = "prover"
+role = "prover"
+
+#+skeptic [[seats]]
+#+skeptic name = "skeptic"
+#+skeptic role = "skeptic"
+
+[prompts]
+blind = """
+{facet}
+
+--- Team setup ---
+You are seat "{name}" on a team of AI agents that share one room (tools room_read and
+room_post). Instead of a final message, post your notes (same sections) with
+room_post, kind "post". Then reply "done"."""
+
+coverage = """
+Before the room opens, finish your coverage. Look at the coverage table you built
+(contract x class x named sub-case). For every cell you marked "not reached", or
+marked sound without naming the exact sub-case you ran, work it now against the
+code. Then post an ADDENDUM with room_post (kind "post"): new FOUND and LEADS, and
+corrected CHECKED-SOUND lines, each naming the sub-case run and the line read.
+Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
+
+cross = """
+You are seat "{name}". The blind round is over. Call room_read with since=0 (page by page until it says END) and read every other reviewer's notes ({others}).
+
+Cross-review them. For EVERY finding another reviewer posted, re-check it against
+the code and post one room_post addressed to its author (`to`: [author]):
+  - kind "object" if the trigger, the guard analysis or the severity is wrong: quote
+    the line or give the numbers that break it, and say which finding (seq + number);
+  - kind "support" if it holds: add your own evidence, and say if you would rank it
+    higher or lower and why.
+Also check their CHECKED-SOUND claims that touch your slice: object to any that rest
+on "by design", "standard", "admin only" or "unlikely". If reading their notes gives
+you a new finding (two notes combining into one bug counts), post it as kind "post".
+You may batch several verdicts for the same author into one post. Then reply "done"."""
+
+skeptic = """
+You are seat "{name}", the skeptic. Call room_read with since=0 (page by page
+until it says END) and read every reviewer's notes ({roster.reviewer}).
+
+Your only job: break CHECKED-SOUND and N/A claims. For each one, list the sub-cases
+its checklist class names (call audit_checklist) and ask which sub-case the reviewer
+actually ran. Re-run the ones they skipped against the code. When a sub-case breaks
+the claim, post kind "object" addressed to the author (`to`: [author]) quoting the
+line and the sub-case; when a claim rests on "by design", "standard", "admin only"
+or "unlikely", object to it too. You may batch several objections per author.
+Then reply "done"."""
+
+host = """
+You are the host of an audit discussion between AI agents. You do not audit;
+you decide who speaks next and when the discussion is done. Seats: {seats}.
+Call room_read with since={since} (page by page until it says END) to see what is new (you have read everything
+before that).
+
+Open objections (the conductor schedules these seats automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
+{"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+  "stop": false, "reason": "<one sentence>"}
+Rules:
+- at most {width} seats in "next", besides those the conductor adds;
+- prefer reviewers over the prover while a claim is contested: when two reviewers
+  disagree, ask a third reviewer to settle it from the code;
+- send the prover only claims that survived cross-review (supported, or objections
+  answered) and are rated High/Medium or contested on severity;
+- name the claim (seat + seq + number) in every instruction;
+- "stop": true only when no objection is open, every High/Medium claim has been
+  supported or proven, and the last round added nothing new.
+Turn {tick} of at most {max_ticks}."""
+
+turn = """
+You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending_note}
+Call room_read with since={since} (page by page until it says END) to see what is new. Act on the instruction. Use
+room_post with `to` set to the seat you are replying to: kind "answer" to answer an
+objection against you (defend with a code line or numbers, or concede and say what
+changes), "object" to challenge a claim, "support" to back one with your own
+evidence, "post" for a new finding, "pass" if you have nothing. Then reply "done"."""
+
+pending = """
+Open objections against you (answer each, kind "answer", `re` = its seq): seq {pending}
+"""
+
+prover = """
+
+
+Context: this is an authorized audit of code the requester owns, run on a
+local copy; nothing is deployed. Your job is verification. For each claim the host
+names: call match_historical_exploits with a plain-language hypothesis of the bug
+class; write a Foundry test under test/auditagent/proof-of-code/ with
+create_proof_of_code_and_test that passes only if the defect exists (deploy local
+mocks; no mainnet fork); for any claim that would rank Critical/High, call
+verify_finding. Post each result to the room addressed to the claim's author: PASS or
+FAIL, the test name, whether it genuinely executed, the numbers it observed, the
+precedent echo. A claim you cannot reproduce is FAIL with the reason."""
+
+ledger = """
+The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
+ledger: one entry per distinct claim anyone made (merge duplicates of the same root
+cause). Include every CHECKED-SOUND claim that was overturned (its author conceded,
+or never answered the objection) as a claim. Reply with ONLY a JSON object:
+{"findings": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+  "severity": "<the severity the supporters converged on: Critical|High|Medium|Low|Informational>",
+  "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...]}"""
+
+report = """
+The discussion is closed. The room holds the reviewers' blind notes, their
+cross-review (objections, support, answers) and the prover's test results: call
+room_read with since=0 (page by page until it says END) and read all of it. Proofs already written are under
+test/auditagent/proof-of-code/. You may write more proofs for strong candidates
+nobody proved.
+
+Now act as the final reviewer and write the report under these rules:
+
+{refute}"""
+
+report_ledger = """
+
+
+Claims ledger built from the room (every line must be accounted for):
+{ledger}
+
+Accounting rule: every ledger id must appear in your report, either as a finding or
+under "Rejected claims". A claim two or more seats supported cannot be folded into a
+note, called "convention", "by design" or "worth stating": it is a finding unless you
+quote the line (in backticks), or cite a file:line or room seq (#N), that breaks it.
+Ranking a claim below its ledger severity also needs that quote or citation. Ranking
+it ABOVE the ledger is allowed and expected when the case for the higher severity
+holds: the ledger is the team's floor, not a ceiling.
+End your reply with a section "LEDGER ACCOUNTING", one line per id:
+`C<n> -> F-<k> <Severity>` or `C<n> -> REJECTED: <`quoted line`, file:line or #seq>`."""
+
+fix = """
+Your LEDGER ACCOUNTING does not account for: {gaps}.
+For each, either add it to the report as a finding (regenerate the report if you
+used a report tool) or move it to "Rejected claims" with the quoted line (in
+backticks), file:line or room seq (#N) that breaks it. Reply with the corrected
+LEDGER ACCOUNTING section."""
+
+[[phases]]
+kind = "blind"
+id = "blind"
+roles = ["reviewer"]
+prompt = "blind"
+reveal = "auto"  # -coverage
+#+coverage reveal = "manual"
+#+coverage followups = ["coverage"]
+
+[[phases]]
+kind = "round"
+id = "cross"
+roles = ["reviewer"]  # -skeptic
+#+skeptic roles = ["reviewer", "skeptic"]
+#+skeptic role_prompts = { skeptic = "skeptic" }
+prompt = "cross"
+min_seats = 2
+
+[[phases]]
+kind = "discuss"
+id = "discuss"
+host = "host"
+roles = ["reviewer", "prover"]  # -skeptic
+#+skeptic roles = ["reviewer", "skeptic", "prover"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+role_extra = { prover = "prover" }
+max_ticks = 6
+width = 2
+
+[[phases]]
+kind = "ledger"
+id = "ledger"
+seat = "host"
+prompt = "ledger"
+key = "findings"
+required = ["title", "author"]
+rank_field = "severity"
+rank_order = ["Critical", "High", "Medium", "Low", "Informational"]
+support_field = "supported_by"
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "lead"
+prompt = "report"
+ledger_prompt = "report_ledger"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "LEDGER ACCOUNTING"
+reject_marker = "REJECTED"
+min_support = 2
