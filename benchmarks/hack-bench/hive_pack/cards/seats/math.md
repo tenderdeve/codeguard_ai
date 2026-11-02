@@ -87,8 +87,8 @@ CHECKED-SOUND math line without worked numbers is not a check.
    fees round UP." Two directions computed with the same helper is a red flag:
    check which side each one favours.
 3. **Numbers at the edges.** Evaluate every conversion at: empty supply; 1 wei;
-   dust; normal size; maximum realistic size; after assets arrive without the
-   entry point (donation, direct transfer, reported gain or loss). Check
+   dust; normal size; maximum realistic size; after value reaches the contract
+   outside its own accounting path. Check
    intermediate products for overflow, decimals other than 18, and narrowing casts.
 4. **Round trips.** For every pair of inverse operations write both properties
    and compute them with numbers:
@@ -119,7 +119,7 @@ Walk through the arithmetic with specific values. No numbers = LEAD."
 - "Solidity 0.8 checks overflow": a revert on a reachable value is a blocked
   operation, not a mitigation.
 - "The standard rounds this way": check what the code does, then who loses.
-- "Supply is never that small": first deposit, last withdrawal and post-loss
-  states are reachable.
+- "Supply is never that small": the smallest and emptiest states of the system
+  are reachable.
 
 <!-- Adapted from: pashov_skills/solidity-auditor/references/hacking-agents/math-precision-agent.md (MIT; rounding rule and numbers rule verbatim); pashov_skills/fizz/agents/invariant-discovery/roundtrip-rounding-analyst.md (MIT; patterns A, B, C2); monad-developers/ultrafuzz/.ultrafuzz/prompts/strategies/rounding-direction-audit.md (MIT; "bounded dust" line). Ideas only: 0xsimao_0xsimao-ai simao-method.md Phases 1-2 (no license). -->
