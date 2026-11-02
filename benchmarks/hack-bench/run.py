@@ -893,6 +893,9 @@ def cmd_nudge(args) -> int:
     return 0
 
 
+AGENT_MODES = {"headless", "hive", "hive-rs"}
+
+
 def cmd_collect(args) -> int:
     run_dir: Path = args.run_dir
     meta = json.loads((run_dir / "run.json").read_text())
@@ -916,7 +919,7 @@ def cmd_collect(args) -> int:
         )
         (run_dir / "forge-rerun.txt").write_text(forge.stdout + forge.stderr)
     data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
-    if data_dir and meta.get("mode") not in {"headless", "hive"}:
+    if data_dir and meta.get("mode") not in AGENT_MODES:
         company_dir = Path(data_dir) / "companies" / meta["company"]
         for name in ("events.jsonl", "usage.jsonl"):
             if (company_dir / name).exists():
@@ -942,7 +945,7 @@ def cmd_collect(args) -> int:
     for flag, name in (("--forge", "forge-rerun.txt"), ("--events", "events.jsonl")):
         if (run_dir / name).exists():
             cmd += [flag, str(run_dir / name)]
-    if meta.get("mode") in {"headless", "hive"}:
+    if meta.get("mode") in AGENT_MODES:
         cmd += ["--transcripts", *[str(t) for t in sorted(run_dir.glob("transcript*.jsonl"))]]
     elif data_dir:
         transcripts = [
@@ -968,7 +971,7 @@ def cmd_collect(args) -> int:
             text=True,
         )
         score += f"\n## Time per agent\n{timing.stdout}\noperator nudges: {len(meta.get('nudges', []))}\n"
-    if meta.get("mode") in {"headless", "hive"}:
+    if meta.get("mode") in AGENT_MODES:
         calls = ", ".join(f"{k} {v}" for k, v in sorted(meta.get("tool_calls", {}).items()))
         score += (
             f"\n## Run\n{meta['mode']} {meta.get('model')}: {meta.get('duration_minutes')} min, "
