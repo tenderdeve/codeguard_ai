@@ -110,10 +110,22 @@ maps the Rust run (ACP logs -> `transcript-<seat>.jsonl`, reviewer posts -> `hiv
 lead report -> `final-message.md`, costs/turns/tool calls -> `run.json`, mode `hive-rs`)
 and calls `run.py collect`.
 
-The bundled cards currently fail the held-out check (`reviewer-math.md` says
-"donation" and "first deposit", both `resupply-2025-prehack` grader phrases), so a
-carded run refuses to start until the cards are changed or that is accepted;
-`--no-cards` matches the Python bench default and passes.
+The card scan allows standard ERC-20/ERC-4626 function names (`STANDARD_FUNCTIONS`:
+deposit, withdraw, transfer, ...); the playbook and brief do not, and held-out grader
+phrases are never allowed anywhere. `reviewer-math.md` differs from `hive/cards` only
+where held-out hints were removed. `--no-cards` matches the Python bench default.
+
+Workarounds that go away as the harness gains each feature:
+
+| Harness feature | Replaces here |
+|---|---|
+| `"@null"` -> JSON null in `meta`/`mcp` | nothing to remove; the preflight check "harness turns "@null" into JSON null" starts passing |
+| `--var-file` | the rendered 0600 `playbook.rendered.toml` as the carrier for run-time values |
+| `{var}` templating in `mcp`/`env` | `fill()` substituting `{bridge_url}`/`{bridge_bearer}` into the TOML text |
+| object vars (`{facet.$seat}`) | per-seat `vars = { facet = "{facet_<id>}" }` filled by `fill()` |
+| `card_files = [...]` | the pre-joined `cards/seats/<facet>.md` and `inline_cards()` |
+| `enabled`/`when` flags on seats and phases | the `#+skeptic`/`# -skeptic` and coverage line tags and `toggle()` |
+| `hive --version` with the build rev | reading `built_rev` back from the Rust run.json after the run (`rev_mismatch`) |
 
 Harness pin: `run.json.harness` records the checkout (`HIVE_HARNESS`, default
 `~/Work/hive-harness`), its `rev` and `dirty` state, the binary (`HIVE_BIN`), and the
