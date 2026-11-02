@@ -114,6 +114,8 @@ startup_timeout = 10
                 {"match": "Report", "script": {"op": "echo", "text": "# Report\nA1 and A2 hold."}},
             ]),
             r#"
+[serve]
+client_vars = ["topic"]
 [vars]
 topic = "none"
 [[seats]]
@@ -834,6 +836,8 @@ async fn run_start_vars_carry_tables_and_flags() {
         "opt",
         json!([{"match": "Look", "script": {"op": "echo", "text": "seen"}}]),
         r#"
+[serve]
+client_vars = ["extra"]
 [vars]
 extra = "false"
 [[seats]]

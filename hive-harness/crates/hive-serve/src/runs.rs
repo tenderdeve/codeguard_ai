@@ -229,7 +229,12 @@ impl Runs {
         }
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
-        let pb = Playbook::load(&path).map_err(|e| e.to_string())?.bind(vars);
+        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
+        let refused = pb.client_var_errors(vars.keys().map(String::as_str));
+        if !refused.is_empty() {
+            return Err(refused.join("\n"));
+        }
+        let pb = pb.bind(vars);
         let report = hive_core::validate(&pb);
         if !report.is_ok() {
             return Err(format!(
