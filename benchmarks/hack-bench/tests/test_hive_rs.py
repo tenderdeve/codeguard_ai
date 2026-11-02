@@ -151,6 +151,9 @@ def test_seat_meta_matches_python_locked_sessions():
     assert prover == ["mcp__codeguard__generate_report"]
 
 
+REWORDED = {"reviewer-math.md"}
+
+
 def test_reviewer_cards_are_the_python_concatenation():
     cards = hive_rs.PACK / "cards"
     for facet in FACET_IDS:
@@ -163,6 +166,8 @@ def test_reviewer_cards_are_the_python_concatenation():
     if not upstream.is_dir():
         pytest.skip(f"no harness checkout at {hive_rs.HARNESS} to compare cards with")
     for src in upstream.glob("*.md"):
+        if src.name in REWORDED:
+            continue
         assert (cards / src.name).read_text() == src.read_text(), src.name
 
 
@@ -212,28 +217,26 @@ def test_playbook_and_brief_name_no_graded_code_for_any_incident():
         assert hive_rs.giveaways(incident, playbook_and_brief(incident)) == [], incident["id"]
 
 
-CARD_HITS = {
-    "held_out": ["resupply-2025-prehack HACK 'donat' in cards",
-                 "resupply-2025-prehack HACK 'first deposit' in cards"],
-    "silo-vaults-2025": ["deposit", "transfer", "withdraw"],
-}
-
-
-def test_cards_inherited_hits_are_pinned_and_block_preflight():
-    """The Python cards (copied verbatim) use "donation", "first deposit", "deposit",
-    "transfer" and "withdraw" as plain words. The guard reports them and preflight
-    refuses a carded run until they are resolved; nothing new may join them."""
+def test_cards_are_clean_for_every_incident():
     incidents = run.all_incidents()
-    assert hive_rs.held_out_leaks(incidents, hive_rs.cards_text(), "cards") == CARD_HITS["held_out"]
-    for incident in incidents:
-        named = hive_rs.giveaways(incident, hive_rs.cards_text())
-        assert named == CARD_HITS.get(incident["id"], []), incident["id"]
-    incident = next(i for i in incidents if i["id"] == "morpho-bpa-2026")
+    assert hive_rs.held_out_leaks(incidents, hive_rs.cards_text(), "cards") == []
     harness = {"bin": str(hive_rs.hive_bin()), "pinned": None}
-    failed = [n for n, ok, _ in hive_rs.pack_checks(incident, harness) if not ok]
-    assert "cards repeat no held-out grader phrase" in failed
-    no_cards = [n for n, ok, _ in hive_rs.pack_checks(incident, harness, cards=False) if not ok]
-    assert not [n for n in no_cards if "grader phrase" in n or "graded" in n]
+    for incident in incidents:
+        assert hive_rs.giveaways(incident, hive_rs.cards_text(), hive_rs.STANDARD_FUNCTIONS) == []
+        failed = [n for n, ok, _ in hive_rs.pack_checks(incident, harness) if not ok]
+        assert not [n for n in failed if "grader phrase" in n or "graded" in n], incident["id"]
+
+
+def test_standard_names_pass_in_cards_only_and_held_out_phrases_never():
+    silo = next(i for i in run.all_incidents() if i["id"] == "silo-vaults-2025")
+    held = next(i for i in run.all_incidents() if i.get("held_out"))
+    card = hive_rs.cards_text() + "\nCheck deposit and withdraw at the edges.\n"
+    assert hive_rs.giveaways(silo, card, hive_rs.STANDARD_FUNCTIONS) == []
+    brief = playbook_and_brief(silo) + "\nCheck deposit and withdraw at the edges.\n"
+    assert hive_rs.giveaways(silo, brief) == ["deposit", "withdraw"]
+    assert hive_rs.giveaways(silo, card + "SiloVault\n", hive_rs.STANDARD_FUNCTIONS) == ["SiloVault"]
+    phrase = held["vectors"][0]["mechanism_any"][0]
+    assert hive_rs.held_out_leaks([held], card + f"\n{phrase}\n", "cards")
 
 
 def test_cards_reach_seats_without_attribution_comments():
