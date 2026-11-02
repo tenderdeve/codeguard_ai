@@ -419,6 +419,32 @@ def named_giveaways(incident: dict, single: bool) -> list[str]:
     )
 
 
+def held_out_leaks(incidents: list[dict]) -> list[str]:
+    """Grader phrases of held-out incidents that any brief repeats. Briefs are
+    tuned on other incidents; this keeps that tuning from reaching held-out keys."""
+    leaks = []
+    for incident in incidents:
+        if not incident.get("held_out"):
+            continue
+        briefs = {
+            "task": task_text(incident, single=True),
+            "refute": refute_text(incident, ""),
+        }
+        briefs |= {f"facet {f['id']}": facet_text(incident, f) for f in facets()}
+        for vector in incident["vectors"]:
+            for phrase in vector.get("mechanism_any", []):
+                leaks += [
+                    f"{incident['id']} {vector['id']} {phrase!r} in {name}"
+                    for name, text in briefs.items()
+                    if phrase.lower() in text.lower()
+                ]
+    return leaks
+
+
+def all_incidents() -> list[dict]:
+    return [tomllib.loads(p.read_text()) for p in sorted((HERE / "incidents").glob("*.toml"))]
+
+
 def preflight(
     incident: dict, target: Path, desk: bool = True
 ) -> list[tuple[str, bool, str]]:
@@ -509,6 +535,11 @@ def preflight(
                 f"corpus has {names[0]!r}; via bridge {'LEAKS' if leaked else 'withheld'}",
             )
         )
+
+    leaks = held_out_leaks(all_incidents())
+    checks.append(
+        ("briefs repeat no held-out grader phrase", not leaks, "; ".join(leaks) or "clean")
+    )
 
     named = named_giveaways(incident, single=not desk)
     checks.append(
