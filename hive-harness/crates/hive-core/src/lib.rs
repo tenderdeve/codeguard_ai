@@ -14,6 +14,7 @@ mod varfile;
 
 pub use dryrun::{DryRunOptions, dry_run};
 pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};
+pub use hive_acp::Secrets;
 pub use playbook::{
     AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,
     LoadError, NULL_MARK, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, RunDefaults, SCHEMA,

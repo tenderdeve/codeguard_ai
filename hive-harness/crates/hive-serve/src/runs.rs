@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use hive_core::{Playbook, RunOptions, RunSummary, StopReason};
+use hive_core::{Playbook, RunOptions, RunSummary, Secrets, StopReason};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -40,6 +40,8 @@ struct Live {
 
 struct Entry {
     dir: PathBuf,
+    /// Run-time values this server put into the run's `mcp`/`env`.
+    secrets: Secrets,
     live: Option<Live>,
     /// Set when this server ran the run to its end.
     summary: Option<RunSummary>,
@@ -111,6 +113,7 @@ impl Runs {
                         id,
                         Entry {
                             dir,
+                            secrets: Secrets::default(),
                             live: None,
                             summary: None,
                         },
@@ -243,6 +246,7 @@ impl Runs {
                 report.errors.join("\n")
             ));
         }
+        let secrets = Secrets::new(pb.launch_secrets());
         let run_dir = hive_core::run_dir(&self.config.out, &pb);
         let id = run_dir
             .file_name()
@@ -263,6 +267,7 @@ impl Runs {
                 id.clone(),
                 Entry {
                     dir: run_dir.clone(),
+                    secrets: secrets.clone(),
                     live: Some(Live {
                         stop: stop.clone(),
                         force: force.clone(),
@@ -303,6 +308,13 @@ impl Runs {
         tasks.retain(|t| !t.is_finished());
         tasks.push(task);
         Ok(json!({"run_id": id, "run_dir": self.config.out.join(&id)}))
+    }
+
+    fn secrets_of(&self, id: &str) -> Secrets {
+        lock(&self.entries)
+            .get(id)
+            .map(|e| e.secrets.clone())
+            .unwrap_or_default()
     }
 
     fn dir_of(&self, id: &str) -> Result<PathBuf, String> {
@@ -389,6 +401,7 @@ impl Runs {
         {
             doc["cancel"] = json!(if cancels == 1 { "requested" } else { "forced" });
         }
+        self.secrets_of(id).redact_json(&mut doc);
         if !running && stop_reason == "running" {
             doc["stale"] = json!(true);
             doc["note"] =
@@ -476,7 +489,7 @@ impl Runs {
                 let entries: Value = serde_json::from_str(&text).ok()?;
                 Some(json!({"file": name, "truncated": false, "entries": entries}))
             });
-        Ok(json!({
+        let mut doc = json!({
             "run_id": id,
             "running": status["running"],
             "stop_reason": status["stop_reason"],
@@ -484,7 +497,9 @@ impl Runs {
             "report": report,
             "ledger": ledger,
             "run": run,
-        }))
+        });
+        self.secrets_of(id).redact_json(&mut doc);
+        Ok(doc)
     }
 
     /// The first call stops the run cleanly; a second kills its seats.
