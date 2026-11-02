@@ -1030,3 +1030,28 @@ prompt = "report"
     assert_eq!(result["ledger"]["entries"][0]["title"], "leaked [REDACTED]");
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test]
+async fn a_browser_origin_is_refused_and_no_origin_is_fine() {
+    let fx = Fixture::new();
+    let server = fx.serve(1).await;
+    let http = reqwest::Client::new();
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+    let send = |origin: Option<&'static str>| {
+        let mut request = http
+            .post(server.url())
+            .header("Accept", "application/json, text/event-stream")
+            .header("Authorization", format!("Bearer {TOKEN}"))
+            .json(&list);
+        if let Some(origin) = origin {
+            request = request.header("Origin", origin);
+        }
+        request.send()
+    };
+    for origin in ["http://evil.example", "http://localhost:3000", "null"] {
+        let status = send(Some(origin)).await.unwrap().status().as_u16();
+        assert_eq!(status, 403, "{origin}");
+    }
+    assert_eq!(send(None).await.unwrap().status().as_u16(), 200);
+    server.shutdown(CancellationToken::new()).await;
+}
