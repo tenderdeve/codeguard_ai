@@ -47,6 +47,12 @@ ROOM_NOTES = "(the notes, cross-review and proofs are in the room)"
 REDACTED = "[REDACTED]"
 DEFAULT_PORT = 8921
 SECRET_ENV = {"AUDIT_MCP_BEARER", "PRECEDENT_SERVICE_SECRET"}
+STANDARD_FUNCTIONS = frozenset({
+    "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
+    "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
+    "previewDeposit", "previewMint", "previewWithdraw", "previewRedeem", "maxDeposit",
+    "maxMint", "maxWithdraw", "maxRedeem", "allowance",
+})
 
 
 def toggle(text: str, enabled: set[str] | frozenset[str] = frozenset()) -> str:
@@ -167,11 +173,12 @@ def held_out_leaks(incidents: list[dict], text: str, where: str) -> list[str]:
     ]
 
 
-def giveaways(incident: dict, text: str) -> list[str]:
-    """Graded files, functions and leak markers of `incident` that `text` names."""
+def giveaways(incident: dict, text: str, allow: frozenset[str] = frozenset()) -> list[str]:
+    """Graded files, functions and leak markers of `incident` that `text` names;
+    function names in `allow` are skipped."""
     text = text.lower()
     names = {v["file"] for v in incident["vectors"]} | {
-        f for v in incident["vectors"] for f in v.get("functions", [])
+        f for v in incident["vectors"] for f in v.get("functions", []) if f not in allow
     }
     names |= set(incident.get("blind", {}).get("leak_markers", []))
     return sorted(n for n in names if re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", text))
@@ -212,14 +219,14 @@ def null_supported(harness: Path = HARNESS) -> bool:
 
 def pack_checks(incident: dict, harness: dict, cards: bool = True) -> list[tuple[str, bool, str]]:
     checks = []
-    texts = {"playbook and brief": PLAYBOOK.read_text() + "\n" + brief_text(incident)}
+    texts = {"playbook and brief": (PLAYBOOK.read_text() + "\n" + brief_text(incident), frozenset())}
     if cards:
-        texts["cards"] = cards_text()
-    for where, text in texts.items():
+        texts["cards"] = (cards_text(), STANDARD_FUNCTIONS)
+    for where, (text, allow) in texts.items():
         leaks = held_out_leaks(hb.all_incidents(), text, where)
         checks.append((f"{where} repeat no held-out grader phrase", not leaks,
                        "; ".join(leaks) or "clean"))
-        named = giveaways(incident, text)
+        named = giveaways(incident, text, allow)
         checks.append((f"{where} name no graded file/function/marker", not named,
                        ", ".join(named) or "clean"))
     checks.append(("hive binary present", Path(harness["bin"]).exists(), harness["bin"]))
