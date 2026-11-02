@@ -884,3 +884,94 @@ when = "extra"
     }
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test]
+async fn client_vars_cannot_reach_launch_templates_or_playbook_vars_unless_allowed() {
+    let fx = Fixture::new();
+    let dump = fx.path("dump.json");
+    let rules = fx.path("playbooks/inj.rules.json");
+    std::fs::write(
+        &rules,
+        json!([{"match": "Hi", "script": {"op": "echo", "text": "ok"}}]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        fx.path("playbooks/inj.toml"),
+        format!(
+            r#"schema = "hive.playbook/1"
+name = "inj"
+[defaults]
+command = [{fake:?}]
+startup_timeout = 10
+mcp = [{{ name = "tool", command = "sh", args = ["-c", "exec mytool --dir {{dir}}"], env = [] }}]
+[defaults.env]
+HIVE_FAKE_SCRIPT = {rules:?}
+TOOL_DIR = "{{dir}}"
+DESK = "{{desk_key}}"
+HIVE_FAKE_DUMP = {dump:?}
+HIVE_FAKE_DUMP_ENV = "TOOL_DIR,DESK"
+[serve]
+client_vars = ["desk_key", "extra"]
+[vars]
+dir = "/opt/tools"
+topic = "default topic"
+extra = "false"
+desk_key = ""
+[[seats]]
+name = "a"
+role = "w"
+[[seats]]
+name = "x"
+role = "x"
+when = "extra"
+[prompts]
+p = "Hi {{topic}} {{note|}}"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+[[phases]]
+kind = "prompt"
+seat = "x"
+prompt = "p"
+when = "extra"
+"#,
+            fake = fake_agent().display().to_string(),
+            rules = rules.display().to_string(),
+            dump = dump.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    for (vars, named) in [
+        (json!({"dir": "/tmp; rm -rf ~"}), "dir"),
+        (json!({"topic": "other"}), "topic"),
+    ] {
+        let err = client
+            .err(
+                "run_start",
+                json!({"playbook": "inj", "workspace": "ws", "vars": vars}),
+            )
+            .await;
+        assert!(err.contains(&format!("{named:?}")), "{err}");
+        assert!(err.contains("client_vars"), "{err}");
+    }
+    let started = client
+        .json(
+            "run_start",
+            json!({"playbook": "inj", "workspace": "ws",
+                   "vars": {"desk_key": "k-123", "extra": "true", "note": "free"}}),
+        )
+        .await;
+    let id = started["run_id"].as_str().unwrap().to_string();
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+    assert_eq!(done["seats"].as_object().unwrap().len(), 2);
+    let dump: Value = serde_json::from_str(&std::fs::read_to_string(&dump).unwrap()).unwrap();
+    assert_eq!(
+        dump["env"],
+        json!({"TOOL_DIR": "/opt/tools", "DESK": "k-123"})
+    );
+    server.shutdown(CancellationToken::new()).await;
+}
