@@ -46,6 +46,9 @@ pub struct ListenConfig {
     pub token: String,
     /// Extra `Host` values to accept besides loopback.
     pub allowed_hosts: Vec<String>,
+    /// Browser `Origin`s to accept (scheme://host[:port|:*]); any other
+    /// `Origin` header is refused. Requests without one are not affected.
+    pub allowed_origins: Vec<String>,
 }
 
 impl Default for ListenConfig {
@@ -55,6 +58,7 @@ impl Default for ListenConfig {
             port: DEFAULT_PORT,
             token: String::new(),
             allowed_hosts: Vec::new(),
+            allowed_origins: Vec::new(),
         }
     }
 }
@@ -268,15 +272,23 @@ async fn authenticate(State(token): State<Arc<String>>, request: Request, next: 
 }
 
 /// `/mcp`, stateless with JSON responses. Every request needs the bearer
-/// token; rmcp rejects a `Host` outside loopback and `allowed_hosts`.
-pub fn router(runs: Arc<Runs>, token: String, allowed_hosts: &[String]) -> Router {
+/// token; rmcp rejects a `Host` outside loopback and `allowed_hosts`, and
+/// any `Origin` not in `allowed_origins`.
+pub fn router(
+    runs: Arc<Runs>,
+    token: String,
+    allowed_hosts: &[String],
+    allowed_origins: &[String],
+) -> Router {
     let handler = Handler { runs };
     let mut hosts: Vec<String> = ["localhost", "127.0.0.1", "::1"].map(String::from).to_vec();
     hosts.extend(allowed_hosts.iter().cloned());
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_json_response(true)
-        .with_allowed_hosts(hosts);
+        .with_allowed_hosts(hosts)
+        .enforce_origin_validation()
+        .with_allowed_origins(allowed_origins.iter().cloned());
     let service = StreamableHttpService::new(
         move || Ok(handler.clone()),
         Arc::new(LocalSessionManager::default()),
@@ -311,7 +323,12 @@ impl HiveServer {
         let addr = listener.local_addr()?;
         let shutdown = CancellationToken::new();
         let stop = shutdown.clone();
-        let app = router(runs.clone(), token, &listen.allowed_hosts);
+        let app = router(
+            runs.clone(),
+            token,
+            &listen.allowed_hosts,
+            &listen.allowed_origins,
+        );
         let task = tokio::spawn(async move {
             let _ = axum::serve(listener, app)
                 .with_graceful_shutdown(async move { stop.cancelled().await })
