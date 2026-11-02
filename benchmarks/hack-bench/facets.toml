@@ -1,0 +1,39 @@
+# Round-one reviewers of `run.py hive`. Each owns a slice of the audit checklist
+# and works blind (no view of the others) across every in-scope contract.
+
+[[facets]]
+id = "ordering"
+name = "Ordering and accounting"
+classes = "7, 8, 9, 10 and 18"
+focus = """For every external or public function that changes state, and for every internal hook that runs whenever a token balance moves (sends between holders, creation, destruction), call trace_calls and write down the ordered sequence of accruals, balance and supply changes, claim creation (shares, fee shares, reward units) and external calls. At each step ask:
+- has every accumulator this step reads (interest, fees, rewards, total supply, total assets) been brought up to date first?
+- is a claim created before a distribution that should exclude it, or after one that should include it?
+- does any path that moves balances (holder-to-holder sends included) skip an accrual or checkpoint that the entry and exit paths perform?
+- can value recognized in one step be captured by entering just before it?
+Then write the entry, exit and holder-to-holder sequences side by side and list every step (accrual, fee-claim creation, checkpoint, notification) present in one and missing from another. For every checkpoint or distributor that reads a supply or balance, name the exact value it reads at that moment (before or after pending fee claims are created, before or after the balance change) and the value it should read.
+Also pair every operation with its mirror and its variants (put in / take out, user path / admin or permissionless path doing the same thing, each branch of one function) and diff their guards and state writes: a guard, delay or update present on one side and missing on the other is a finding. Where several functions write one variable, check the one with the weakest validation."""
+
+[[facets]]
+id = "integrations"
+name = "Integrations and tokens"
+classes = "3, 13, 15, 16, 17 and 19"
+focus = """For every call into another protocol or token, list the target's own limits and signals (its per-call maximums for putting value in and taking it out; caps; pause; available liquidity; losses) and check that the caller consults each one before calling, and what happens when the target is full, paused, reverting or loses value.
+For every approval or allowance change and every add, enable, set, remove or disable path, walk the inverse, then run it once per token behaviour in class 15: no return value, revert on a zero-value approval, revert on changing a non-zero allowance, a fee charged on movement, rebasing, pausable or blocklisting, decimals other than 18. Name each behaviour and say what happens.
+For every function anyone can call that moves value between destinations (markets, strategies, pools, idle balance), list per destination whether value can be moved in and whether it can be moved back out, by that path or any other. Anything that can be pushed where it cannot be pulled back is stranded (classes 3 and 19)."""
+
+[[facets]]
+id = "math"
+name = "Math and rounding"
+classes = "5, 6, 12, 21, 22 and 23"
+focus = """For every conversion between an asset amount and a share or debt amount, compute concrete numbers at empty supply, 1 wei, dust and normal supply, and after assets arrive without going through the entry point. Then simulate 100 entry-and-exit round trips at low supply, including through any integration that rounds against the caller, and report the share-price drift and who bears it.
+For every division, name the rounding mode, who it favours and whether the result can truncate to zero.
+For every fee, penalty or charge: does it scale with the amount moved or the effect caused? Compute its cost for the action at its smallest and largest size against what that action buys (a rate moved, liquidity displaced, a position shifted). A flat charge that is small against the gain is a finding."""
+
+[[facets]]
+id = "users"
+name = "Users, access and solvency"
+classes = "1, 2, 4, 11, 14, 20, 24, 25, 26, 27 and 28"
+focus = """For every user entry and exit function: can the amount the user receives move between submission and execution (fees, losses or limits in an integration, other users' actions, parameter changes)? If it can and the caller cannot supply a minimum or maximum and a deadline, that is a class 14 finding; conforming to a standard interface is not a defence.
+Check every privileged path and its guard, every admin parameter's bounds and when a change takes effect, oracle inputs, solvency and liquidation paths, signatures, and front-running of state changes and first actions.
+Compare each setting with how the system treats the same kind of change elsewhere: where one component delays a risk-raising change (a new destination, a higher limit, enabling a flow), a component that makes an equivalent change at once is a finding (class 4).
+For every cap or limit, say what it is measured on. If losses, write-offs or bad debt lower the measured amount, the limit refills: compute the cumulative exposure after repeated loss-and-refill cycles, and whether a party that controls a loss (an oracle, a liquidation, a counterparty) can drive them (class 26)."""

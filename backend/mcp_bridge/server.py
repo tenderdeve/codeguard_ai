@@ -43,6 +43,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+from mcp_bridge import call_trace
+
 # Matches the version OpenCompany's client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
 SERVER_NAME = "codeguard-audit"
@@ -915,6 +917,42 @@ def audit_checklist_text() -> str:
     return CHECKLIST_PATH.read_text(encoding="utf-8")
 
 
+_SOURCES: dict[str, list[tuple[str, str]]] = {}
+
+
+def _solidity_sources() -> list[tuple[str, str]]:
+    root = _repo_root()
+    key = f"{root}|{os.environ.get('AUDIT_MCP_EXCLUDE', '')}"
+    if key not in _SOURCES:
+        found = []
+        for path in sorted(root.rglob("*.sol")):
+            rel = path.relative_to(root).as_posix()
+            parts = set(rel.split("/"))
+            if not path.is_file() or parts & {"out", "cache", ".git", "node_modules", "artifacts"} or _is_excluded(rel):
+                continue
+            found.append((rel, path.read_text(encoding="utf-8", errors="replace")))
+        _SOURCES[key] = found
+    return _SOURCES[key]
+
+
+def tool_trace_calls(args: dict[str, Any]) -> str:
+    """Ordered calls and state writes of one function, internal callees expanded."""
+    rel = (args.get("path") or "").strip()
+    name = (args.get("function") or "").strip()
+    if not rel or not name:
+        raise ToolError("path and function are required, e.g. src/Vault.sol and deposit.")
+    target = _resolve_readable(rel)
+    if not target.is_file():
+        raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
+    depth = args.get("depth")
+    depth = min(max(int(2 if depth is None else depth), 0), 3)
+    rel = target.relative_to(_repo_root()).as_posix()
+    try:
+        return call_trace.trace(_solidity_sources, rel, name, depth, MAX_OUTPUT_CHARS)
+    except LookupError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def tool_audit_checklist(_args: dict[str, Any]) -> str:
     """Return the vulnerability-class checklist and proof policy for this audit."""
     return audit_checklist_text()
@@ -967,6 +1005,25 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["path"],
         },
         "handler": tool_read_file,
+    },
+    {
+        "name": "trace_calls",
+        "description": (
+            "Trace one function: every line that calls something or writes state, in "
+            "execution order, with internal and inherited callees expanded inline (file:line "
+            "for each). Use it to see what runs before what: accrual vs balance changes, "
+            "mint vs snapshot, checks vs external calls, token hooks."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Repo-relative file that defines the function"},
+                "function": {"type": "string", "description": "Function name, e.g. deposit or _update"},
+                "depth": {"type": "integer", "description": "Levels of internal calls to expand (0-3, default 2)"},
+            },
+            "required": ["path", "function"],
+        },
+        "handler": tool_trace_calls,
     },
     {
         "name": "match_historical_exploits",

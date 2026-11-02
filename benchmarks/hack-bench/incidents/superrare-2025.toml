@@ -7,6 +7,7 @@
 # `commit` is that local snapshot (see benchmarks/hack-bench/README.md to rebuild).
 
 id = "superrare-2025"
+# Tuning target, not held-out: the hive facet briefs were tuned on runs here.
 name = "SuperRare RareStakingV1 (Jul 2025, ~$730K)"
 repo = "local snapshot of verified source (Sourcify)"
 commit = "8cb913b3a2e04f9e7a887014d710b1c037dda2e4"

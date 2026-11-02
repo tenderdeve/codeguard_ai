@@ -8,6 +8,7 @@
     run.py nudge     <run-dir> "<operator text>"               # logged, counted
     run.py collect   <run-dir>                                 # report+proofs+forge+grade
     run.py headless  <incident.toml> [--model opus]            # one agent, bridge tools only
+    run.py hive      <incident.toml> [--model opus]            # four blind facet reviewers, then a refuter
 
 Environment (same as the desk): AUDIT_MCP_BEARER, PRECEDENT_SERVICE_SECRET,
 optional BRIDGE_URL (default http://127.0.0.1:8900/mcp), PRECEDENT_SERVICE_URL,
@@ -24,12 +25,14 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -37,6 +40,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECKLIST = HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist.md"
 RUNS = HERE / "runs"
+FACETS = HERE / "facets.toml"
 EXPORTS = HERE / "exports"
 BLIND_ROOT = Path(
     os.environ.get(
@@ -155,6 +159,40 @@ def task_text(incident: dict, single: bool = False) -> str:
     )
 
 
+def _brief(name: str, incident: dict, **fields: str) -> str:
+    t = incident["task"]
+    return (
+        (HERE / name)
+        .read_text()
+        .format(
+            protocol=t["protocol"],
+            scope=t["scope"],
+            out_of_scope=t["out_of_scope"],
+            report_name=f"{t['protocol'].lower().replace(' ', '-')}-audit.pdf",
+            **fields,
+        )
+        .strip()
+    )
+
+
+def facets() -> list[dict]:
+    return tomllib.loads(FACETS.read_text())["facets"]
+
+
+def facet_text(incident: dict, facet: dict) -> str:
+    return _brief(
+        "task-facet.md",
+        incident,
+        facet_name=facet["name"],
+        facet_classes=facet["classes"],
+        facet_focus=facet["focus"].strip(),
+    )
+
+
+def refute_text(incident: dict, notes: str) -> str:
+    return _brief("task-refute.md", incident, notes=notes)
+
+
 # --------------------------------------------------------------------------
 # Export: the target the desk sees is a plain copy of one commit
 # --------------------------------------------------------------------------
@@ -209,8 +247,6 @@ def _walk_files(root: Path):
 
 
 def export_digest(root: Path) -> tuple[str, int]:
-    import hashlib
-
     h = hashlib.sha256()
     count = 0
     for path in _walk_files(root):
@@ -371,7 +407,9 @@ def cmd_export(args) -> int:
 
 def named_giveaways(incident: dict, single: bool) -> list[str]:
     """Graded files, functions and leak markers that the brief or checklist names."""
-    text = (task_text(incident, single=single) + CHECKLIST.read_text()).lower()
+    briefs = [task_text(incident, single=single), refute_text(incident, "")]
+    briefs += [facet_text(incident, f) for f in facets()]
+    text = ("\n".join(briefs) + CHECKLIST.read_text()).lower()
     giveaways = {v["file"] for v in incident["vectors"]} | {
         f for v in incident["vectors"] for f in v.get("functions", [])
     }
@@ -379,6 +417,32 @@ def named_giveaways(incident: dict, single: bool) -> list[str]:
     return sorted(
         g for g in giveaways if re.search(rf"(?<!\w){re.escape(g.lower())}(?!\w)", text)
     )
+
+
+def held_out_leaks(incidents: list[dict]) -> list[str]:
+    """Grader phrases of held-out incidents that any brief repeats. Briefs are
+    tuned on other incidents; this keeps that tuning from reaching held-out keys."""
+    leaks = []
+    for incident in incidents:
+        if not incident.get("held_out"):
+            continue
+        briefs = {
+            "task": task_text(incident, single=True),
+            "refute": refute_text(incident, ""),
+        }
+        briefs |= {f"facet {f['id']}": facet_text(incident, f) for f in facets()}
+        for vector in incident["vectors"]:
+            for phrase in vector.get("mechanism_any", []):
+                leaks += [
+                    f"{incident['id']} {vector['id']} {phrase!r} in {name}"
+                    for name, text in briefs.items()
+                    if phrase.lower() in text.lower()
+                ]
+    return leaks
+
+
+def all_incidents() -> list[dict]:
+    return [tomllib.loads(p.read_text()) for p in sorted((HERE / "incidents").glob("*.toml"))]
 
 
 def preflight(
@@ -471,6 +535,11 @@ def preflight(
                 f"corpus has {names[0]!r}; via bridge {'LEAKS' if leaked else 'withheld'}",
             )
         )
+
+    leaks = held_out_leaks(all_incidents())
+    checks.append(
+        ("briefs repeat no held-out grader phrase", not leaks, "; ".join(leaks) or "clean")
+    )
 
     named = named_giveaways(incident, single=not desk)
     checks.append(
@@ -847,7 +916,7 @@ def cmd_collect(args) -> int:
         )
         (run_dir / "forge-rerun.txt").write_text(forge.stdout + forge.stderr)
     data_dir = os.environ.get("OPENCOMPANY_DATA_DIR")
-    if data_dir and meta.get("mode") != "headless":
+    if data_dir and meta.get("mode") not in {"headless", "hive"}:
         company_dir = Path(data_dir) / "companies" / meta["company"]
         for name in ("events.jsonl", "usage.jsonl"):
             if (company_dir / name).exists():
@@ -873,8 +942,8 @@ def cmd_collect(args) -> int:
     for flag, name in (("--forge", "forge-rerun.txt"), ("--events", "events.jsonl")):
         if (run_dir / name).exists():
             cmd += [flag, str(run_dir / name)]
-    if meta.get("mode") == "headless":
-        cmd += ["--transcripts", str(run_dir / "transcript.jsonl")]
+    if meta.get("mode") in {"headless", "hive"}:
+        cmd += ["--transcripts", *[str(t) for t in sorted(run_dir.glob("transcript*.jsonl"))]]
     elif data_dir:
         transcripts = [
             Path(data_dir) / "openhuman" / "workspace" / "session_raw",
@@ -899,10 +968,10 @@ def cmd_collect(args) -> int:
             text=True,
         )
         score += f"\n## Time per agent\n{timing.stdout}\noperator nudges: {len(meta.get('nudges', []))}\n"
-    if meta.get("mode") == "headless":
+    if meta.get("mode") in {"headless", "hive"}:
         calls = ", ".join(f"{k} {v}" for k, v in sorted(meta.get("tool_calls", {}).items()))
         score += (
-            f"\n## Run\nheadless {meta.get('model')}: {meta.get('duration_minutes')} min, "
+            f"\n## Run\n{meta['mode']} {meta.get('model')}: {meta.get('duration_minutes')} min, "
             f"{meta.get('num_turns')} turns, exit {meta.get('exit_code')}, "
             f"cost ${meta.get('total_cost_usd')} (plan-billed, list-price estimate)\n"
             f"tool calls: {calls or 'none'}\n"
@@ -920,8 +989,6 @@ DESK_ENV = Path.home() / "Work" / ".codeguard-desk.env"
 
 
 def checklist_sha256() -> str:
-    import hashlib
-
     return hashlib.sha256(CHECKLIST.read_bytes()).hexdigest()
 HEADLESS_PORT = 8910
 BACKEND = HERE.parents[1] / "backend"
@@ -980,11 +1047,60 @@ def start_bridge(incident: dict, target: Path, port: int, log: Path):
             bridge_call("list_contracts", {})
             return proc, env
         except Exception:  # noqa: BLE001
-            import time
-
             time.sleep(0.2)
     proc.terminate()
     raise RuntimeError(f"bridge did not come up on :{port}; see {log}")
+
+
+def mcp_config(run_dir: Path, env: dict) -> Path:
+    mcp = {
+        "mcpServers": {
+            "codeguard": {
+                "type": "http",
+                "url": os.environ["BRIDGE_URL"],
+                "headers": {"Authorization": f"Bearer {env['AUDIT_MCP_BEARER']}"},
+            }
+        }
+    }
+    path = run_dir / "mcp.json"
+    path.write_text(json.dumps(mcp))
+    path.chmod(0o600)
+    return path
+
+
+def claude_cmd(model: str, mcp_path: Path, disallowed: tuple[str, ...] = ()) -> list[str]:
+    """Claude Code with only the bridge's tools; the brief goes on stdin because
+    --tools/--allowedTools/--disallowedTools are variadic."""
+    cmd = [
+        "claude",
+        "-p",
+        "--model",
+        model,
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--no-session-persistence",
+        "--setting-sources",
+        "",
+        "--strict-mcp-config",
+        "--mcp-config",
+        str(mcp_path),
+        "--tools",
+        "",
+        "--allowedTools",
+        "mcp__codeguard",
+    ]
+    if disallowed:
+        cmd += ["--disallowedTools", *[f"mcp__codeguard__{t}" for t in disallowed]]
+    return cmd
+
+
+def claude_env(tool_timeout: int) -> dict[str, str]:
+    return {
+        **os.environ,
+        "MCP_TIMEOUT": "60000",
+        "MCP_TOOL_TIMEOUT": str(tool_timeout * 1000),
+    }
 
 
 def cmd_headless(args) -> int:
@@ -1003,37 +1119,7 @@ def cmd_headless(args) -> int:
             return 1
         task = task_text(incident, single=True)
         (run_dir / "task.json").write_text(json.dumps({"text": task}, indent=2))
-        mcp = {
-            "mcpServers": {
-                "codeguard": {
-                    "type": "http",
-                    "url": os.environ["BRIDGE_URL"],
-                    "headers": {"Authorization": f"Bearer {env['AUDIT_MCP_BEARER']}"},
-                }
-            }
-        }
-        mcp_path = run_dir / "mcp.json"
-        mcp_path.write_text(json.dumps(mcp))
-        mcp_path.chmod(0o600)
-        cmd = [
-            "claude",
-            "-p",
-            "--model",
-            args.model,
-            "--output-format",
-            "stream-json",
-            "--verbose",
-            "--no-session-persistence",
-            "--setting-sources",
-            "",
-            "--strict-mcp-config",
-            "--mcp-config",
-            str(mcp_path),
-            "--tools",
-            "",
-            "--allowedTools",
-            "mcp__codeguard",
-        ]  # the brief goes on stdin: --tools/--allowedTools are variadic
+        cmd = claude_cmd(args.model, mcp_config(run_dir, env))
         meta = {
             "mode": "headless",
             "incident": incident["id"],
@@ -1046,11 +1132,7 @@ def cmd_headless(args) -> int:
         }
         (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
         print(run_dir, flush=True)
-        child_env = {
-            **os.environ,
-            "MCP_TIMEOUT": "60000",
-            "MCP_TOOL_TIMEOUT": str(args.tool_timeout * 1000),
-        }
+        child_env = claude_env(args.tool_timeout)
         with (run_dir / "transcript.jsonl").open("w") as out:
             done = subprocess.run(
                 cmd,
@@ -1070,7 +1152,142 @@ def cmd_headless(args) -> int:
             (run_dir / "final-message.md").write_text(meta.pop("final_text"))
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
     finally:
+        (run_dir / "mcp.json").unlink(missing_ok=True)
         bridge.terminate()
+        bridge.wait()
+    args.run_dir = run_dir
+    return cmd_collect(args)
+
+
+FACET_DENIED = (
+    "forge_build",
+    "forge_test",
+    "create_proof_of_code_and_test",
+    "generate_report",
+    "verify_finding",
+)
+
+
+def cmd_hive(args) -> int:
+    """Round one: one blind reviewer per facet, in parallel, read-only tools. Round
+    two: a refuter gets every facet's notes, challenges them, proves and reports."""
+    incident = tomllib.loads(args.incident.read_text())
+    target = export_dest(incident)
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = RUNS / incident["id"] / f"{stamp}-hive"
+    run_dir.mkdir(parents=True)
+    shutil.copy(args.incident, run_dir / "incident.toml")
+    bridge, env = start_bridge(incident, target, args.port, run_dir / "bridge.log")
+    running: list = []
+    try:
+        if not print_checks(preflight(incident, target, desk=False)):
+            print("preflight failed — not running", file=sys.stderr)
+            return 1
+        mcp_path = mcp_config(run_dir, env)
+        child_env = claude_env(args.tool_timeout)
+        meta = {
+            "mode": "hive",
+            "incident": incident["id"],
+            "target": str(target),
+            "model": args.model,
+            "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
+            "checklist_sha256": checklist_sha256(),
+            "facets_sha256": hashlib.sha256(FACETS.read_bytes()).hexdigest(),
+            "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
+            "dispatched_at": dt.datetime.now(dt.UTC).isoformat(),
+        }
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        print(run_dir, flush=True)
+
+        meta["facet_model"] = args.facet_model or args.model
+        started = time.monotonic()
+        chosen = [] if args.notes_from else [
+            f for f in facets() if not args.only or f["id"] in args.only
+        ]
+        for facet in chosen:
+            brief = facet_text(incident, facet)
+            transcript = run_dir / f"transcript-{facet['id']}.jsonl"
+            proc = subprocess.Popen(
+                claude_cmd(meta["facet_model"], mcp_path, FACET_DENIED),
+                stdin=subprocess.PIPE,
+                stdout=transcript.open("w"),
+                stderr=(run_dir / f"claude-{facet['id']}.stderr").open("w"),
+                text=True,
+                cwd=target,
+                env=child_env,
+            )
+            proc.stdin.write(brief)
+            proc.stdin.close()
+            running.append((facet, proc, transcript))
+        deadline = started + args.facet_timeout * 60
+        notes, meta["facets"] = [], {}
+        for facet, proc, transcript in running:
+            try:
+                proc.wait(timeout=max(deadline - time.monotonic(), 1))
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            result = headless_result(transcript)
+            text = result.pop("final_text") or "(no notes: the reviewer did not finish)"
+            meta["facets"][facet["id"]] = {**result, "exit_code": proc.returncode}
+            notes.append(f"### Reviewer: {facet['name']} (classes {facet['classes']})\n\n{text.strip()}")
+        meta["facet_round_minutes"] = round((time.monotonic() - started) / 60, 1)
+        hive = (
+            (args.notes_from / "hive.md").read_text() if args.notes_from else "\n\n".join(notes)
+        )
+        meta["notes_from"] = str(args.notes_from or "")
+        (run_dir / "hive.md").write_text(hive)
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        if args.only:
+            print(f"facet notes: {run_dir / 'hive.md'}")
+            return 0
+
+        task = refute_text(incident, hive)
+        (run_dir / "task.json").write_text(json.dumps({"text": task}, indent=2))
+        with (
+            (run_dir / "transcript.jsonl").open("w") as out,
+            (run_dir / "claude.stderr").open("w") as err,
+        ):
+            try:
+                exit_code = subprocess.run(
+                    claude_cmd(args.model, mcp_path),
+                    input=task,
+                    text=True,
+                    cwd=target,
+                    env=child_env,
+                    stdout=out,
+                    stderr=err,
+                    timeout=args.timeout * 60,
+                ).returncode
+            except subprocess.TimeoutExpired:
+                exit_code = "timeout"
+        refuter = headless_result(run_dir / "transcript.jsonl")
+        if refuter.get("final_text"):
+            (run_dir / "final-message.md").write_text(refuter.pop("final_text"))
+        refuter.pop("final_text", None)
+        meta["refuter"] = {**refuter, "exit_code": exit_code}
+        meta["exit_code"] = exit_code
+        meta["finished_at"] = dt.datetime.now(dt.UTC).isoformat()
+        meta["duration_minutes"] = round((time.monotonic() - started) / 60, 1)
+        costs = [f.get("total_cost_usd") or 0 for f in meta["facets"].values()]
+        meta["total_cost_usd"] = round(sum(costs) + (refuter.get("total_cost_usd") or 0), 2)
+        meta["num_turns"] = sum(f.get("num_turns") or 0 for f in meta["facets"].values()) + (
+            refuter.get("num_turns") or 0
+        )
+        calls: dict[str, int] = {}
+        for part in [*meta["facets"].values(), refuter]:
+            for k, v in part.get("tool_calls", {}).items():
+                calls[k] = calls.get(k, 0) + v
+        meta["tool_calls"] = calls
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+    finally:
+        for _, proc, _ in running:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+        (run_dir / "mcp.json").unlink(missing_ok=True)
+        bridge.terminate()
+        bridge.wait()
     args.run_dir = run_dir
     return cmd_collect(args)
 
@@ -1127,6 +1344,16 @@ def main() -> int:
     p.add_argument("--port", type=int, default=HEADLESS_PORT)
     p.add_argument("--timeout", type=int, default=90, help="minutes")
     p.add_argument("--tool-timeout", type=int, default=600, help="seconds per MCP call")
+    p = sub.add_parser("hive", help="blind facet reviewers, then a refuter")
+    p.add_argument("incident", type=Path)
+    p.add_argument("--model", default="opus")
+    p.add_argument("--port", type=int, default=HEADLESS_PORT)
+    p.add_argument("--facet-timeout", type=int, default=15, help="minutes for round one")
+    p.add_argument("--facet-model", help="model for round one (default: --model)")
+    p.add_argument("--only", nargs="+", help="run only these facets, no refuter, no grading")
+    p.add_argument("--notes-from", type=Path, help="skip round one; reuse this run's hive.md")
+    p.add_argument("--timeout", type=int, default=30, help="minutes for the refuter")
+    p.add_argument("--tool-timeout", type=int, default=600, help="seconds per MCP call")
     args = ap.parse_args()
     return {
         "preflight": cmd_preflight,
@@ -1137,6 +1364,7 @@ def main() -> int:
         "nudge": cmd_nudge,
         "collect": cmd_collect,
         "headless": cmd_headless,
+        "hive": cmd_hive,
     }[args.cmd](args)
 
 

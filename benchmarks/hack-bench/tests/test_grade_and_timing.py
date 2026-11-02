@@ -349,3 +349,66 @@ def test_morpho_vectors_hit_report_phrasing_and_skip_outflow_drain():
     )
     for vid in ("H-1", "M-4"):
         assert grade.grade_vector(vec[vid], drain).verdict == "MISS", vid
+    penalty_exit = blocks(
+        "M-1: Anyone can empty the vault's liquidity market or idle balance, so withdrawals "
+        "revert and users pay the forceDeallocate penalty Severity: Medium Location: "
+        "BluePublicAllocator.reallocate and allocateFromIdle"
+    )
+    assert grade.grade_vector(vec["M-4"], penalty_exit).verdict == "MISS"
+
+
+def test_hive_briefs_render_and_facets_cannot_prove_or_report():
+    import tomllib
+
+    import run
+
+    sys.path.insert(0, str(HERE.parents[1] / "backend"))
+    from mcp_bridge import server
+
+    tools = {t["name"] for t in server.TOOLS}
+    assert set(run.FACET_DENIED) <= tools
+    assert {"trace_calls", "read_file", "list_contracts"} <= tools - set(run.FACET_DENIED)
+    incident = tomllib.loads((HERE / "incidents" / "superrare-2025.toml").read_text())
+    names = [f["id"] for f in run.facets()]
+    assert len(names) == len(set(names)) == 4
+    for facet in run.facets():
+        text = run.facet_text(incident, facet)
+        assert facet["classes"] in text and "{" not in text
+    assert "NOTES-HERE" in run.refute_text(incident, "NOTES-HERE")
+    cmd = run.claude_cmd("opus", Path("m.json"), run.FACET_DENIED)
+    assert cmd[cmd.index("--disallowedTools") + 1 :] == [
+        f"mcp__codeguard__{t}" for t in run.FACET_DENIED
+    ]
+
+
+def test_numbered_heading_with_severity_word():
+    text = (
+        "Findings 1. High: anyone can capture value via acceptCap in SiloVault. "
+        "2. Medium: an asset that reverts on a zero-value approve makes removal "
+        "impossible in SiloVault setCap . Unproven leads"
+    )
+    labels = {b.label: b.severity for b in grade.split_blocks(text)}
+    assert labels == {"N1": "high", "N2": "medium"}
+
+
+def test_briefs_repeat_no_held_out_grader_phrase():
+    import run
+
+    incidents = run.all_incidents()
+    assert [i["id"] for i in incidents if i.get("held_out")] == ["resupply-2025-prehack"]
+    assert run.held_out_leaks(incidents) == []
+
+
+def test_held_out_leak_is_caught():
+    import copy
+
+    import run
+
+    incident = next(i for i in run.all_incidents() if i.get("held_out"))
+    planted = copy.deepcopy(incident)
+    facet = run.facets()[0]
+    phrase = " ".join(run.facet_text(planted, facet).split()[5:9])
+    planted["vectors"][0]["mechanism_any"] = [phrase]
+    assert run.held_out_leaks([planted])
+    planted["held_out"] = False
+    assert run.held_out_leaks([planted]) == []
