@@ -389,3 +389,26 @@ def test_numbered_heading_with_severity_word():
     )
     labels = {b.label: b.severity for b in grade.split_blocks(text)}
     assert labels == {"N1": "high", "N2": "medium"}
+
+
+def test_briefs_repeat_no_held_out_grader_phrase():
+    import run
+
+    incidents = run.all_incidents()
+    assert [i["id"] for i in incidents if i.get("held_out")] == ["resupply-2025-prehack"]
+    assert run.held_out_leaks(incidents) == []
+
+
+def test_held_out_leak_is_caught():
+    import copy
+
+    import run
+
+    incident = next(i for i in run.all_incidents() if i.get("held_out"))
+    planted = copy.deepcopy(incident)
+    facet = run.facets()[0]
+    phrase = " ".join(run.facet_text(planted, facet).split()[5:9])
+    planted["vectors"][0]["mechanism_any"] = [phrase]
+    assert run.held_out_leaks([planted])
+    planted["held_out"] = False
+    assert run.held_out_leaks([planted]) == []
