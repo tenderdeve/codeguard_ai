@@ -1,4 +1,5 @@
-# Ground truth for a held-out incident. NEVER put this in a task prompt.
+# Ground truth. NEVER put this in a task prompt. Tuning target, not held-out:
+# the hive facet briefs (facets.toml, 2026-11-16) were written after runs on it.
 #
 # Sherlock collaborative audit by Blackthorn of Morpho Vault V2's Blue Public
 # Allocator, audited 2026-07 (report 2026-08-13, audits/2026-08-13-blue-public-

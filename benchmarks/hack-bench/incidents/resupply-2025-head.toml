@@ -3,6 +3,7 @@
 # to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
 
 id = "resupply-2025-head"
+# Tuning target, not held-out: the hive facet briefs were tuned on runs here.
 name = "Resupply @ HEAD (post-hack code; audit-baseline vectors)"
 repo = "https://github.com/resupplyfi/resupply"
 commit = "bd47cb72a1eee6a5e1927f2636fb92acf7dfde3a"

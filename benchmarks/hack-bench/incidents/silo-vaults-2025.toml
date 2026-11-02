@@ -9,6 +9,7 @@
 # may have seen it.
 
 id = "silo-vaults-2025"
+# Tuning target, not held-out: the hive facet briefs were tuned on runs here.
 name = "Silo Finance vaults (Code4rena 2025-03, 6 judged Mediums)"
 repo = "https://github.com/code-423n4/2025-03-silo-finance"
 commit = "0409be5b85d7aabfbbe10de1de1890d4b862d2d5"

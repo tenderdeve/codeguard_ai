@@ -3,6 +3,9 @@
 # to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
 
 id = "resupply-2025-prehack"
+# The only held-out incident: no brief may repeat its grader phrases (preflight
+# and tests check this). Confirmation runs only; never tune on it.
+held_out = true
 name = "Resupply pre-hack (Jun 2025, ~$9.6M)"
 repo = "https://github.com/resupplyfi/resupply"
 # Last commit before the exploit (2025-06-25 14:12 UTC; exploit 2025-06-26).
