@@ -1,0 +1,617 @@
+<!doctype html><html><head><meta charset='utf-8'></head><body><div class='cg-head'><div class='brand'>Code<span>Guard</span></div><div class='meta'>AI Audit Desk<br>2026-11-19 10:39 UTC</div></div><h1>Silo Vaults — Security Audit</h1><p style="color:#5b6472;margin-top:-2px">Scope: silo-vaults/contracts/** (non-interface). Five-reviewer desk, final adjudication.</p><p>: # Silo Vaults — Security Audit</p>
+<h2>Scope and method</h2>
+<p>In scope: every non-interface Solidity contract under <code>silo-vaults/contracts/</code> —</p>
+<p><code>SiloVault.sol</code>, <code>PublicAllocator.sol</code>, <code>IdleVault.sol</code>, <code>SiloVaultsFactory.sol</code>,</p>
+<p><code>IdleVaultsFactory.sol</code>, <code>incentives/VaultIncentivesModule.sol</code>,</p>
+<p><code>incentives/claiming-logics/SiloIncentivesControllerCL.sol</code> and its factory, and the libraries</p>
+<p>(<code>SiloVaultActionsLib</code>, <code>PendingLib</code>, <code>ConstantsLib</code>, <code>ErrorsLib</code>, <code>EventsLib</code>). <code>silo-core</code>,</p>
+<p><code>silo-oracles</code> and <code>ve-silo</code> were read only where the vault logic depends on them.</p>
+<p>Four reviewers audited one checklist slice each, blind, then cross-reviewed. This report is the</p>
+<p>fifth pass: every FOUND and LEAD was re-derived from the code, every CHECKED-SOUND and N/A was</p>
+<p>challenged, and three new Foundry proofs were written for leads nobody had proved. Reviewer</p>
+<p>severities were discarded; each finding is ranked from its trigger and its impact.</p>
+<p><strong>16 findings: 4 High, 5 Medium, 6 Low, 1 Informational.</strong> Seven findings are backed by Foundry</p>
+<p>proofs that execute and pass against factory-deployed contracts (no forking, no storage writes,</p>
+<p>no faked balances — <code>prank</code> for role holders and <code>warp</code> for timelocks only).</p>
+<div class="tbl"><table><tbody>
+<tr><td>ID</td><td>Severity</td><td>Finding</td><td>Proof</td></tr>
+<tr><td>F-1</td><td>High</td><td><code>setFee</code>/<code>setFeeRecipient</code> lack the reentrancy lock → unbounded duplicate fee-share minting</td><td>PASS</td></tr>
+<tr><td>F-2</td><td>High</td><td>Unguarded <code>previewRedeem</code>/<code>maxWithdraw</code> in <code>totalAssets()</code> → one bad market bricks the vault</td><td>PASS</td></tr>
+<tr><td>F-3</td><td>High</td><td>One reverting incentives hook or notification receiver bricks all value movement</td><td>PASS</td></tr>
+<tr><td>F-4</td><td>High</td><td><code>acceptCap</code> re-injects a stranded balance in one step → permissionless, flash-loaned skim</td><td>PASS</td></tr>
+<tr><td>F-5</td><td>Medium</td><td><code>updateWithdrawQueue</code> strands a live balance with no accrual/fee checkpoint</td><td>PASS</td></tr>
+<tr><td>F-6</td><td>Medium</td><td><code>addNotificationReceiver</code> has no timelock and no guardian veto</td><td>PASS (as precondition)</td></tr>
+<tr><td>F-7</td><td>Medium</td><td><code>convertToAssets</code> vs <code>previewRedeem</code> divergence flips <code>reallocate</code> into a wrong-direction deposit</td><td>PASS (new)</td></tr>
+<tr><td>F-8</td><td>Medium</td><td>Permissionless <code>reallocateTo</code> into an illiquid market blocks all depositor exits</td><td>PASS (new)</td></tr>
+<tr><td>F-9</td><td>Medium</td><td>Market-share donation moves NAV 1:1, is taxed as interest, and denies cap headroom</td><td>PASS (new)</td></tr>
+<tr><td>F-10</td><td>Low</td><td>Unchecked <code>uint104</code> downcast on reward amount</td><td>unproven</td></tr>
+<tr><td>F-11</td><td>Low</td><td>Fee-accrual griefing via sub-threshold interest resets</td><td>unproven</td></tr>
+<tr><td>F-12</td><td>Low</td><td><code>reallocate</code> has no try/catch — one reverting market aborts the batch</td><td>PASS (incidental)</td></tr>
+<tr><td>F-13</td><td>Low</td><td>Fee-on-transfer / rebasing underlying asset is unusable</td><td>unproven</td></tr>
+<tr><td>F-14</td><td>Low</td><td>Vault NAV chains market share prices with no bound, and entry/exit have no slippage bound</td><td>unproven</td></tr>
+<tr><td>F-15</td><td>Info</td><td><code>acceptIncentivesClaimingLogic</code> off-by-one timelock boundary</td><td>n/a</td></tr>
+<tr><td>F-16</td><td>Low</td><td>Guardian can veto its own rotation and every pending curator action</td><td>unproven</td></tr>
+</tbody></table></div>
+<hr>
+<h2>F-1 — High — Reentrant duplicate fee-share minting through <code>setFee</code> / <code>setFeeRecipient</code></h2>
+<p><strong>File / function:</strong> <code>silo-vaults/contracts/SiloVault.sol</code> — <code>setFee</code> (L209-221), <code>setFeeRecipient</code></p>
+<p>(L224-233), <code>_accrueFee</code> (L942-947), <code>_update</code> (L976-992).</p>
+<p><strong>Root cause.</strong> Every other function that reaches <code>_accrueFee</code> — <code>deposit</code>, <code>mint</code>, <code>withdraw</code>,</p>
+<p><code>redeem</code>, <code>claimRewards</code>, <code>acceptCap</code>, <code>reallocate</code>, <code>setSupplyQueue</code>, <code>updateWithdrawQueue</code>,</p>
+<p><code>transfer</code>, <code>transferFrom</code> — opens with <code>_nonReentrantOn()</code>. <code>setFee</code> and <code>setFeeRecipient</code> do</p>
+<p>not. Both call <code>_updateLastTotalAssets(_accrueFee())</code>, and the write to <code>lastTotalAssets</code> happens</p>
+<p>only <strong>after</strong> <code>_accrueFee()</code> returns, while <code>_accrueFee</code> → <code>_mint(feeRecipient, feeShares)</code> →</p>
+<p><code>_update</code> → <code>_claimRewards()</code> (delegatecall, L1017-1019) and <code>_afterTokenTransfer()</code> (external</p>
+<p>call to every receiver, L1001-1008) are already outside the lock. A hook re-entering during the</p>
+<p>fee mint sees the same stale <code>lastTotalAssets</code> and the same <code>totalAssets()</code>, recomputes the same</p>
+<p><code>totalInterest</code>, and mints the fee again. The missing operation is the lock at L209/L224 — or,</p>
+<p>equivalently, the <code>lastTotalAssets</code> write placed before <code>_mint</code> inside <code>_accrueFee</code>.</p>
+<p><strong>Trigger.</strong> Owner calls <code>addNotificationReceiver</code> (instant, no timelock — see F-6) and <code>setFee</code>,</p>
+<p>optionally in one <code>multicall</code>. The *reentrant* leg needs no privilege at all: proof test 3 shows a</p>
+<p>non-owner receiver re-entering the permissionless <code>deposit</code> produces the same double accrual, so</p>
+<p>an honestly-added receiver that makes any outbound call (the shape of the shipped</p>
+<p><code>SiloIncentivesControllerCL</code>) is sufficient.</p>
+<p><strong>Impact (measured).</strong> Control, no reentry: <code>feeShares = 4.975e27</code>, fee recipient redeems exactly</p>
+<p>5,000 of 10,000 interest — the <code>ConstantsLib.MAX_FEE = 0.5e18</code> bound. One reentry: <code>feeShares</code> =</p>
+<p>2.005× control, <code>totalAssets()</code> delta across the whole <code>setFee</code> call = <strong>0</strong> (the second mint has</p>
+<p>no backing); LP shortfall = fee-recipient gain = 4,975.247 tokens to the wei. Five reentries</p>
+<p>(depth bounded only by gas): fee recipient redeems <strong>29,631.15</strong> against 10,000 of interest that</p>
+<p>ever existed, and the LP redeems <strong>980,368.85 on a 1,000,000 principal</strong> — the loss has crossed</p>
+<p>from forgone yield into principal. <code>MAX_FEE</code> is defeated without limit.</p>
+<p><strong>Precedent echo:</strong> none (<code>match_historical_exploits</code> returned nothing above threshold for</p>
+<p>&quot;admin setter accrues and mints fee shares before updating the checkpoint, no reentrancy lock,</p>
+<p>token-transfer hook re-enters&quot;).</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofSetFeeReentrantDoubleFeeMint.sol</code> — 3 tests,</p>
+<p>executed, 3 passed. Fails when fixed: adding <code>_nonReentrantOn()</code> at L209/L224 makes the nested</p>
+<p>call revert <code>ReentrancyError</code> at L1025 and the assertion fails.</p>
+<p><strong>Independent review:</strong> <code>final_disposition = PROVEN_SEVERITY_HELD</code> (bridge re-ran the proof;</p>
+<p>reviewer verdict CONFIRMED, no <code>proof_attack</code>).</p>
+<p><strong>Raised by</strong> <code>users</code> (seq 5) and <code>ordering</code> (seq 6) independently; supported with worked numbers</p>
+<p>by <code>math</code> (seq 19, 21) and <code>integrations</code> (seq 14, 16). No objection was filed.</p>
+<p><strong>Why not Medium.</strong> The counter-argument is &quot;the outer call is <code>onlyOwner</code>&quot;. The timelock</p>
+<p>machinery, the guardian veto and <code>MAX_FEE</code> exist precisely to bound what a semi-trusted owner may</p>
+<p>take; this path removes that bound, and at depth ≥ 2 depositor *principal* is taken. A trusted</p>
+<p>role does not lower the rating when users lose value through it.</p>
+<p><strong>Fix.</strong> Add <code>_nonReentrantOn()/_nonReentrantOff()</code> to <code>setFee</code> and <code>setFeeRecipient</code>, and move</p>
+<p>the <code>lastTotalAssets</code> update inside <code>_accrueFee</code> to before <code>_mint</code>.</p>
+<hr>
+<h2>F-2 — High — One reverting market bricks every entry, exit and quote</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>totalAssets()</code> (L647-651) → <code>_expectedSupplyAssets</code></p>
+<p>(L968-970) → <code>_previewRedeem</code> (L1037-1038); <code>_withdrawERC4626</code> (L901-928) at</p>
+<p><code>market.maxWithdraw(address(this))</code>; <code>SiloVaultActionsLib.simulateWithdrawERC4626</code> (L70-82) at</p>
+<p>the same call.</p>
+<p><strong>Root cause.</strong> The vault wraps <code>market.deposit</code> (<code>_supplyERC4626</code>) and <code>market.withdraw</code></p>
+<p>(<code>_withdrawERC4626</code>) in <code>try/catch</code>, but the per-market <strong>view</strong> calls on the same hot path are</p>
+<p>bare. <code>totalAssets()</code> loops the whole <code>withdrawQueue</code> and calls <code>market.previewRedeem</code>; it is</p>
+<p>reached from <code>_accrueFee</code>/<code>_accruedFeeShares</code>, i.e. from inside <code>deposit</code>, <code>mint</code>, <code>withdraw</code>,</p>
+<p><code>redeem</code>, every <code>convertTo*</code>/<code>preview*</code> view, <code>maxWithdraw</code>, <code>maxRedeem</code> and <code>claimRewards</code>. One</p>
+<p>market that reverts on a view therefore reverts all of them. The missing operation is per-target</p>
+<p>isolation at L1038, L910 and <code>SiloVaultActionsLib.sol:76</code>.</p>
+<p><strong>Trigger.</strong> Curator lists any ERC4626 sharing the vault asset — <code>submitCap</code>&#x27;s only gate is</p>
+<p><code>if (_market.asset() != asset()) revert InconsistentAsset</code>, there is no registry or allowlist —</p>
+<p>and that market later pauses, is upgraded, or its oracle starts reverting. No attacker is</p>
+<p>required.</p>
+<p><strong>Impact (measured).</strong> 18 functions revert, each asserted individually: <code>totalAssets</code>, <code>redeem</code>,</p>
+<p><code>withdraw</code>, <code>deposit</code>, <code>mint</code>, <code>maxWithdraw</code>, <code>maxRedeem</code>, <code>maxDeposit</code>, <code>maxMint</code>,</p>
+<p><code>previewRedeem</code>, <code>previewWithdraw</code>, <code>previewDeposit</code>, <code>previewMint</code>, <code>convertToShares</code>,</p>
+<p><code>convertToAssets</code>, <code>claimRewards</code>, <code>setFee</code>, <code>setFeeRecipient</code>. Alice cannot exit although the</p>
+<p>healthy market alone covers her entire claim (1,000,000 ≥ 1,000,000, asserted) and is untouched.</p>
+<p>The narrower variant is worse: with only <code>maxWithdraw</code> reverting, <code>totalAssets()</code> still answers</p>
+<p>and <strong><code>deposit</code> still succeeds</strong> — the vault keeps taking money it cannot give back (Carol</p>
+<p>deposits 10,000 after exits are already dead). The freeze is exactly `ConstantsLib.MIN_TIMELOCK =</p>
+<p>86,400 s<code> even with a perfectly responsive curator (</code>updateWithdrawQueue` reverts</p>
+<p><code>InvalidMarketRemovalTimelockNotElapsed</code> until <code>removableAt</code>), up to <code>MAX_TIMELOCK = 2 weeks</code> for</p>
+<p>a vault configured above the minimum. After the removal, <code>totalAssets()</code> drops 1,100,000 →</p>
+<p>1,000,000 while 100,000 of unredeemable market shares remain, and Alice — never exposed to the</p>
+<p>broken market — redeems 909,090.91 on 1,000,000 (−9.09%).</p>
+<p><strong>Scope corrections established by the proof:</strong> plain ERC20 <code>transfer</code> of vault shares still</p>
+<p>succeeds here (<code>_update</code> never reads <code>totalAssets()</code>), so shares stay transferable while</p>
+<p>unredeemable; and <code>integrations</code>&#x27; original &quot;stranded permanently&quot; was conceded (seq 26) — recovery</p>
+<p>exists for a *transiently* broken market, but for a durably broken one re-adding it simply</p>
+<p>re-bricks the vault.</p>
+<p><strong>Precedent echo:</strong> none above threshold for &quot;aggregator <code>totalAssets()</code> loops integrated markets</p>
+<p>calling <code>previewRedeem</code>/<code>maxWithdraw</code> with no try/catch&quot;.</p>
+<p><strong>Proof.</strong> <code>ProofRevertingMarketBricksVault.sol</code> — 3 tests, executed, 3 passed.</p>
+<p><strong>Independent review:</strong> <code>PROVEN_SEVERITY_HELD at high</code>; reviewer CONFIRMED, no <code>proof_attack</code></p>
+<p>(their severity opinion was medium on the ground that silo-core markets were not shown to revert —</p>
+<p>answered by <code>submitCap</code>&#x27;s asset-only gate, which makes the listable universe unbounded).</p>
+<p><strong>Raised by</strong> <code>integrations</code> (seq 3); confirmed independently by <code>users</code> (seq 15), <code>math</code> (seq 22,</p>
+<p>who added the <code>maxWithdraw</code>/<code>maxRedeem</code> view surface) and <code>ordering</code> (seq 8, 14). The severity</p>
+<p>basis is the DoS; the 9.09% write-off is the documented tail cost of the only available recovery,</p>
+<p>not a second loss finding.</p>
+<p><strong>Fix.</strong> Wrap the per-market view reads in <code>try/catch</code> exactly as <code>market.deposit</code>/<code>market.withdraw</code></p>
+<p>already are, treating a reverting market as 0 for accounting and skipping it for withdrawal.</p>
+<hr>
+<h2>F-3 — High — One reverting incentives hook or notification receiver bricks all value movement</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>_update</code> (L976-992), <code>_claimRewards</code> (L1013-1021),</p>
+<p><code>_afterTokenTransfer</code> (L994-1009); <code>VaultIncentivesModule.sol</code> —</p>
+<p><code>removeIncentivesClaimingLogic</code>, <code>removeNotificationReceiver</code>.</p>
+<p><strong>Root cause.</strong> <code>_update</code> runs on every mint, burn and transfer and unconditionally calls</p>
+<p><code>_claimRewards()</code> first. <code>_claimRewards</code> delegatecalls every registered logic and converts any</p>
+<p>failure into a whole-transaction revert — <code>if (!success) revert ErrorsLib.ClaimRewardsFailed();</code></p>
+<p>(L1019), which also <strong>swallows the inner reason</strong>. <code>_afterTokenTransfer</code> then calls</p>
+<p><code>INotificationReceiver(receivers[i]).afterTokenTransfer(...)</code> in a bare loop. Same missing</p>
+<p>operation as F-2 — per-target isolation — on a different call site.</p>
+<p><strong>Trigger.</strong> Any registered hook reverts for any reason: its downstream controller paused, reward</p>
+<p>token drained, access control tightened, an upgrade, or a plain bug. Registration accepts an</p>
+<p>arbitrary address with no interface or behaviour check, and <code>addNotificationReceiver</code> has no</p>
+<p>timelock (F-6).</p>
+<p><strong>Impact (measured).</strong> Claiming-logic variant: 7 paths dead — <code>deposit</code>, <code>mint</code>, <code>withdraw</code>,</p>
+<p><code>redeem</code>, <code>transfer</code>, <code>transferFrom</code>, <code>claimRewards</code>. Receiver variant: 6 (it never reaches</p>
+<p><code>_afterTokenTransfer</code> from <code>claimRewards</code>). Alice, with <code>receiver.notifications() == 0</code> and</p>
+<p>1,100,000 of market liquidity available against her 1,000,000 claim, cannot redeem, withdraw **or</p>
+<p>transfer** — unlike F-2 there is no OTC exit at all. Carol, holding nothing, cannot deposit. The</p>
+<p>view surface stays intact, so the two findings are complementary, not duplicates. Recovery is</p>
+<p><code>onlyOwner</code> and immediate; the <strong>guardian cannot</strong> unregister a live integration (asserted</p>
+<p><code>OwnableUnauthorizedAccount(GUARDIAN)</code>) and neither can curator or allocator, so unlike F-2 — whose</p>
+<p>recovery runs entirely through curator/allocator functions — this has a single owner-only point of</p>
+<p>failure and no protocol-imposed ceiling. With module ownership renounced the freeze is permanent</p>
+<p>and all 1,100,000 immobile (asserted).</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Proof.</strong> <code>ProofRevertingIncentivesHookBricksVault.sol</code> — 5 tests, executed, 5 passed.</p>
+<p><strong>Independent review:</strong> <code>final_disposition = PROVEN_SEVERITY_HELD</code>, <code>severity_floor = high</code>;</p>
+<p>reviewer verdict CONFIRMED, no <code>proof_attack</code>. The reviewer&#x27;s own opinion was medium (&quot;temporary</p>
+<p>freeze, no principal lost, one-tx owner recovery&quot;).</p>
+<p><strong>Adjudication (why High, against the prover&#x27;s own medium).</strong> The prover rated this Medium on</p>
+<p>&quot;no value lost and a responsive owner clears it in one block&quot;; <code>integrations</code> rebutted at seq 36</p>
+<p>and that objection was never answered. Three cited asymmetries decide it, and the brief forbids</p>
+<p>pricing a finding on the admin&#x27;s best-case response time while pricing F-2 and F-4 on worst case:</p>
+<p>(1) the fix authority is strictly narrower than the bug the desk rated High — F-2&#x27;s recovery needs</p>
+<p>no owner, this one needs exactly the owner key; (2) the same absence of a timelock that lets the</p>
+<p>owner fix it fast is what let the dangerous hook go live with a zero-second window for the</p>
+<p>guardian to object, and the guardian has no power at any point in the receiver lifecycle — there is</p>
+<p>no pending state to veto and no removal right; (3) F-2&#x27;s freeze is bounded above by</p>
+<p><code>MAX_TIMELOCK = 2 weeks</code>, this one is bounded only by &quot;when a single address acts&quot;, which real</p>
+<p>multisig/DAO governance measures in hours to days and which test 5 proves is unbounded in the</p>
+<p>limit. Every value-moving function is dead for every depositor, including zero-exposure holders,</p>
+<p>for that entire window. High.</p>
+<p><strong>Fix.</strong> Wrap each hook per target in <code>try/catch</code> (L1017-1019 and L1001-1008), emit a failure</p>
+<p>event instead of reverting, and give the guardian removal rights.</p>
+<p><strong>Related trust note (not part of the rating):</strong> <code>_claimRewards</code> uses <code>delegatecall</code>, so a</p>
+<p>registered claiming logic executes in the vault&#x27;s own storage context and can write any vault</p>
+<p>slot. That is owner+timelock gated with a guardian veto on the pending logic, but it makes the</p>
+<p>claiming-logic registration path strictly more dangerous than &quot;a hook that might revert&quot;.</p>
+<hr>
+<h2>F-4 — High — <code>acceptCap</code> re-injects a stranded balance in one step: permissionless, pre-announced, flash-loanable skim</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>acceptCap</code> (L343-349, no role gate beyond</p>
+<p><code>afterTimelock</code>), <code>_setCap</code> (L916-925):</p>
+<p><code>if (updateTotalAssets) _updateLastTotalAssets(lastTotalAssets + _expectedSupplyAssets(_market, address(this)));</code></p>
+<p>with no <code>_accrueFee()</code> anywhere on the path; <code>SiloVaultActionsLib.setCap</code> re-enable branch;</p>
+<p>inherited OZ <code>Multicall</code>.</p>
+<p><strong>Root cause.</strong> A market force-removed with a live balance (F-5) drops out of <code>totalAssets()</code>.</p>
+<p>When it is re-added, its whole balance <code>B</code> re-enters <code>lastTotalAssets</code> in a single step, inside a</p>
+<p>function <strong>anyone</strong> may call the instant the public <code>pendingCap[market].validAt</code> is reached, with</p>
+<p>no accrual checkpoint separating &quot;before&quot; from &quot;after&quot;. Step-wise income recognised in one call,</p>
+<p>capturable by entering just before it.</p>
+<p><strong>Trigger.</strong> Fully unprivileged once the curator has force-removed a market with a live balance</p>
+<p>and re-submitted a cap — the state <code>submitMarketRemoval</code>&#x27;s own NatSpec calls &quot;an emergency process</p>
+<p>in case a market constantly reverts&quot;, i.e. the documented response to F-2. <code>deposit</code>, <code>acceptCap</code></p>
+<p>and <code>redeem</code> each set and clear <code>_lock</code> themselves, so all three fit in one transaction from a</p>
+<p>plain attacker contract; <code>Multicall</code> is not even needed, which makes the deposit <strong>flash-loanable</strong>.</p>
+<p><strong>Impact (measured; <code>B</code> = 100,000, <code>TA_before</code> = 900,000, LP principal 1,000,000).</strong></p>
+<p><code>profit(d) = d·B/(TA_before + d)</code>, monotone in the attacker-chosen deposit <code>d</code> and asymptotic to</p>
+<p>the whole stranded balance:</p>
+<div class="tbl"><table><tbody>
+<tr><td><code>d</code></td><td>measured profit</td><td>% of <code>B</code></td><td>LP out</td></tr>
+<tr><td>100,000</td><td>9,999.999999999999999999</td><td>10.0%</td><td>990,000</td></tr>
+<tr><td>900,000</td><td>49,999.999999999999999999</td><td>50.0%</td><td>950,000</td></tr>
+<tr><td>8,100,000</td><td>89,999.999999999999999999</td><td>90.0%</td><td>910,000</td></tr>
+</tbody></table></div>
+<p>In every row LP loss equals attacker profit to the wei and conservation holds — a pure transfer</p>
+<p>between shareholders. Flash-loaned at <code>d = 9·TA_before</code> with a 9 bps lender: attacker contract</p>
+<p>starts and ends with <strong>zero capital</strong>, nets <strong>82,710 = 82.7% of B</strong>, and the incumbent LP recovers</p>
+<p>only 10,000 of the 100,000 that was stranded on their behalf. Control (same state, <code>acceptCap</code></p>
+<p>first, deposit after): attacker out = exactly 100,000, LP out = exactly 1,000,000 — the entire P&amp;L</p>
+<p>is the in-transaction ordering. With <code>fee = MAX_FEE</code>, the 100,000 NAV step mints the fee recipient</p>
+<p><strong>0 shares</strong>.</p>
+<p><strong>Precedent echo:</strong> none above threshold for &quot;balance stranded outside the accounting queue,</p>
+<p>re-injected in one step by a permissionless call with a public unlock timestamp&quot;.</p>
+<p><strong>Proof.</strong> <code>ProofAcceptCapStrandedBalanceSkim.sol</code> — 7 tests, executed, 7 passed.</p>
+<p><strong>Independent review:</strong> <code>final_disposition = PROVEN_SEVERITY_HELD at high</code>; CONFIRMED, no</p>
+<p><code>proof_attack</code>.</p>
+<p><strong>Adjudication.</strong> <code>ordering</code> raised it (seq 6 #3), <code>users</code> sharpened it into the atomic chain</p>
+<p>(seq 13, 20), <code>math</code> supplied the numbers (seq 19), <code>integrations</code> confirmed the lifecycle</p>
+<p>(seq 14). The prover first rated it Medium on the <code>submitMarketRemoval</code> NatSpec — *&quot;funds will be</p>
+<p>distributed pro-rata to the shares at the time of withdrawal, not at the time of removal&quot;* — then</p>
+<p>conceded <code>users</code>&#x27; seq 32 objection and raised to High: that text discloses the *mechanism* and</p>
+<p>reads as bounded, stake-proportional dilution; the code delivers capture of substantially all of</p>
+<p><code>B</code>, sized at the attacker&#x27;s discretion, atomically, with no capital at risk. Documented behaviour</p>
+<p>does not lower a rating when users lose value. Measurement caveat kept from the prover: loss-free</p>
+<p>mocks make <code>B</code> recover 1:1, so this is the best case for the attacker on <code>B</code>&#x27;s size.</p>
+<p><strong>Fix.</strong> Route the reappearing balance through <code>_accrueFee()</code> before folding it into</p>
+<p><code>lastTotalAssets</code>, or gate <code>acceptCap</code> to curator/guardian, or require a zero balance before a</p>
+<p>market may be deleted (which also fixes F-5).</p>
+<hr>
+<h2>F-5 — Medium — <code>updateWithdrawQueue</code> strands a live balance with no accrual or fee checkpoint</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>updateWithdrawQueue</code> (L305-349), in particular</p>
+<p><code>delete config[market]</code> after the <code>removableAt</code> check; <code>totalAssets()</code> (L647-651).</p>
+<p><strong>Root cause.</strong> The function contains no call to <code>_accrueFee()</code> or <code>_updateLastTotalAssets()</code>, and</p>
+<p>removal is permitted with a non-zero balance once <code>removableAt</code> has elapsed —</p>
+<p><code>if (_ERC20BalanceOf(address(market), address(this)) != 0) { … if (block.timestamp &lt; config[market].removableAt) revert … }</code></p>
+<p>— the only gate is the timelock, never <code>balance == 0</code>. The moment <code>config[market]</code> is deleted and</p>
+<p>the market leaves <code>withdrawQueue</code>, <code>totalAssets()</code> stops counting a real, still-held claim, while</p>
+<p><code>lastTotalAssets</code> keeps the pre-drop value until the next entry/exit, where</p>
+<p><code>zeroFloorSub(newTotalAssets, lastTotalAssets)</code> is 0 and the uncollected interest on that market</p>
+<p>is silently absorbed.</p>
+<p><strong>Trigger.</strong> Allocator (curator and owner also pass <code>onlyAllocatorRole</code>). The unprivileged</p>
+<p>amplifier is F-4: the honest emergency removal creates exactly the state an outsider harvests.</p>
+<p><strong>Impact (measured).</strong> <code>totalAssets() == 900,000</code> asserted while the vault really holds</p>
+<p>1,000,000; <code>config[A].enabled == false</code> with <code>marketA.maxWithdraw(vault) &gt; 0</code>. In the F-2 lifecycle</p>
+<p>test, Alice redeems 909,090.91 on a 1,000,000 principal (−9.09%) with no supply burn on the other</p>
+<p>side. <code>reallocate</code>&#x27;s withdraw branch reverts <code>MarketNotEnabled</code> for a deleted market and no sweep</p>
+<p>function exists, so the only route back is <code>submitCap</code> → timelock → <code>acceptCap</code>, i.e. F-4.</p>
+<p><strong>Precedent echo:</strong> none.</p>
+<p><strong>Proof.</strong> Asserted inside <code>ProofAcceptCapStrandedBalanceSkim.sol</code> (setup step 3) and</p>
+<p><code>ProofRevertingMarketBricksVault.sol::testFreezeLastsAtLeastOneDayThenStrandsTheBalance</code> — both</p>
+<p>executed and passing. <strong>Independent review:</strong> covered by the F-4 verification</p>
+<p>(<code>PROVEN_SEVERITY_HELD at high</code> for the combined chain).</p>
+<p><strong>Adjudication.</strong> Raised by <code>ordering</code> (seq 6 #2), supported by <code>users</code> (seq 13) and</p>
+<p><code>integrations</code> (seq 14). The prover&#x27;s seq 31 correction is adopted: the price-per-share impact and</p>
+<p>the reduced fee accrual <strong>are</strong> documented in <code>ISiloVault</code> (*&quot;Warning: Removing a market with</p>
+<p>non-zero supply will instantly impact the vault&#x27;s price per share&quot;*), so this is not a silent</p>
+<p>accounting bug. It stays Medium rather than Low because an honest admin performing the documented</p>
+<p>emergency step makes depositors lose principal with no accrual checkpoint, and because that state</p>
+<p>is the precondition for the High in F-4 — documentation does not remove a user loss.</p>
+<p><strong>Fix.</strong> Call <code>_accrueFee()</code>/<code>_updateLastTotalAssets()</code> at the top of <code>updateWithdrawQueue</code>, and</p>
+<p>require the market balance to be zero (or force a <code>reallocate</code> exit) before <code>delete config</code>.</p>
+<hr>
+<h2>F-6 — Medium — <code>addNotificationReceiver</code> has no timelock and no guardian veto, unlike the structurally identical claiming-logic path</h2>
+<p><strong>File / function:</strong> <code>VaultIncentivesModule.sol</code> — <code>addNotificationReceiver</code> (plain <code>onlyOwner</code>,</p>
+<p>no pending state) versus <code>submitIncentivesClaimingLogic</code> + <code>acceptIncentivesClaimingLogic</code> +</p>
+<p><code>revokePendingClaimingLogic</code> (vault timelock plus guardian veto).</p>
+<p><strong>Root cause.</strong> A notification receiver executes on <strong>every</strong> mint, burn and transfer</p>
+<p>(<code>SiloVault._afterTokenTransfer</code>, L1001-1008, reached from <code>_update</code> L991) with no try/catch, and</p>
+<p>can re-enter. That is the same class of risk-raising registration the claiming-logic path treats</p>
+<p>as requiring a delay and a veto; here it is live in the same block, and once live the guardian has</p>
+<p>no removal right either (asserted in the F-3 proof).</p>
+<p><strong>Trigger / impact.</strong> Owner action with no review window; it is the shared precondition that turns</p>
+<p>F-1 into a one-transaction, same-block exploit and F-3 into a zero-notice total freeze. Rated on</p>
+<p>that: it is not a style inconsistency, it is the missing delay on the path two proven findings use.</p>
+<p><strong>Precedent echo:</strong> none. <strong>Proof:</strong> executed as a precondition in two passing proofs —</p>
+<p><code>ProofSetFeeReentrantDoubleFeeMint.sol</code> step 6 (<code>addNotificationReceiver</code> then <code>setFee</code>, same</p>
+<p>block) and <code>ProofRevertingIncentivesHookBricksVault.sol</code> test 2b/5 (instant registration; guardian</p>
+<p>removal reverts <code>OwnableUnauthorizedAccount</code>).</p>
+<p><strong>Raised by</strong> <code>users</code> (seq 5 #2); supported by <code>ordering</code> (seq 9), <code>integrations</code> (seq 16) and the</p>
+<p>prover (seq 35 ¶4). No objection filed.</p>
+<p><strong>Fix.</strong> Put receiver registration behind the same <code>pending…</code> + timelock + guardian-veto structure</p>
+<p>as claiming logics, and let the guardian remove a live receiver.</p>
+<hr>
+<h2>F-7 — Medium — <code>convertToAssets</code> vs <code>previewRedeem</code> divergence flips <code>reallocate</code> into a wrong-direction deposit *(new proof)*</h2>
+<p><strong>File / function:</strong> <code>PublicAllocator.sol</code> — <code>_expectedSupplyAssets</code> (L152)</p>
+<p><code>_market.convertToAssets(_market.balanceOf(_user))</code> and <code>allocations[i].assets = assets - withdrawal.amount</code>;</p>
+<p><code>SiloVault.sol</code> — <code>reallocate</code> (L264-320): <code>_supplyBalance</code> → <code>_previewRedeem</code>, then</p>
+<p><code>uint256 withdrawn = UtilsLib.zeroFloorSub(supplyAssets, allocation.assets);</code>.</p>
+<p><strong>Root cause.</strong> Two different views of the same position drive the same decision. EIP-4626 requires</p>
+<p><code>previewRedeem</code> to include withdrawal fees and <code>convertToAssets</code> not to reflect them, so on a</p>
+<p>market with an exit fee <code>convertToAssets &gt; previewRedeem</code>. When the divergence exceeds the</p>
+<p>requested amount, <code>withdrawn == 0</code>, the entry falls into the <strong>supply</strong> branch, `suppliedAssets =</p>
+<p>zeroFloorSub(allocation.assets, supplyAssets)<code> is positive, </code>if (suppliedAssets == 0) continue;`</p>
+<p>does not fire, the cap checks pass for any market with headroom, and</p>
+<p><code>allocation.market.deposit(suppliedAssets, address(this))</code> executes. The trailing sentinel entry</p>
+<p>(<code>assets = type(uint256).max</code>, <code>suppliedAssets = zeroFloorSub(totalWithdrawn, totalSupplied)</code>)</p>
+<p>absorbs the stray, so <code>if (totalWithdrawn != totalSupplied) revert InconsistentReallocation();</code></p>
+<p>never fires — the intended destination is simply shorted. <code>submitCap</code> gates a listing on</p>
+<p><code>_market.asset() != asset()</code> only, so an exit-fee ERC4626 (the OpenZeppelin &quot;ERC4626 with fees&quot;</p>
+<p>shape) is listable.</p>
+<p><strong>Trigger.</strong> Any unprivileged address paying the (possibly zero) <code>PublicAllocator</code> fee, within</p>
+<p>admin-set flow caps.</p>
+<p><strong>Impact (measured, 1% exit-fee market).</strong> Caller asks to pull 5 out of the fee market; the vault</p>
+<p>deposits <strong>5 into it</strong> (1,000 → 1,005). The destination receives <strong>95</strong>, not the 105 the</p>
+<p>allocator&#x27;s own <code>maxIn</code> ledger was charged for. <code>flowCaps.maxOut</code> is decremented and <code>maxIn</code></p>
+<p>credited as if 5 had left while 5 entered — a 10-wide inversion per call. <code>totalAssets()</code> falls by</p>
+<p><strong>exactly 1% of the misrouted amount</strong> (0.05 per call) because the stray deposit immediately books</p>
+<p>the market&#x27;s exit haircut against every shareholder. Three calls: 15.15 pushed the wrong way,</p>
+<p>0.1515 of LP loss, and the per-call stray *grows* because the divergence scales with the position</p>
+<p>the previous call enlarged. Control with a non-diverging market: exactly 100 out, exactly 100 in,</p>
+<p>correct direction.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofPublicAllocatorWrongDirectionReallocate.sol</code> —</p>
+<p>4 tests, executed, 4 passed (<code>forge test --match-path …</code>).</p>
+<p><strong>Independent review:</strong> <code>final_disposition = PROVEN_SEVERITY_HELD</code>; verdict CONFIRMED, no</p>
+<p><code>proof_attack</code>; reviewer noted the asserts are not tautological and the control isolates the</p>
+<p>divergence as the cause.</p>
+<p><strong>Adjudication.</strong> <code>math</code> raised the mismatch (seq 4 LEAD 1), <code>ordering</code> traced the branch flip to</p>
+<p>case (c) — a real wrong-direction external call (seq 10, 28), <code>math</code> confirmed the sentinel masking</p>
+<p>and its boundary (seq 30), <code>integrations</code> (seq 12) and <code>users</code> (seq 18) supported from the</p>
+<p>integration and cap angles. The desk left it unproven for want of a diverging market; this proof</p>
+<p>supplies one with a legal, documented fee shape. Medium, not High: the per-call loss is bounded by</p>
+<p>the divergence and the flow caps, and the reviewer&#x27;s point that part of the haircut returns to the</p>
+<p>vault as the dominant shareholder is fair.</p>
+<p><strong>Fix.</strong> Use one quantity on both sides — have <code>PublicAllocator</code> size allocations with</p>
+<p><code>previewRedeem</code>, or have <code>reallocate</code> take an explicit direction flag per entry instead of</p>
+<p>inferring it from a subtraction.</p>
+<hr>
+<h2>F-8 — Medium — Permissionless <code>reallocateTo</code> into an illiquid market blocks every depositor exit *(new proof; raised from the ledger&#x27;s Low)*</h2>
+<p><strong>File / function:</strong> <code>PublicAllocator.sol</code> — <code>reallocateTo</code> (L92-148); <code>SiloVault.sol</code> —</p>
+<p><code>_withdrawERC4626</code> (L901-928) and its <code>NotEnoughLiquidity</code> revert.</p>
+<p><strong>Root cause.</strong> <code>reallocateTo</code> validates the *numeric* flow caps and that each market is</p>
+<p><code>enabled</code>, but nothing on the path considers the destination&#x27;s withdrawal capacity — checklist</p>
+<p>class 13&#x27;s &quot;respect each target&#x27;s capacity, pause and limit signals&quot;. A market at full utilisation</p>
+<p>keeps its full accounting value (<code>previewRedeem</code> unchanged, so <code>totalAssets()</code> is unchanged) while</p>
+<p>its withdrawable liquidity is zero.</p>
+<p><strong>Trigger.</strong> Any unprivileged address, paying the admin-set fee (zero by default), within the</p>
+<p><code>maxOut</code>/<code>maxIn</code> the admin configured — the configuration the feature exists to enable.</p>
+<p><strong>Impact (measured).</strong> One call moves 900 of a 1,000 vault from the liquid market into a</p>
+<p>borrowed-out market. <code>totalAssets()</code> unchanged at 1,000 (asserted — this is a blocked exit, not a</p>
+<p>loss); <code>vault.maxWithdraw(LP)</code> falls <strong>1,000 → 100</strong>; the LP&#x27;s redemption of their own shares</p>
+<p>reverts <code>NotEnoughLiquidity</code>, as does any withdrawal above the residue. The griefer holds no shares</p>
+<p>and paid nothing. The allocator <strong>cannot undo it</strong>: <code>vault.reallocate</code> reverts inside the</p>
+<p>destination market&#x27;s own <code>redeem</code> while it stays borrowed out, so the freeze lasts until third-party</p>
+<p>borrowers repay. Control: the same call routed into a liquid market leaves the full 1,000 exit</p>
+<p>open.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofPublicAllocatorLiquidityShuffleBlocksExits.sol</code> —</p>
+<p>3 tests, executed, 3 passed.</p>
+<p><strong>Adjudication (why Medium, above the ledger&#x27;s Low).</strong> <code>integrations</code> (seq 3) and <code>users</code> (seq 5)</p>
+<p>both flagged it and both left it as a lead for want of a configuration producing a real</p>
+<p>user-facing revert; this proof supplies one. Under the brief, &quot;anyone can leave a user operation</p>
+<p>reverting&quot; is Medium at least, and the admin-set flow cap is an allowed parameter that lets an</p>
+<p>outsider block users — that the allocator role is trusted does not break the case when the trigger</p>
+<p>is permissionless. Not High: no value is lost, the amount is bounded by <code>maxIn</code>, and recovery</p>
+<p>follows the destination market&#x27;s own liquidity.</p>
+<p><strong>Fix.</strong> Require the destination to be able to absorb *and* return the routed amount (check</p>
+<p><code>maxWithdraw</code>/liquidity before supplying), or cap public inflow by the vault&#x27;s residual</p>
+<p>withdrawable liquidity.</p>
+<hr>
+<h2>F-9 — Medium — Market-share donation moves NAV 1:1, is taxed as interest, and denies cap headroom *(new proof; raised from the ledger&#x27;s Low)*</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>_expectedSupplyAssets</code> (L968-970) and <code>_supplyBalance</code></p>
+<p>(L956-960), both reading <code>_ERC20BalanceOf(address(market), address(this))</code>; <code>totalAssets()</code></p>
+<p>(L647-651); <code>_updateInternalBalanceForMarket</code> (L945-952); <code>_supplyERC4626</code> (L878-899).</p>
+<p><strong>Root cause.</strong> The vault&#x27;s accounting of each position is the raw <code>balanceOf</code> of the *market&#x27;s own</p>
+<p>share token*, not a vault-tracked quantity. A plain ERC20 transfer of a listed market&#x27;s shares to</p>
+<p>the vault address therefore (a) moves <code>totalAssets()</code> 1:1 with no accrual and no event of its own,</p>
+<p>(b) is seen by the next <code>_accrueFee()</code> as <code>totalInterest</code>, and (c) ratchets <code>balanceTracker[market]</code></p>
+<p>up to the inflated balance — the tracker only ever rises here — consuming the curator&#x27;s per-market</p>
+<p>cap headroom. On the canonical idle market the donation needs no share purchase at all:</p>
+<p><code>IdleVault.deposit</code> is callable by anyone as long as <code>_receiver == ONLY_DEPOSITOR</code>, i.e. the vault.</p>
+<p><strong>Trigger.</strong> Anyone, by transfer. <strong>Impact (measured):</strong> <code>totalAssets()</code> 500 → <strong>900</strong> from a 400</p>
+<p>donation with no vault entry point; <code>maxDeposit</code> falls to 100 of the 1,000 cap the curator set, and</p>
+<p>an honest 200 deposit <strong>reverts <code>AllCapsReached</code></strong> — <code>_supplyERC4626</code> reverts rather than placing a</p>
+<p>partial amount, so a third party can deny deposit capacity for a market. With <code>fee = MAX_FEE</code>, the</p>
+<p>first state-changing call mints the fee recipient shares worth **200 — exactly 50% of the donated</p>
+<p>principal** — taxing a gift as if it were earned interest and redirecting half of it away from the</p>
+<p>LPs it was given to. Control: a donation of the *underlying asset* is correctly ignored (0 effect on</p>
+<p><code>totalAssets()</code> and on headroom).</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofMarketShareDonationCapHeadroom.sol</code> — 3 tests,</p>
+<p>executed, 3 passed.</p>
+<p><strong>Adjudication.</strong> This overturns <code>math</code>&#x27;s CHECKED-SOUND &quot;classic ERC4626 donation-inflation vector</p>
+<p>blocked at the vault layer&quot; (seq 4), objected to by <code>integrations</code> (seq 11) and <code>users</code> (seq 17)</p>
+<p>and conceded by <code>math</code> (seq 23): the claim held only for raw-asset donations. Ledger Low, raised to</p>
+<p>Medium because a third party can make an honest depositor&#x27;s transaction revert and can route half a</p>
+<p>donation to the fee recipient. The desk was right that it is <strong>not</strong> theft-level: the</p>
+<p><code>10**DECIMALS_OFFSET</code> virtual-share term plus <code>require(shares != 0)</code> / <code>require(assets != 0)</code> in</p>
+<p><code>_convertToSharesWithTotalsSafe</code>/<code>_convertToAssetsWithTotalsSafe</code> mean a victim&#x27;s deposit either</p>
+<p>gets fair rounded shares or reverts, never a silent zero, and the donor has no clawback — the</p>
+<p>headroom denial costs the attacker one unit of gifted assets per unit denied, which bounds this</p>
+<p>well below High.</p>
+<p><strong>Fix.</strong> Track vault-supplied balances for accounting and treat the excess over</p>
+<p><code>balanceTracker</code> as unaccounted (or sweepable) rather than feeding it straight into <code>totalAssets()</code></p>
+<p>and the fee basis; allow <code>_supplyERC4626</code> to place a partial amount instead of reverting when caps</p>
+<p>bind.</p>
+<hr>
+<h2>F-10 — Low — Unchecked <code>uint104</code> downcast on an accrued reward amount</h2>
+<p><strong>File / function:</strong> <code>incentives/claiming-logics/SiloIncentivesControllerCL.sol:28</code> —</p>
+<p><code>VAULT_INCENTIVES_CONTROLLER.immediateDistribution(accruedRewards[i].rewardToken, uint104(accruedRewards[i].amount));</code></p>
+<p>No <code>SafeCast</code>. If a single claim accrues more than <code>type(uint104).max ≈ 2.03e31</code>, the distributed</p>
+<p>amount silently truncates and the surplus claimed tokens are never booked for distribution — a</p>
+<p>reward loss for vault depositors, not a share-accounting loss (the delegatecall runs in the vault&#x27;s</p>
+<p>context but touches no share state).</p>
+<p><strong>Strongest case for higher:</strong> a reward token with an 18-decimal, memecoin-scale supply (1e33+)</p>
+<p>could plausibly accrue &gt;2.03e31 in one program period, and users would silently lose the</p>
+<p>difference. <strong>What keeps it Low:</strong> the downstream interface itself is <code>uint104</code>-bound, so nothing</p>
+<p>in scope can carry a larger value; reaching the threshold needs &gt;20 trillion whole tokens in a</p>
+<p>single claim, and the accrual happens in the out-of-scope <code>SiloIncentivesController</code>. Raised by</p>
+<p><code>math</code> (seq 4), supported by <code>integrations</code> (seq 12). **Proof: unproven (threshold not reachable</p>
+<p>with in-scope code; upstream controller out of scope); potential Medium.** Fix: <code>SafeCast.toUint104</code>,</p>
+<p>or split the distribution.</p>
+<hr>
+<h2>F-11 — Low — Fee-accrual griefing by keeping <code>totalInterest * fee</code> below one WAD</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>_accruedFeeShares</code> (L949-967),</p>
+<p><code>uint256 feeAssets = totalInterest.mulDiv(fee, WAD);</code>, with <code>lastTotalAssets</code> overwritten on every</p>
+<p>entry/exit regardless of whether <code>feeShares</code> was non-zero (<code>_accrueFee</code> mints only</p>
+<p><code>if (feeShares != 0)</code>).</p>
+<p>Each dust deposit resets the accrual window, so sub-threshold interest is forgiven rather than</p>
+<p>carried over. Raised by <code>math</code> (seq 4 LEAD 3) and mechanically confirmed by <code>ordering</code> (seq 10).</p>
+<p><strong>Loop analysis, as required before ranking Low.</strong> Forgiveness per call is at most</p>
+<p><code>WAD/fee − 1</code> asset units: 1 wei at <code>fee = MAX_FEE</code>, 99 wei at <code>fee = 1%</code>. To forgive 1 whole unit</p>
+<p>of a 6-decimal asset at 1% fee an attacker needs ≈10,101 calls at ≈150k gas each; on any vault with</p>
+<p>real TVL the per-block interest exceeds the threshold anyway, so the window cannot be held open.</p>
+<p>The cumulative amount is dwarfed by the gas by many orders of magnitude. No user loses value; only</p>
+<p>protocol fee revenue on a bootstrap-size vault is affected. **Low. Proof: unproven (not attempted —</p>
+<p>the numbers above make it uneconomic).** Fix: carry the sub-threshold remainder forward instead of</p>
+<p>resetting the checkpoint.</p>
+<hr>
+<h2>F-12 — Low — <code>reallocate</code> has no try/catch: one reverting market aborts the batch</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>reallocate</code> (L264-320), <code>allocation.market.redeem</code> /</p>
+<p><code>.withdraw</code> / <code>.deposit</code> all unguarded, unlike <code>_supplyERC4626</code>/<code>_withdrawERC4626</code>.</p>
+<p>Raised by <code>integrations</code> (seq 3), supported by <code>ordering</code>. <strong>Strongest case for higher:</strong> an</p>
+<p>allocator rebalance or rescue cannot complete while any market in the batch reverts, and F-8&#x27;s</p>
+<p>proof shows a real instance (<code>vault.reallocate</code> reverting while the destination is borrowed out,</p>
+<p>leaving depositors frozen). <strong>What keeps it Low — the quoted line:</strong></p>
+<p><code>if (totalWithdrawn != totalSupplied) revert ErrorsLib.InconsistentReallocation();</code> means a</p>
+<p>silently skipped market would break the batch invariant, so reverting is the correct design here;</p>
+<p>and the allocator can always exclude the offending market from the batch. In the one case where it</p>
+<p>cannot — pulling out of the reverting market itself — the abort is caused by the market&#x27;s own</p>
+<p>inability to pay, not by the missing try/catch. Low. <strong>Proof: incidental PASS</strong></p>
+<p>(<code>ProofPublicAllocatorLiquidityShuffleBlocksExits.sol::testAllocatorCannotUndoWhileDestinationIsBorrowedOut</code>).</p>
+<hr>
+<h2>F-13 — Low — Fee-on-transfer / rebasing underlying assets are unusable</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>_deposit</code> (L800-810): <code>super._deposit</code> moves the nominal</p>
+<p><code>_assets</code> and mints shares for it, then <code>_supplyERC4626(_assets)</code> tries to place the nominal</p>
+<p>amount.</p>
+<p>With a fee-on-transfer asset the vault receives less than nominal, the per-market</p>
+<p><code>market.deposit(toSupply, …)</code> calls eventually fail inside the <code>try/catch</code>, the loop ends with</p>
+<p><code>_assets != 0</code> and the whole deposit reverts with</p>
+<p><code>if (_assets != 0) revert ErrorsLib.AllCapsReached();</code>. That quoted line is what keeps this Low:</p>
+<p>the failure mode is a reverted transaction, not unbacked shares and not a silent dilution of</p>
+<p>existing LPs. The asset is fixed at construction, so no user can be steered into such a vault</p>
+<p>after the fact. Flagged by <code>integrations</code> (seq 3). **Proof: unproven (not attempted); potential</p>
+<p>Medium** if a vault is ever deployed on such an asset, in which case deposits are permanently</p>
+<p>blocked. Fix: measure the received amount (<code>balanceOf</code> delta) and mint/place on that.</p>
+<hr>
+<h2>F-14 — Low — Vault NAV chains market share prices with no bound, and entry/exit carry no slippage bound</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>totalAssets()</code> (L647-651) summing</p>
+<p><code>market.previewRedeem(...)</code> per market with no staleness or deviation check; <code>deposit</code>, <code>mint</code>,</p>
+<p><code>withdraw</code>, <code>redeem</code> (L540-640) with no caller-supplied minimum or maximum and no deadline.</p>
+<p>The vault&#x27;s own exchange rate is a direct function of each listed market&#x27;s share price, and F-9</p>
+<p>proves that propagation is 1:1 and movable in one transaction. Any market whose price can be moved</p>
+<p>within a block moves the vault&#x27;s rate with it, and a depositor has no way to bound what they</p>
+<p>receive. Raised by <code>math</code> (seq 4 LEAD 2) as informational; kept Low rather than Medium because the</p>
+<p>only in-scope lever (donation) is a net gift that costs the mover more than it moves, and the</p>
+<p>markets themselves are out of scope — no in-scope path lets a profit be taken. The missing</p>
+<p>min-out/max-in is standard for a bare ERC4626 and is normally handled by a router, but it leaves</p>
+<p>users unprotected against exactly the propagation above. **Proof: unproven (no in-scope lever</p>
+<p>identified); potential Medium** if any listed market admits a single-block price move. Fix: bound</p>
+<p>per-market contribution changes between accruals, and/or ship a slippage-checked router as the</p>
+<p>supported entry point.</p>
+<hr>
+<h2>F-15 — Informational — <code>acceptIncentivesClaimingLogic</code> off-by-one timelock boundary</h2>
+<p><code>VaultIncentivesModule.acceptIncentivesClaimingLogic</code>:</p>
+<p><code>require(validAt != 0 &amp;&amp; validAt &lt; block.timestamp, CantAcceptLogic());</code> — strict <code>&lt;</code>, whereas</p>
+<p><code>SiloVault</code>&#x27;s <code>afterTimelock</code> modifier uses <code>if (block.timestamp &lt; _validAt) revert …</code>, i.e. it</p>
+<p>accepts equality. The module therefore needs one extra second. No value loss, self-healing, no</p>
+<p>boundary bypass. Raised by <code>users</code> (seq 5). Fix: use <code>&lt;=</code> for consistency.</p>
+<hr>
+<h2>F-16 — Low — Guardian can veto its own rotation and every pending curator action, with no owner override *(found in this pass)*</h2>
+<p><strong>File / function:</strong> <code>SiloVault.sol</code> — <code>revokePendingGuardian</code> (L368-372, <code>onlyGuardianRole</code>),</p>
+<p><code>revokePendingTimelock</code> (L360-364), <code>revokePendingCap</code> (L375-379), <code>revokePendingMarketRemoval</code></p>
+<p>(L382-386), against <code>submitGuardian</code> (L237-248) which routes a replacement through</p>
+<p><code>pendingGuardian.update(_newGuardian, timelock)</code> whenever <code>guardian != address(0)</code>.</p>
+<p>Walking the inverse of &quot;set guardian&quot; (checklist class 3): the owner can only *propose* a</p>
+<p>replacement, and the incumbent guardian may delete that proposal at any point in the ≥1-day</p>
+<p>window, indefinitely. The same role can indefinitely veto a timelock reduction, every cap raise or</p>
+<p>new market listing (<code>revokePendingCap</code>), and every pending market removal</p>
+<p>(<code>revokePendingMarketRemoval</code>) — the last of which can extend F-2&#x27;s freeze beyond</p>
+<p><code>MAX_TIMELOCK</code>. There is no owner override and no escalation path.</p>
+<p><strong>Strongest case for higher:</strong> a leaked guardian key permanently freezes the vault&#x27;s entire</p>
+<p>configuration surface and can keep a bricked market in the withdraw queue. <strong>What keeps it Low:</strong></p>
+<p>depositor funds stay withdrawable throughout, no user operation is blocked by this alone, and the</p>
+<p>only trigger is a trusted role acting against the protocol — the brief&#x27;s own Low definition.</p>
+<p><strong>Proof: unproven (not attempted; the code path is quoted above).</strong> This partially overturns</p>
+<p><code>users</code>&#x27; class-4 CHECKED-SOUND, which examined the direction of cap/timelock changes but not the</p>
+<p>revoke side. Fix: let the owner replace the guardian without the guardian&#x27;s consent (e.g. a</p>
+<p>second, longer timelock the guardian cannot revoke).</p>
+<hr>
+<h2>Unproven leads</h2>
+<ul>
+<li><strong>F-10 (uint104 downcast)</strong> — needs an upstream reward accrual above 2.03e31 in one claim;</li>
+</ul>
+<p><code>SiloIncentivesController</code> is out of scope. Reported Medium-capable, ranked Low on the</p>
+<p>reachability numbers.</p>
+<ul>
+<li><strong>F-11 (fee-accrual griefing)</strong> — mechanically confirmed by two reviewers; not proved because the</li>
+</ul>
+<p>arithmetic (≈10,101 calls per unit of a 6-decimal asset) shows it is uneconomic.</p>
+<ul>
+<li><strong>F-13 (fee-on-transfer asset)</strong> — the predicted outcome is <code>AllCapsReached</code> on every deposit;</li>
+</ul>
+<p>not proved with a FoT mock. Would make the vault unusable, not lossy.</p>
+<ul>
+<li><strong>F-14 (price chaining / no slippage bound)</strong> — no in-scope lever found that profits from the 1:1</li>
+</ul>
+<p>propagation; would become Medium with a listed market that admits a single-block price move.</p>
+<ul>
+<li><strong>F-16 (guardian veto deadlock)</strong> — code path quoted, not proved.</li>
+<li><strong>Double hook invocation per entry/exit</strong> (<code>ordering</code>, seq 6 LEAD): <code>_update</code> runs twice per</li>
+</ul>
+<p><code>deposit</code>/<code>withdraw</code> (fee mint + user mint), so every claiming logic and receiver fires twice per</p>
+<p>call. Re-checked: not unsound on its own, but it doubles the external-call surface used by F-1 and</p>
+<p>F-3 and the gas cost, and a non-idempotent logic would revert on the second call — i.e. another</p>
+<p>instance of F-3. No separate finding.</p>
+<ul>
+<li><strong>Idle underlying balance is unreachable</strong>: assets sent directly to the vault (or left over if a</li>
+</ul>
+<p>market deposit is skipped) are never counted by <code>totalAssets()</code> and cannot be moved —</p>
+<p><code>_withdrawERC4626</code> only pulls from markets and <code>reallocate</code> enforces</p>
+<p><code>totalWithdrawn == totalSupplied</code>, so a net supply of idle funds reverts. No user loss (the funds</p>
+<p>were never credited); noted for completeness.</p>
+<h2>Areas reviewed — CHECKED-SOUND claims re-run</h2>
+<p><strong>Overturned</strong></p>
+<p>1. <code>math</code>, class 5, &quot;direct-donation inflation of share price … blocked at the vault layer&quot;</p>
+<p>(seq 4). Overturned and now <strong>proved</strong> as F-9: the claim held only for the raw-asset vector;</p>
+<p><code>_expectedSupplyAssets</code> reads <code>_ERC20BalanceOf(address(market), address(this))</code>, so a market-share</p>
+<p>donation moves <code>totalAssets()</code> 1:1 (500 → 900 measured), is taxed as interest (200 of a 400</p>
+<p>donation at <code>MAX_FEE</code>), and makes an honest deposit revert <code>AllCapsReached</code>. Conceded by the</p>
+<p>author at seq 23.</p>
+<p>2. <code>users</code>, class 26, &quot;per-market supply cap vs. loss … a market loss cannot free up cap room&quot;</p>
+<p>(seq 4). The monotone-tracker reasoning is right, but the sub-case &quot;can a cap be bypassed by</p>
+<p>sending value directly&quot; was not run: a donation pushes the vault&#x27;s real exposure to a market up</p>
+<p>to and beyond the curator&#x27;s cap without consent, and denies the remaining headroom (F-9). The</p>
+<p>tracker is recoverable only through an allocator <code>reallocate</code> withdrawal, which is why F-9 is</p>
+<p>Medium and not higher.</p>
+<p>3. <code>ordering</code>, class 10, &quot;<code>reallocate</code> cross-market move conserves total&quot; (seq 6). Totals are</p>
+<p>conserved; <strong>direction is not</strong>, and <code>InconsistentReallocation</code> is masked. Overturned and proved</p>
+<p>as F-7: <code>zeroFloorSub(supplyAssets, allocation.assets)</code> is 0 on a diverging market, the entry</p>
+<p>lands in the supply branch, the sentinel absorbs the stray, and <code>totalAssets()</code> drops by the</p>
+<p>market&#x27;s exit haircut on the misrouted amount.</p>
+<p>4. <code>integrations</code>, class 13, &quot;<code>PublicAllocator.setFlowCaps</code> … caps respected both directions&quot;</p>
+<p>(seq 3). The numeric caps are enforced symmetrically, but class 13&#x27;s capacity sub-case fails on</p>
+<p>both sides: the destination&#x27;s withdrawal capacity is never considered (F-8, proved — LP</p>
+<p><code>maxWithdraw</code> 1,000 → 100 and <code>redeem</code> reverting), and the ledger itself inverts against reality</p>
+<p>on a diverging market (F-7, proved — <code>maxOut</code> charged 5 while 5 flowed in).</p>
+<p>5. <code>users</code>, class 4, &quot;cap/timelock direction … delay the riskier direction&quot; (seq 4). Upheld for the</p>
+<p>submit side; the inverse (revoke) side was not run, and it yields F-16 — the guardian can</p>
+<p>indefinitely veto its own replacement, every cap raise and every market removal.</p>
+<p><strong>Upheld after re-running</strong></p>
+<p>6. <code>integrations</code>, class 3, <code>SiloVaultActionsLib.setCap</code> approval inverse. Re-read L38-66:</p>
+<p><code>approveValue</code> stays 0 unless <code>_supplyCap &gt; 0</code>, and <code>IERC20(_asset).forceApprove(address(_market), approveValue)</code></p>
+<p>runs on <strong>every</strong> call, so cap → 0 revokes the allowance. I also walked the one case the author</p>
+<p>did not: <code>updateWithdrawQueue</code> can only <code>delete config[market]</code> after</p>
+<p><code>if (config[market].cap != 0) revert InvalidMarketRemovalNonZeroCap(market);</code>, so a removed</p>
+<p>market can never retain a live max allowance. Upheld.</p>
+<p>7. <code>math</code>, class 23, <code>_maxDeposit</code>&#x27;s <code>unchecked { internalSuppliable = supplyCap - internalBalance; }</code>.</p>
+<p>Re-read L707-717: the <code>if (internalBalance &gt;= supplyCap) continue;</code> immediately above makes the</p>
+<p>subtraction unreachable at or below zero. Upheld.</p>
+<p>8. <code>math</code>, class 5/6, rounding direction on the four entry points. Re-read</p>
+<p><code>_convertToSharesWithTotals</code>/<code>_convertToAssetsWithTotals</code> (<code>mulDiv(_newTotalSupply + 10 ** _decimalsOffset(), _newTotalAssets + 1)</code></p>
+<p>and its inverse): deposit Floor, mint Ceil, withdraw Ceil, redeem Floor — all four favour the</p>
+<p>vault, and the <code>…Safe</code> wrappers&#x27; <code>require(shares != 0)</code> / <code>require(assets != 0)</code> block</p>
+<p>truncation-to-zero on every value-moving path. Upheld; the residual is bounded round-trip dust</p>
+<p>that accrues to remaining holders.</p>
+<p>9. <code>users</code>, class 2, factory initialisation. Re-read <code>SiloVaultsFactory.createSiloVault</code>: the module</p>
+<p>clone is deployed, the vault is constructed, and <code>__VaultIncentivesModule_init</code> runs in the same</p>
+<p>transaction; the salt includes <code>counter[msg.sender]++</code> and <code>msg.sender</code>, so no third party can</p>
+<p>pre-compute and seize another deployer&#x27;s clone (it has no code until the clone call). The only</p>
+<p>reachable interference is a malicious <code>_asset</code> re-entering during the constructor&#x27;s</p>
+<p><code>TokenHelper.assertAndGetDecimals</code> to consume the initializer — which only reverts the</p>
+<p>deployer&#x27;s own transaction. Upheld.</p>
+<p>10. <code>users</code>, class 20, signatures. <code>ERC20Permit</code> is inherited unmodified; no custom signature</p>
+<p>verification exists in scope, and the <code>transfer</code>/<code>transferFrom</code> overrides add only the</p>
+<p>reentrancy lock. Upheld.</p>
+<p>11. <code>math</code>, class 5, <code>IdleVault</code> single-depositor offset. <code>_decimalsOffset()</code> is a fixed 18 and</p>
+<p>deposits are forced to <code>ONLY_DEPOSITOR</code>, so no third party can take value through its share</p>
+<p>math. Upheld — with the note that <code>IdleVault.deposit</code> being callable *by anyone* on behalf of</p>
+<p>the vault is a zero-friction entry point for the F-9 donation vector.</p>
+<p>12. <code>ordering</code>, classes 7/18, <code>_update</code>/<code>_afterTokenTransfer</code> ordering. <code>_claimRewards()</code> precedes</p>
+<p><code>super._update</code> on every mint, burn and transfer, <code>_afterTokenTransfer</code> follows it, and no</p>
+<p><code>_mint</code>/<code>_burn</code> bypasses <code>_update</code>. Upheld; the absence of fee accrual on a plain transfer is</p>
+<p>harmless because a transfer changes neither <code>totalSupply</code>-to-<code>totalAssets</code> ratio.</p>
+<p>13. <code>ordering</code>, class 18, <code>PublicAllocator.transferFee</code>. <code>accruedFee[vault] = 0;</code> precedes the ETH</p>
+<p><code>call</code>, so a reentrant claim nets zero. Upheld.</p>
+<p>14. <code>math</code>, class 22, <code>PublicAllocator</code> flow-cap arithmetic. Every <code>-=</code> is preceded by an explicit</p>
+<p><code>&lt;</code> revert and <code>+=</code> uses checked math. Upheld.</p>
+<p>15. <code>users</code>, classes 24/25, health checks and liquidation: <strong>N/A</strong> confirmed — no contract in scope</p>
+<p>issues debt or holds collateral against borrowers.</p>
+<h2>Rejected claims</h2>
+<p>None. Every claim in the ledger is reported as a finding; the five rankings that differ from the</p>
+<p>ledger (F-3 raised to High, F-8 and F-9 raised to Medium, F-11 and F-14 ranked at Low and Low with</p>
+<p>the numbers and quoted lines above) are justified in their entries.</p>
+<h2>LEDGER ACCOUNTING</h2>
+<pre><code>
+C1  -&gt; F-1  High
+C2  -&gt; F-2  High
+C3  -&gt; F-3  High
+C4  -&gt; F-6  Medium
+C5  -&gt; F-5  Medium
+C6  -&gt; F-4  High
+C7  -&gt; F-7  Medium
+C8  -&gt; F-9  Medium
+C9  -&gt; F-10 Low
+C10 -&gt; F-11 Low
+C11 -&gt; F-14 Low
+C12 -&gt; F-12 Low
+C13 -&gt; F-13 Low
+C14 -&gt; F-8  Medium
+C15 -&gt; F-15 Informational
+</code></pre><div class='cg-foot'><span>CodeGuard AI Audit Desk</span><span>Every critical finding is backed by a re-runnable proof.</span></div></body></html>
