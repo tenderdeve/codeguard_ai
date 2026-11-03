@@ -61,8 +61,20 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// True for a regular file that is not a symlink.
+fn plain_file(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_file())
+}
+
+/// The contents of a regular file; `None` for a symlink or anything else.
+fn read_plain(path: &Path) -> Option<String> {
+    plain_file(path)
+        .then(|| std::fs::read_to_string(path).ok())
+        .flatten()
+}
+
 fn read_json(path: &Path) -> Option<Value> {
-    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+    serde_json::from_str(&read_plain(path)?).ok()
 }
 
 fn cap(text: &str, max: usize) -> (String, bool) {
@@ -75,7 +87,7 @@ fn cap(text: &str, max: usize) -> (String, bool) {
 /// A plain file name inside the run directory, or `None`.
 fn run_file(dir: &Path, name: &str) -> Option<PathBuf> {
     let plain = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
-    plain.then(|| dir.join(name)).filter(|p| p.is_file())
+    plain.then(|| dir.join(name)).filter(|p| plain_file(p))
 }
 
 fn bounded(chars: Option<usize>, default: usize) -> usize {
@@ -106,7 +118,7 @@ impl Runs {
         let mut entries = BTreeMap::new();
         if let Ok(dirs) = std::fs::read_dir(&config.out) {
             for dir in dirs.filter_map(|d| d.ok().map(|d| d.path())) {
-                if dir.join("run.json").is_file()
+                if plain_file(&dir.join("run.json"))
                     && let Some(id) = dir.file_name().map(|n| n.to_string_lossy().into_owned())
                 {
                     entries.insert(
@@ -208,6 +220,14 @@ impl Runs {
             .ok()
             .filter(|p| p.is_dir())
             .ok_or_else(|| format!("workspace {wanted:?} is not a directory"))?;
+        for taken in self.config.playbooks.iter().chain([&self.config.out]) {
+            if real.starts_with(taken) || taken.starts_with(&real) {
+                return Err(format!(
+                    "workspace {wanted:?} overlaps {}, which the server keeps to itself",
+                    taken.display()
+                ));
+            }
+        }
         if let Some(root) = &self.config.workspace_root
             && !real.starts_with(root)
         {
@@ -417,7 +437,7 @@ impl Runs {
         let running = lock(&self.entries)
             .get(id)
             .is_some_and(|e| e.live.is_some());
-        let text = std::fs::read_to_string(dir.join("events.jsonl")).unwrap_or_default();
+        let text = read_plain(&dir.join("events.jsonl")).unwrap_or_default();
         let complete = match text.rfind('\n') {
             Some(end) => &text[..=end],
             None => "",
@@ -465,7 +485,7 @@ impl Runs {
             .as_str()
             .and_then(|name| run_file(&dir, name).map(|p| (name.to_string(), p)))
             .and_then(|(name, path)| {
-                let text = std::fs::read_to_string(path).ok()?;
+                let text = read_plain(&path)?;
                 let chars = text.chars().count();
                 let (text, truncated) = cap(&text, limit);
                 Some(json!({"file": name, "chars": chars, "truncated": truncated, "text": text}))
@@ -481,7 +501,7 @@ impl Runs {
             .as_deref()
             .and_then(|name| run_file(&dir, name).map(|p| (name.to_string(), p)))
             .and_then(|(name, path)| {
-                let text = std::fs::read_to_string(path).ok()?;
+                let text = read_plain(&path)?;
                 if text.chars().count() > limit {
                     let (head, _) = cap(&text, limit);
                     return Some(json!({"file": name, "truncated": true, "text": head}));
