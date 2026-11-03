@@ -34,6 +34,8 @@ pub enum ServeError {
     NoToken,
     #[error("the bearer token must be at least {MIN_TOKEN_CHARS} characters")]
     ShortToken,
+    #[error("binding {0} (not loopback) needs --workspace-root")]
+    NeedsWorkspaceRoot(IpAddr),
     #[error("{0}")]
     Io(#[from] std::io::Error),
 }
@@ -317,6 +319,9 @@ impl HiveServer {
         }
         if token.chars().count() < MIN_TOKEN_CHARS {
             return Err(ServeError::ShortToken);
+        }
+        if !listen.bind.is_loopback() && config.workspace_root.is_none() {
+            return Err(ServeError::NeedsWorkspaceRoot(listen.bind));
         }
         let runs = Arc::new(Runs::open(config)?);
         let listener = TcpListener::bind((listen.bind, listen.port)).await?;
