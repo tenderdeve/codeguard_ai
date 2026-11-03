@@ -941,6 +941,8 @@ def cmd_collect(args) -> int:
         str(report),
         "--json",
         str(run_dir / "score.json"),
+        "--run-dir",
+        str(run_dir),
     ]
     for flag, name in (("--forge", "forge-rerun.txt"), ("--events", "events.jsonl")):
         if (run_dir / name).exists():
@@ -958,6 +960,16 @@ def cmd_collect(args) -> int:
         cmd += ["--transcripts", *[str(t) for t in transcripts if t.exists()]]
     graded = subprocess.run(cmd, capture_output=True, text=True)
     score = graded.stdout
+    funnel = subprocess.run(
+        [sys.executable, str(HERE / "funnel.py"), str(run_dir), "--report", str(report)],
+        capture_output=True,
+        text=True,
+    )
+    score += (
+        "\n## Funnel\nper-vector stage loss: FUNNEL.md, funnel.json\n"
+        if funnel.returncode == 0
+        else f"\n## Funnel\nfailed: {funnel.stderr.strip()[-300:]}\n"
+    )
     if (run_dir / "events.jsonl").exists():
         timing = subprocess.run(
             [
