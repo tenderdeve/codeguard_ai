@@ -6,15 +6,14 @@ prototype (hive/conductor.py + hive/bench.py): four blind facet reviewers, a
 cross-review, a host-run discussion with a prover, a findings ledger built by the
 host, and a report from the lead that must account for every ledger entry.
 
-Not runnable as committed: hive_rs.py fills the run-time values ({bridge_url},
-{bridge_bearer}, {facet_<id>}, {refute}) outside the prompt templates, writes the
-result to a 0600 file in the run directory and deletes it when the run ends.
-Lines tagged "#+skeptic " / "# -skeptic" switch the optional skeptic seat
-(hive_rs.py --skeptic); "#+coverage " / "# -coverage" the second blind pass."""
+Run-time values come from a private var file written by hive_rs.py:
+bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
+the flags skeptic and coverage (off by default)."""
 brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
 
 [vars]
-refute = "{refute}"
+skeptic = "off"
+coverage = "off"
 
 [defaults]
 agent = "claude"
@@ -65,20 +64,20 @@ card_file = "cards/prover.md"
 [roles.prover.meta.claudeCode.options]
 disallowedTools = ["mcp__codeguard__generate_report"]
 
-#+skeptic [roles.skeptic]
-#+skeptic mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
-#+skeptic model = "opus"
-#+skeptic fallback_model = "sonnet"
-#+skeptic card_file = "cards/skeptic.md"
-#+skeptic
-#+skeptic [roles.skeptic.meta.claudeCode.options]
-#+skeptic disallowedTools = [
-#+skeptic   "mcp__codeguard__forge_build",
-#+skeptic   "mcp__codeguard__forge_test",
-#+skeptic   "mcp__codeguard__create_proof_of_code_and_test",
-#+skeptic   "mcp__codeguard__generate_report",
-#+skeptic   "mcp__codeguard__verify_finding",
-#+skeptic ]
+[roles.skeptic]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_file = "cards/skeptic.md"
+
+[roles.skeptic.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
 
 [[seats]]
 name = "lead"
@@ -91,38 +90,35 @@ role = "host"
 [[seats]]
 name = "ordering"
 role = "reviewer"
-card_file = "cards/seats/ordering.md"
-vars = { facet = "{facet_ordering}" }
+card_files = ["cards/reviewer.md", "cards/reviewer-ordering.md"]
 
 [[seats]]
 name = "integrations"
 role = "reviewer"
-card_file = "cards/seats/integrations.md"
-vars = { facet = "{facet_integrations}" }
+card_files = ["cards/reviewer.md", "cards/reviewer-integrations.md"]
 
 [[seats]]
 name = "math"
 role = "reviewer"
-card_file = "cards/seats/math.md"
-vars = { facet = "{facet_math}" }
+card_files = ["cards/reviewer.md", "cards/reviewer-math.md"]
 
 [[seats]]
 name = "users"
 role = "reviewer"
-card_file = "cards/seats/users.md"
-vars = { facet = "{facet_users}" }
+card_files = ["cards/reviewer.md", "cards/reviewer-users.md"]
 
 [[seats]]
 name = "prover"
 role = "prover"
 
-#+skeptic [[seats]]
-#+skeptic name = "skeptic"
-#+skeptic role = "skeptic"
+[[seats]]
+name = "skeptic"
+role = "skeptic"
+when = "skeptic"
 
 [prompts]
 blind = """
-{facet}
+{facet.$seat}
 
 --- Team setup ---
 You are seat "{name}" on a team of AI agents that share one room (tools room_read and
@@ -138,7 +134,7 @@ corrected CHECKED-SOUND lines, each naming the sub-case run and the line read.
 Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
 
 cross = """
-You are seat "{name}". The blind round is over. Call room_read with since=0 (page by page until it says END) and read every other reviewer's notes ({others}).
+You are seat "{name}". The blind round is over. Call room_read with since=0 (page by page until it says END) and read every other reviewer's notes ({peers.$seat}).
 
 Cross-review them. For EVERY finding another reviewer posted, re-check it against
 the code and post one room_post addressed to its author (`to`: [author]):
@@ -258,27 +254,56 @@ LEDGER ACCOUNTING section."""
 [[phases]]
 kind = "blind"
 id = "blind"
+when = "!coverage"
 roles = ["reviewer"]
 prompt = "blind"
-reveal = "auto"  # -coverage
-#+coverage reveal = "manual"
-#+coverage followups = ["coverage"]
+reveal = "auto"
+
+[[phases]]
+kind = "blind"
+id = "blind"
+when = "coverage"
+roles = ["reviewer"]
+prompt = "blind"
+reveal = "manual"
+followups = ["coverage"]
 
 [[phases]]
 kind = "round"
 id = "cross"
-roles = ["reviewer"]  # -skeptic
-#+skeptic roles = ["reviewer", "skeptic"]
-#+skeptic role_prompts = { skeptic = "skeptic" }
+when = "!skeptic"
+roles = ["reviewer"]
+prompt = "cross"
+min_seats = 2
+
+[[phases]]
+kind = "round"
+id = "cross"
+when = "skeptic"
+roles = ["reviewer", "skeptic"]
+role_prompts = { skeptic = "skeptic" }
 prompt = "cross"
 min_seats = 2
 
 [[phases]]
 kind = "discuss"
 id = "discuss"
+when = "!skeptic"
 host = "host"
-roles = ["reviewer", "prover"]  # -skeptic
-#+skeptic roles = ["reviewer", "skeptic", "prover"]
+roles = ["reviewer", "prover"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+role_extra = { prover = "prover" }
+max_ticks = 6
+width = 2
+
+[[phases]]
+kind = "discuss"
+id = "discuss"
+when = "skeptic"
+host = "host"
+roles = ["reviewer", "skeptic", "prover"]
 host_prompt = "host"
 turn_prompt = "turn"
 pending_prompt = "pending"
