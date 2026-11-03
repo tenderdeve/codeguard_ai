@@ -1112,3 +1112,36 @@ async fn run_files_are_not_read_through_symlinks() {
     assert!(!events.contains("OUTSIDE-DATA"), "{events}");
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn concurrent_run_starts_respect_max_concurrent() {
+    let fx = Fixture::new();
+    fx.stall("hang");
+    let server = fx.serve(2).await;
+    let url = server.url();
+    let starts = (0..8).map(|i| {
+        let url = url.clone();
+        tokio::spawn(async move {
+            let mut client = Client {
+                http: reqwest::Client::new(),
+                url,
+                id: i * 100,
+            };
+            client
+                .call("run_start", json!({"playbook": "stall", "workspace": "ws"}))
+                .await
+        })
+    });
+    let mut accepted = 0;
+    for start in starts.collect::<Vec<_>>() {
+        let (error, text) = start.await.unwrap();
+        if error {
+            assert!(text.contains("already running (max 2)"), "{text}");
+        } else {
+            accepted += 1;
+        }
+    }
+    assert_eq!(accepted, 2);
+    assert_eq!(server.runs().running(), 2);
+    server.shutdown(CancellationToken::new()).await;
+}

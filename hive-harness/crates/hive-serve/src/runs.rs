@@ -563,3 +563,106 @@ async fn futures_join(tasks: Vec<JoinHandle<()>>) {
         let _ = task.await;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn runs(dir: &Path) -> Arc<Runs> {
+        Arc::new(
+            Runs::open(ServeConfig {
+                playbooks: vec![],
+                out: dir.join("runs"),
+                workspace_root: None,
+                max_concurrent: 1,
+            })
+            .unwrap(),
+        )
+    }
+
+    fn live_entry(runs: &Runs, id: &str) {
+        lock(&runs.entries).insert(
+            id.into(),
+            Entry {
+                dir: PathBuf::from("/nowhere"),
+                secrets: Secrets::default(),
+                live: Some(Live {
+                    stop: CancellationToken::new(),
+                    force: CancellationToken::new(),
+                    started: Instant::now(),
+                    cancels: 0,
+                }),
+                summary: None,
+            },
+        );
+    }
+
+    #[test]
+    fn a_task_that_ends_without_a_summary_does_not_stay_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = runs(dir.path());
+        live_entry(&runs, "r1");
+        let guard = LiveGuard::new(runs.clone(), "r1".into());
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _guard = guard;
+            panic!("outside catch_unwind");
+        }));
+        assert!(panicked.is_err());
+        assert_eq!(runs.running(), 0);
+        let entries = lock(&runs.entries);
+        let summary = entries["r1"].summary.as_ref().unwrap();
+        assert_eq!(summary.stop_reason, StopReason::Error);
+        assert!(
+            summary
+                .error
+                .as_deref()
+                .unwrap()
+                .contains("without a result")
+        );
+    }
+
+    #[test]
+    fn run_ids_are_regenerated_until_unused() {
+        let dir = tempfile::tempdir().unwrap();
+        let taken = dir.path().join("taken");
+        std::fs::create_dir_all(&taken).unwrap();
+        let mut candidates = vec![
+            dir.path().join("fresh"),
+            dir.path().join("in-memory"),
+            taken.clone(),
+        ];
+        let entries: BTreeMap<String, ()> = [("in-memory".to_string(), ())].into();
+        let picked = unique_run_dir(|| candidates.pop().unwrap(), |id| entries.contains_key(id));
+        assert_eq!(picked.unwrap(), dir.path().join("fresh"));
+        let picked = unique_run_dir(|| taken.clone(), |_| false);
+        assert!(picked.is_none());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn no_run_starts_after_shutdown_begins() {
+        let dir = tempfile::tempdir().unwrap();
+        let runs = runs(dir.path());
+        live_entry(&runs, "seed");
+        let racer = runs.clone();
+        let spawner = tokio::task::spawn_blocking(move || {
+            let mut pushed = 0;
+            for _ in 0..2000 {
+                if racer
+                    .register_task(tokio::runtime::Handle::current().spawn(async {}))
+                    .is_ok()
+                {
+                    pushed += 1;
+                }
+            }
+            pushed
+        });
+        tokio::task::yield_now().await;
+        runs.shutdown(CancellationToken::new()).await;
+        let pushed = spawner.await.unwrap();
+        assert!(pushed < 2000, "shutdown refused later registrations");
+        assert!(
+            lock(&runs.tasks).is_empty(),
+            "a task was registered after shutdown drained"
+        );
+    }
+}
