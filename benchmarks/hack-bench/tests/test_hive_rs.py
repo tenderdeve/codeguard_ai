@@ -364,3 +364,20 @@ def test_null_convention_is_required_of_the_harness(tmp_path):
     assert hive_rs.null_supported(tmp_path) is False
     src.write_text('const NULL: &str = "@null";\n')
     assert hive_rs.null_supported(tmp_path) is True
+
+
+def test_card_allowlist_never_covers_held_out_graded_names():
+    incidents = run.all_incidents()
+    held = next(i for i in incidents if i["id"] == "resupply-2025-prehack")
+    allow = hive_rs.card_allowlist(incidents)
+    assert "convertToAssets" not in allow and "deposit" in allow
+    card = hive_rs.cards_text() + "\nCompare convertToAssets with the inverse.\n"
+    assert hive_rs.giveaways(held, card, allow) == ["convertToAssets"]
+    harness = {"bin": str(hive_rs.hive_bin()), "pinned": None}
+    real = hive_rs.cards_text
+    try:
+        hive_rs.cards_text = lambda pack=hive_rs.PACK: card
+        failed = [n for n, ok, _ in hive_rs.pack_checks(held, harness) if not ok]
+    finally:
+        hive_rs.cards_text = real
+    assert "cards name no graded file/function/marker" in failed
