@@ -247,9 +247,6 @@ impl Runs {
         brief: Option<String>,
         vars: BTreeMap<String, Value>,
     ) -> Result<Value, String> {
-        if self.stop_all.is_cancelled() {
-            return Err("the server is shutting down".into());
-        }
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
         let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
@@ -267,14 +264,13 @@ impl Runs {
             ));
         }
         let secrets = Secrets::new(pb.launch_secrets());
-        let run_dir = hive_core::run_dir(&self.config.out, &pb);
-        let id = run_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .ok_or("cannot name the run directory")?;
         let stop = self.stop_all.child_token();
         let force = self.force_all.child_token();
-        {
+        let mut tasks = lock(&self.tasks);
+        if self.stop_all.is_cancelled() {
+            return Err("the server is shutting down".into());
+        }
+        let (id, run_dir) = {
             let mut entries = lock(&self.entries);
             let running = entries.values().filter(|e| e.live.is_some()).count();
             if running >= self.config.max_concurrent {
@@ -283,6 +279,15 @@ impl Runs {
                     self.config.max_concurrent
                 ));
             }
+            let run_dir = unique_run_dir(
+                || hive_core::run_dir(&self.config.out, &pb),
+                |id| entries.contains_key(id),
+            )
+            .ok_or("cannot find an unused run directory name")?;
+            let id = run_dir
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .ok_or("cannot name the run directory")?;
             entries.insert(
                 id.clone(),
                 Entry {
@@ -297,7 +302,8 @@ impl Runs {
                     summary: None,
                 },
             );
-        }
+            (id, run_dir)
+        };
         let options = RunOptions {
             workspace,
             run_dir: run_dir.clone(),
@@ -308,7 +314,9 @@ impl Runs {
         };
         let runs = Arc::clone(self);
         let run_id = id.clone();
+        let guard = LiveGuard::new(Arc::clone(self), id.clone());
         let task = tokio::spawn(async move {
+            let _guard = guard;
             let result = hive_core::run(&pb, options, stop).await;
             let summary = match result {
                 Ok(summary) => summary,
@@ -324,9 +332,9 @@ impl Runs {
                 entry.summary = Some(summary);
             }
         });
-        let mut tasks = lock(&self.tasks);
         tasks.retain(|t| !t.is_finished());
         tasks.push(task);
+        drop(tasks);
         Ok(json!({"run_id": id, "run_dir": self.config.out.join(&id)}))
     }
 
@@ -546,8 +554,11 @@ impl Runs {
     /// Stops every live run and refuses new ones; `force` kills seats still
     /// closing once cancelled. Returns when every run task has ended.
     pub async fn shutdown(&self, force: CancellationToken) {
-        self.stop_all.cancel();
-        let tasks: Vec<JoinHandle<()>> = lock(&self.tasks).drain(..).collect();
+        let tasks: Vec<JoinHandle<()>> = {
+            let mut tasks = lock(&self.tasks);
+            self.stop_all.cancel();
+            tasks.drain(..).collect()
+        };
         let all = futures_join(tasks);
         tokio::pin!(all);
         tokio::select! {
@@ -556,6 +567,50 @@ impl Runs {
         }
         all.await;
     }
+}
+
+/// Clears a run's live state if its task ends without recording a summary
+/// (a panic outside the run's own catch_unwind, or an abort).
+struct LiveGuard {
+    runs: Arc<Runs>,
+    id: String,
+}
+
+impl LiveGuard {
+    fn new(runs: Arc<Runs>, id: String) -> Self {
+        Self { runs, id }
+    }
+}
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        let mut entries = lock(&self.runs.entries);
+        if let Some(entry) = entries.get_mut(&self.id)
+            && entry.live.take().is_some()
+        {
+            entry.summary = Some(RunSummary {
+                run_dir: entry.dir.clone(),
+                stop_reason: StopReason::Error,
+                error: Some("the run task ended without a result".into()),
+                report: None,
+            });
+        }
+    }
+}
+
+/// The first directory from `make` that neither exists nor is `taken` (by
+/// run id); gives up after 16 tries.
+fn unique_run_dir(
+    mut make: impl FnMut() -> PathBuf,
+    taken: impl Fn(&str) -> bool,
+) -> Option<PathBuf> {
+    (0..16).map(|_| make()).find(|dir| {
+        let id = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        !id.is_empty() && !taken(&id) && !dir.exists()
+    })
 }
 
 async fn futures_join(tasks: Vec<JoinHandle<()>>) {
@@ -641,28 +696,48 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn no_run_starts_after_shutdown_begins() {
         let dir = tempfile::tempdir().unwrap();
-        let runs = runs(dir.path());
-        live_entry(&runs, "seed");
+        let books = dir.path().join("books");
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&books).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(
+            books.join("quick.toml"),
+            "schema = \"hive.playbook/1\"\nname = \"quick\"\n[defaults]\ncommand = [\"/usr/bin/false\"]\n\
+             [[seats]]\nname = \"a\"\nrole = \"r\"\n[prompts]\np = \"hi\"\n\
+             [[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n",
+        )
+        .unwrap();
+        let runs = Arc::new(
+            Runs::open(ServeConfig {
+                playbooks: vec![books],
+                out: dir.path().join("runs"),
+                workspace_root: None,
+                max_concurrent: 10_000,
+            })
+            .unwrap(),
+        );
         let racer = runs.clone();
+        let workspace = work.canonicalize().unwrap().display().to_string();
         let spawner = tokio::task::spawn_blocking(move || {
-            let mut pushed = 0;
-            for _ in 0..2000 {
+            let mut started = 0;
+            for _ in 0..400 {
                 if racer
-                    .register_task(tokio::runtime::Handle::current().spawn(async {}))
+                    .start("quick", &workspace, None, BTreeMap::new())
                     .is_ok()
                 {
-                    pushed += 1;
+                    started += 1;
                 }
             }
-            pushed
+            started
         });
-        tokio::task::yield_now().await;
+        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
         runs.shutdown(CancellationToken::new()).await;
-        let pushed = spawner.await.unwrap();
-        assert!(pushed < 2000, "shutdown refused later registrations");
+        let started = spawner.await.unwrap();
+        assert!(started < 400, "shutdown refused later starts");
         assert!(
             lock(&runs.tasks).is_empty(),
-            "a task was registered after shutdown drained"
+            "a run was registered after shutdown drained"
         );
+        assert_eq!(runs.running(), 0);
     }
 }
