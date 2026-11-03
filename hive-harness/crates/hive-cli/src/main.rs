@@ -81,6 +81,10 @@ enum Command {
         /// Extra Host header value to accept besides loopback (repeatable).
         #[arg(long = "allow-host")]
         allowed_hosts: Vec<String>,
+        /// Browser Origin to accept, e.g. http://localhost:3000 (repeatable);
+        /// any other Origin is refused.
+        #[arg(long = "allow-origin")]
+        allowed_origins: Vec<String>,
     },
 }
 
@@ -230,6 +234,7 @@ async fn main() -> ExitCode {
             port,
             token,
             allowed_hosts,
+            allowed_origins,
         } => {
             let config = hive_serve::ServeConfig {
                 playbooks,
@@ -242,6 +247,7 @@ async fn main() -> ExitCode {
                 port,
                 token: token.unwrap_or_default(),
                 allowed_hosts,
+                allowed_origins,
             };
             serve(config, listen).await
         }
