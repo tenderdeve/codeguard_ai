@@ -26,19 +26,36 @@ from pathlib import Path
 
 SEVERITY_RANK = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 LETTER = {"C": "critical", "H": "high", "M": "medium", "L": "low", "I": "informational"}
+SEV = r"(?:Critical|High|Medium|Low|Informational|Info|Note|Gas)"
+LOOSE_SEV = r"(?:Critical|High|Medium|Low|Informational)"
 SECTION = re.compile(r"\b(CRITICAL|HIGH|MEDIUM|LOW|INFORMATIONAL)\b")
 FINDING_ID = re.compile(r"(?<![A-Za-z0-9])([CHMLI])-\s?(\d{1,2})(?![\d])")
 NUMBERED_ITEM = re.compile(r"(?<=\s)(\d{1,2})\.\s+(?=src/|`?src/)")
 FINDING_WORD = re.compile(r"\bFinding\s+#?(\d{1,2})\b")
 NUMBERED_SEVERITY = re.compile(
-    r"(?:(?<=\s)|^)(\d{1,2})\.\s+(Critical|High|Medium|Low|Informational)\s*:", re.I
+    rf"(?:(?<=\s)|^)(\d{{1,2}})\.\s+(?={SEV}\b(?:\s*(?:-|–|/|→|->|to)\s*{SEV}\b)?"
+    rf"\s*(?:\([^)]{{0,60}}\))?\s*:)",
+    re.I,
 )
 F_LABEL = re.compile(r"(?<![A-Za-z0-9])F-\s?(\d{1,2})(?![\d])")
-SEVERITY_WORD = re.compile(r"\b(Critical|High|Medium|Low|Informational)\b", re.I)
-SEVERITY_LINE = re.compile(
-    r"Severity\s*[:\-]\s*(Critical|High|Medium|Low|Info\w*)", re.I
+SEV_TOKEN = re.compile(rf"\b{SEV}\b", re.I)
+SEVERITY_WORD = re.compile(rf"\b(?={LOOSE_SEV}\b)", re.I)
+SEVERITY_LINE = re.compile(rf"Severity\s*[:\-—–]?\s*\**\s*(?={SEV}\b)", re.I)
+PAREN_SEVERITY = re.compile(rf"\(\s*(?={LOOSE_SEV}\b)", re.I)
+FROM_NOTE = re.compile(
+    r"\([^()]{0,60}?\b(?:from|was|originally|initially|previously)\b[^()]{0,60}\)", re.I
 )
-PAREN_SEVERITY = re.compile(r"\((Critical|High|Medium|Low|Info\w*)\b", re.I)
+ARROW_TO = re.compile(rf"\s*(?:→|->|=>|⇒)\s*\**\s*({SEV})\b", re.I)
+ADJUSTED_TO = re.compile(
+    rf"\s*[,;(\[—–-]?\s*(?:but\s+|then\s+|and\s+|now\s+)?(?:raised|upgraded|lowered|"
+    rf"downgraded|reduced|escalated|bumped|re-?rated|adjusted|changed|moved)\s+(?:back\s+)?"
+    rf"to\s+\**\s*({SEV})\b",
+    re.I,
+)
+HEADING_SEV = re.compile(
+    rf"[\s\]\)*_:|—–-]*(?:(?={LOOSE_SEV}\b)|(?={SEV}\s*(?:[—–:|(-]|$)))", re.I
+)
+RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 # Section headings that end a finding's block.
 STOP_HEADING = re.compile(
     r"\b(Reviewed and found sound|Areas reviewed|Ruled out|Non-findings|Not findings|"
@@ -47,6 +64,40 @@ STOP_HEADING = re.compile(
     re.I,
 )
 PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
+
+
+def level(word: str) -> str:
+    w = word.lower()
+    return "informational" if w.startswith(("info", "note", "gas")) else w
+
+
+def severity_at(text: str, pos: int) -> str | None:
+    """The final severity stated at ``pos``: ``Low -> Medium`` and ``Medium,
+    raised to High`` give the target, ``High (raised from Low)`` the stated
+    level, a range like ``Medium-High`` its lower bound."""
+    m = SEV_TOKEN.match(text, pos)
+    if not m:
+        return None
+    rest = FROM_NOTE.sub(" ", text[m.end() : m.end() + 120])
+    for pattern in (ARROW_TO, ADJUSTED_TO):
+        to = pattern.match(rest)
+        if to:
+            return level(to.group(1))
+    first = level(m.group(0))
+    span = RANGE_TO.match(rest)
+    if span:
+        return min(first, level(span.group(1)), key=SEVERITY_RANK.__getitem__)
+    return first
+
+
+def heading_severity(text: str, end: int) -> str | None:
+    m = HEADING_SEV.match(text, end)
+    return severity_at(text, m.end()) if m and m.end() - end <= 12 else None
+
+
+def severity_after(pattern: re.Pattern, text: str, start: int, end: int) -> str | None:
+    m = pattern.search(text, start, end)
+    return severity_at(text, m.end()) if m else None
 
 
 # --------------------------------------------------------------------------
@@ -110,31 +161,17 @@ def split_blocks(text: str) -> list[Block]:
     for m in NUMBERED_ITEM.finditer(text):
         anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
     for m in FINDING_WORD.finditer(text):
-        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400) or PAREN_SEVERITY.search(
-            text, m.end(), m.end() + 250
+        sev = severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
+            PAREN_SEVERITY, text, m.end(), m.end() + 250
         )
-        level = sev.group(1).lower() if sev else section_at(m.start())
-        anchors.append(
-            (
-                m.start(),
-                f"F{m.group(1)}",
-                "informational" if level and level.startswith("info") else level,
-            )
-        )
+        anchors.append((m.start(), f"F{m.group(1)}", sev or section_at(m.start())))
     for m in NUMBERED_SEVERITY.finditer(text):
-        anchors.append((m.start(), f"N{int(m.group(1))}", m.group(2).lower()))
+        anchors.append((m.start(), f"N{int(m.group(1))}", severity_at(text, m.end())))
     for m in F_LABEL.finditer(text):
-        sev = SEVERITY_LINE.search(text, m.end(), m.end() + 400) or SEVERITY_WORD.search(
-            text, m.end(), m.end() + 200
+        sev = heading_severity(text, m.end()) or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
+            SEVERITY_WORD, text, m.end(), m.end() + 200
         )
-        level = sev.group(1).lower() if sev else None
-        anchors.append(
-            (
-                m.start(),
-                f"F{int(m.group(1))}",
-                "informational" if level and level.startswith("info") else level,
-            )
-        )
+        anchors.append((m.start(), f"F{int(m.group(1))}", sev))
     anchors.sort()
     blocks = []
     for i, (start, label, sev) in enumerate(anchors):
