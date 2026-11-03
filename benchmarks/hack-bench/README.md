@@ -89,48 +89,60 @@ optimizer off, cancun, the contract's remappings), `lib/forge-std`, and OZ v5.2
 (`~/Work/hive-harness/hive/conductor.py` + `bench.py`): four blind facet reviewers
 (sonnet, one per `facets.toml` slice) -> cross-review -> host-run discussion with an
 opus prover -> host findings ledger -> opus lead report -> ledger accounting check.
-Role cards live in `hive_pack/cards/` (copied from `hive/cards/`; `cards/seats/<facet>.md`
-is `reviewer.md` + the slice card, as `bench.py --cards` joins them). Attribution
-comments stay in the files and are stripped before a seat sees a card.
+Role cards live in `hive_pack/cards/` (copied from `hive/cards/`; reviewer seats get
+`reviewer.md` + the slice card through `card_files`, as `bench.py --cards` joins them).
+The harness strips the attribution comments before a seat sees a card.
+
+It needs a harness with var files, templated `mcp`, `card_files`, `when` flags, `"@null"`
+and `hive --version` (branch `feat/serve-mcp` until merged):
 
 ```bash
-cargo build -p hive-cli --manifest-path ~/Work/hive-harness/Cargo.toml
-python3 hive_rs.py incidents/<id>.toml --dry-run       # render + hive validate/dry-run, no agents
+cargo build -p hive-cli --manifest-path $HIVE_HARNESS/Cargo.toml
+python3 hive_rs.py incidents/<id>.toml --dry-run       # hive validate + dry-run, no agents
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=<harness commit> python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--no-cards]
+HIVE_REV=<harness commit> python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
 ```
 
-`hive_rs.py` exports the incident, starts a blind bridge, runs `run.py` preflight plus
-its own checks (playbook, brief and cards repeat no held-out grader phrase and name no
-graded code; the binary exists; the harness pin holds), renders the playbook with the
-bridge URL/bearer, facet briefs (`facet_text`) and refuter rules (`refute_text`) into
-`runs/<id>/<stamp>-hivers/playbook.rendered.toml` (0600, deleted when the run ends; a
-copy with the bearer redacted is kept), runs `hive run ... --run-dir <run>/hive`, then
-maps the Rust run (ACP logs -> `transcript-<seat>.jsonl`, reviewer posts -> `hive.md`,
-lead report -> `final-message.md`, costs/turns/tool calls -> `run.json`, mode `hive-rs`)
-and calls `run.py collect`.
+`hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
+(`secrets.token_urlsafe(32)`; the desk's own bearer is never written anywhere), starts
+a blind bridge and writes the run-time values to `runs/<id>/<stamp>-hivers/vars.json`
+(0600, deleted when the run ends; `vars.redacted.json` is kept): `bridge_url`,
+`bridge_bearer`, `refute` (`refute_text`), the per-seat tables `facet` (`facet_text`)
+and `peers` (the other reviewers, never the skeptic), and the flags `skeptic` and
+`coverage`. Preflight is `run.py` preflight plus `hive dry-run` of the committed
+playbook with that var file: the rendered prompts (secrets removed), the playbook and
+brief must repeat no held-out grader phrase and name no graded code; the cards get the
+same checks with standard ERC-20/ERC-4626 function names allowed, minus every name a
+held-out incident grades; the dry-run must show `"strict-mcp-config":null`; with
+`HIVE_REV` the binary must be built clean from exactly that commit. Then `hive run
+audit.toml --var-file vars.json --run-dir <run>/hive` runs with every `*_API_KEY`,
+`*_SECRET`, `*_TOKEN` and `*_BEARER` stripped from its env. The Rust run is mapped
+(ACP logs -> `transcript-<seat>.jsonl`, reviewer posts -> `hive.md`, lead report ->
+`final-message.md`, costs/turns/tool calls -> `run.json`, mode `hive-rs`) and
+`run.py collect` grades it, unless the run did not complete: then `run.json` says
+`graded: false` and nothing is graded without `--grade-partial`. SIGINT, SIGTERM and
+SIGHUP let hive close its seats (up to 120 s), then the var file, hive and the bridge
+are cleaned up even if another signal arrives.
 
-The card scan allows standard ERC-20/ERC-4626 function names (`STANDARD_FUNCTIONS`:
-deposit, withdraw, transfer, ...); the playbook and brief do not, and held-out grader
-phrases are never allowed anywhere. `reviewer-math.md` differs from `hive/cards` only
-where held-out hints were removed. `--no-cards` matches the Python bench default.
+`reviewer-math.md` differs from `hive/cards` only where held-out hints were removed.
 
-Workarounds that go away as the harness gains each feature:
+Harness features and the workarounds they replaced:
 
-| Harness feature | Replaces here |
+| Harness feature | Replaced here |
 |---|---|
-| `"@null"` -> JSON null in `meta`/`mcp` | nothing to remove; the preflight check "harness turns "@null" into JSON null" starts passing |
-| `--var-file` | the rendered 0600 `playbook.rendered.toml` as the carrier for run-time values |
-| `{var}` templating in `mcp`/`env` | `fill()` substituting `{bridge_url}`/`{bridge_bearer}` into the TOML text |
-| object vars (`{facet.$seat}`) | per-seat `vars = { facet = "{facet_<id>}" }` filled by `fill()` |
-| `card_files = [...]` | the pre-joined `cards/seats/<facet>.md` and `inline_cards()` |
-| `enabled`/`when` flags on seats and phases | the `#+skeptic`/`# -skeptic` and coverage line tags and `toggle()` |
-| `hive --version` with the build rev | reading `built_rev` back from the Rust run.json after the run (`rev_mismatch`) |
+| `"@null"` -> JSON null in `meta` | the source grep for `"@null"`; preflight now checks the dry-run |
+| `--var-file` | a rendered 0600 copy of the playbook carrying run-time values |
+| `{var}` templating in `mcp`/`env` | text substitution of the bridge URL and bearer into the TOML |
+| table vars (`{facet.$seat}`, `{peers.$seat}`) | one placeholder seat var per facet, filled in the TOML text |
+| `card_files = [...]` | pre-joined `cards/seats/<facet>.md` files inlined into the copy |
+| `when` flags on seats and phases | `#+skeptic` / `# -skeptic` line tags toggled in the TOML text |
+| `hive --version` with the build rev | trusting the checkout's HEAD; the pin now checks the binary |
 
 Harness pin: `run.json.harness` records the checkout (`HIVE_HARNESS`, default
-`~/Work/hive-harness`), its `rev` and `dirty` state, the binary (`HIVE_BIN`), and the
-`built_rev` the binary stamps into its own run.json (`rev_mismatch` when the binary was
-built from another commit). With `HIVE_REV=<sha>` preflight refuses unless the checkout
-is clean and at that commit. `run.json.playbook` holds the sha256 of `audit.toml`, of the
-whole pack (playbook + cards), of the redacted rendered playbook, and the harness's own
-`run_sha256` of the file it ran.
+`~/Work/hive-harness`) with its `rev` and `dirty` state, the binary (`HIVE_BIN`) with
+the `built_rev`/`built_dirty` from `hive --version`, and after the run the `run_rev`
+the binary stamped into its own run.json (`rev_mismatch` when it differs from the
+checkout). With `HIVE_REV=<7-40 hex>` preflight resolves the pin to a full commit and
+refuses unless the binary was built clean from it. `run.json.playbook` holds the
+sha256 of `audit.toml`, of the whole pack (playbook + cards), of the redacted vars,
+and the harness's own `run_sha256` of the playbook it ran.
