@@ -1055,3 +1055,60 @@ async fn a_browser_origin_is_refused_and_no_origin_is_fine() {
     assert_eq!(send(None).await.unwrap().status().as_u16(), 200);
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn workspaces_may_not_overlap_playbook_roots_or_the_run_directory() {
+    let fx = Fixture::new();
+    fx.flow();
+    let mut config = fx.config(1);
+    config.workspace_root = None;
+    let server = HiveServer::bind(config, listen()).await.unwrap();
+    let mut client = Client::new(&server);
+    std::fs::create_dir_all(fx.path("runs/inside")).unwrap();
+    std::fs::create_dir_all(fx.path("playbooks/inside")).unwrap();
+    for ws in ["playbooks", "playbooks/inside", "runs", "runs/inside", ""] {
+        let path = fx.path(ws);
+        let err = client
+            .err(
+                "run_start",
+                json!({"playbook": "flow", "workspace": path.to_str().unwrap()}),
+            )
+            .await;
+        assert!(err.contains("overlaps"), "{ws:?}: {err}");
+    }
+    server.shutdown(CancellationToken::new()).await;
+
+    let mut config = fx.config(1);
+    config.workspace_root = None;
+    let open = ListenConfig {
+        bind: "0.0.0.0".parse().unwrap(),
+        ..listen()
+    };
+    match HiveServer::bind(config, open).await {
+        Err(err) => assert!(err.to_string().contains("--workspace-root"), "{err}"),
+        Ok(_) => panic!("a non-loopback bind needs a workspace root"),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn run_files_are_not_read_through_symlinks() {
+    let fx = Fixture::new();
+    fx.flow();
+    std::fs::write(fx.path("elsewhere/secret.txt"), "OUTSIDE-DATA").unwrap();
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let id = client.start("flow").await;
+    client.wait_done(&id).await;
+    let run_dir = fx.path("runs").canonicalize().unwrap().join(&id);
+    for file in ["result.md", "ledger.json", "events.jsonl"] {
+        std::fs::remove_file(run_dir.join(file)).unwrap();
+        std::os::unix::fs::symlink(fx.path("elsewhere/secret.txt"), run_dir.join(file)).unwrap();
+    }
+    let result = client.ok("run_result", json!({"run_id": id})).await;
+    assert!(!result.contains("OUTSIDE-DATA"), "{result}");
+    let events = client.ok("run_events", json!({"run_id": id})).await;
+    assert!(!events.contains("OUTSIDE-DATA"), "{events}");
+    server.shutdown(CancellationToken::new()).await;
+}
