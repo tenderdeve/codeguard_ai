@@ -86,3 +86,33 @@ def test_summary_table_rows_are_anchors():
         "ID Severity Finding F-14 Low NAV has no slippage bound unproven "
         "F-15 Info off-by-one timelock n/a F-16 Medium guardian veto"
     ) == {"F14": "low", "F15": "informational", "F16": "medium"}
+
+
+def test_numbered_heading_and_finding_id_are_one_anchor():
+    blocks = grade.split_blocks(
+        "Findings 1. High: H-1 — SiloVault.acceptCap re-injects a stranded balance "
+        "2. Low: L-1 — event missing"
+    )
+    assert [(b.label, b.severity) for b in blocks] == [("H-1", "high"), ("L-1", "low")]
+    assert grade.split_blocks("1. Medium: H-1 — fee rounding")[0].severity == "medium"
+
+
+def test_numbered_repro_step_does_not_split_or_relabel_a_finding():
+    vector = {
+        "id": "M-04",
+        "title": "no slippage",
+        "file": "SiloVault",
+        "functions": ["deposit"],
+        "mechanism_any": ["slippage"],
+        "min_severity": "medium",
+    }
+    text = (
+        "1. Medium: SiloVault deposit has no slippage bound. Repro: 1. Alice quotes 100 "
+        "shares. 2. Low: liquidity is pulled ahead of her. 3. She receives 90. "
+        "2. High: SiloVault.setFee reentrancy"
+    )
+    blocks = grade.split_blocks(text)
+    assert [(b.label, b.severity) for b in blocks] == [("N1", "medium"), ("N2", "high")]
+    r = grade.grade_vector(vector, blocks)
+    assert (r.verdict, r.reported_severity) == ("HIT", "medium")
+    assert labels("H-1 — X Steps: 2. Low: then withdraw") == {"H-1": "high"}

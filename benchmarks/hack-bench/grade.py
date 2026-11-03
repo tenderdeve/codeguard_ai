@@ -67,6 +67,9 @@ HEADING_AFTER = re.compile(
 REF_AFTER = re.compile(
     r"[\]\)*_`]*\s*[—–-]\s+(?:the|a|an|this|that|which|whose|its|it|i\.e\.|e\.g\.|see)\b"
 )
+PLAIN_ITEM = re.compile(r"(?:(?<=\s)|^)(\d{1,2})[.)]\s+(?=\S)")
+NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:]{{0,80}}:", re.I)
+GLUE = re.compile(r"[\s\W]*", re.I)
 RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 # Section headings that end a finding's block.
 STOP_HEADING = re.compile(
@@ -157,6 +160,66 @@ class Block:
     own: str = ""  # text up to the next anchor only (no look-ahead extension)
 
 
+@dataclass
+class Anchor:
+    start: int
+    end: int
+    label: str
+    severity: str | None
+    stated: bool
+
+
+def _with_numbered_headings(text: str, anchors: list[Anchor]) -> list[Anchor]:
+    """Add ``N. Severity:`` headings that continue the report's own numbering.
+
+    A candidate must restart at 1 or follow the last accepted number, and must
+    not continue a plain numbered list in the current body (a repro step
+    ``2. Low: ...`` right after step ``1. ...``)."""
+    out = list(anchors)
+    last = 0
+    for m in NUMBERED_SEVERITY.finditer(text):
+        n = int(m.group(1))
+        if n != 1 and n != last + 1:
+            continue
+        if n != 1:
+            body_from = max((a.start for a in out if a.start < m.start()), default=0)
+            steps = [
+                int(p.group(1))
+                for p in PLAIN_ITEM.finditer(text, body_from, m.start())
+                if not NUMBERED_SEVERITY.match(text, p.start())
+            ]
+            if steps and steps[-1] == n - 1:
+                continue
+        head = NUMBERED_HEAD_END.match(text, m.end())
+        out.append(
+            Anchor(
+                m.start(),
+                head.end() if head else m.end(),
+                f"N{n}",
+                severity_at(text, m.end()),
+                True,
+            )
+        )
+        out.sort(key=lambda a: a.start)
+        last = n
+    return out
+
+
+def _merge_adjacent(text: str, anchors: list[Anchor]) -> list[Anchor]:
+    """One heading carrying two anchors (``1. High: H-1 — ...``) is one finding:
+    keep the finding id as the label and the stated severity over the letter."""
+    out: list[Anchor] = []
+    for a in anchors:
+        prev = out[-1] if out else None
+        if prev and a.start - prev.end <= 16 and GLUE.fullmatch(text, prev.end, a.start):
+            label = a.label if FINDING_ID.fullmatch(a.label) else prev.label
+            sev = prev.severity if prev.stated or not a.stated else a.severity
+            out[-1] = Anchor(prev.start, a.end, label, sev, prev.stated or a.stated)
+            continue
+        out.append(a)
+    return out
+
+
 def split_blocks(text: str) -> list[Block]:
     """Cut the report into finding-sized blocks.
 
@@ -174,35 +237,36 @@ def split_blocks(text: str) -> list[Block]:
             current = sev
         return current
 
-    anchors: list[tuple[int, str, str | None]] = []
+    anchors: list[Anchor] = []
     for m in FINDING_ID.finditer(text):
-        if not is_heading(text, m.start(), m.end()):
-            continue
-        anchors.append(
-            (m.start(), f"{m.group(1)}-{int(m.group(2))}", LETTER[m.group(1)])
-        )
+        if is_heading(text, m.start(), m.end()):
+            label = f"{m.group(1)}-{int(m.group(2))}"
+            anchors.append(Anchor(m.start(), m.end(), label, LETTER[m.group(1)], False))
     for m in NUMBERED_ITEM.finditer(text):
-        anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
+        sev = section_at(m.start())
+        anchors.append(Anchor(m.start(), m.end(), f"#{m.group(1)}", sev, False))
     for m in FINDING_WORD.finditer(text):
         if not is_heading(text, m.start(), m.end()):
             continue
         sev = severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
             PAREN_SEVERITY, text, m.end(), m.end() + 250
         )
-        anchors.append((m.start(), f"F{m.group(1)}", sev or section_at(m.start())))
-    for m in NUMBERED_SEVERITY.finditer(text):
-        anchors.append((m.start(), f"N{int(m.group(1))}", severity_at(text, m.end())))
+        level_ = sev or section_at(m.start())
+        anchors.append(Anchor(m.start(), m.end(), f"F{m.group(1)}", level_, bool(sev)))
     for m in F_LABEL.finditer(text):
         if not is_heading(text, m.start(), m.end()):
             continue
-        sev = heading_severity(text, m.end()) or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
-            SEVERITY_WORD, text, m.end(), m.end() + 200
+        sev = (
+            heading_severity(text, m.end())
+            or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400)
+            or severity_after(SEVERITY_WORD, text, m.end(), m.end() + 200)
         )
-        anchors.append((m.start(), f"F{int(m.group(1))}", sev))
-    anchors.sort()
+        anchors.append(Anchor(m.start(), m.end(), f"F{int(m.group(1))}", sev, bool(sev)))
+    anchors = _merge_adjacent(text, _with_numbered_headings(text, sorted(anchors, key=lambda a: a.start)))
     blocks = []
-    for i, (start, label, sev) in enumerate(anchors):
-        end = anchors[i + 1][0] if i + 1 < len(anchors) else len(text)
+    for i, a in enumerate(anchors):
+        start, label, sev = a.start, a.label, a.severity
+        end = anchors[i + 1].start if i + 1 < len(anchors) else len(text)
         stop = STOP_HEADING.search(text, start + 40, end)
         if stop:
             end = stop.start()
