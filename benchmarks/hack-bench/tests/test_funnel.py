@@ -216,3 +216,30 @@ def test_function_must_be_an_identifier_near_the_mechanism():
     assert not funnel.matches(vector, "ToyVault.maxWithdraw has no slippage bound")
     far = "ToyVault.withdraw is fine. " + "x " * 400 + "slippage elsewhere"
     assert not funnel.matches(vector, far)
+
+
+def test_grade_noticed_column_from_run_dir(tmp_path):
+    run = write_run(tmp_path, "python")
+    out = tmp_path / "score.json"
+    subprocess.run(
+        [
+            sys.executable,
+            str(HERE / "grade.py"),
+            str(run / "incident.toml"),
+            str(run / "report.md"),
+            "--run-dir",
+            str(run),
+            "--json",
+            str(out),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    vectors = {v["id"]: v for v in json.loads(out.read_text())["vectors"]}
+    assert {k: (v["verdict"], v["status"]) for k, v in vectors.items()} == {
+        "V-1": ("BELOW_SEVERITY", "BELOW_SEVERITY"),
+        "V-2": ("MISS", "NOTICED_DROPPED"),
+        "V-3": ("MISS", "NOTICED_DROPPED"),
+        "V-4": ("MISS", "MISS"),
+    }
+    assert vectors["V-3"]["noticed_in"] == ["room#4", "room#6"]

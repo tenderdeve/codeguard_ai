@@ -313,6 +313,8 @@ class VectorResult:
     proofs: list[str] = field(default_factory=list)
     proof_status: str = "n/a"
     excerpt: str = ""
+    status: str = ""  # verdict, or NOTICED_DROPPED for a MISS the agents discussed
+    noticed_in: list[str] = field(default_factory=list)
 
 
 def _contains_any(text: str, needles: list[str]) -> bool:
@@ -437,6 +439,11 @@ def main() -> int:
         default=[],
         help="seat transcript files/dirs to include in the leak scan",
     )
+    ap.add_argument(
+        "--run-dir",
+        type=Path,
+        help="run dir whose blind notes, room and ledger feed the noticed column",
+    )
     ap.add_argument("--json", type=Path, help="write the scorecard as JSON here")
     args = ap.parse_args()
 
@@ -444,6 +451,16 @@ def main() -> int:
     vectors = incident["vectors"]
     blocks = split_blocks(report_text(args.report))
     results = [grade_vector(v, blocks) for v in vectors]
+
+    noticed = {}
+    if args.run_dir:
+        import funnel  # noqa: PLC0415 - imports this module
+
+        noticed = funnel.collect_mentions(args.run_dir, vectors)
+    for r in results:
+        stages = noticed.get(r.id, {})
+        r.noticed_in = [m.source for ms in stages.values() for m in ms]
+        r.status = r.verdict if r.verdict != "MISS" or not r.noticed_in else "NOTICED_DROPPED"
 
     suites = forge_suites(args.forge)
     for r in results:
@@ -467,12 +484,17 @@ def main() -> int:
 
     print(f"# {incident['name']} — {args.report.name}")
     print(f"vectors HIT {hits}/{len(results)}  (blocks parsed: {len(blocks)})\n")
-    print("| vector | verdict | reported | finding | fn named | proof |")
-    print("|---|---|---|---|---|---|")
+    if args.run_dir:
+        dropped = sum(r.status == "NOTICED_DROPPED" for r in results)
+        print(f"noticed by agents but not reported: {dropped}\n")
+    print("| vector | verdict | reported | finding | fn named | proof | status | noticed in |")
+    print("|---|---|---|---|---|---|---|---|")
     for r in results:
+        seen = ", ".join(r.noticed_in[:4]) + (" …" if len(r.noticed_in) > 4 else "")
         print(
             f"| {r.id} | {r.verdict} | {r.reported_severity or '-'} | {r.finding_label or '-'} | "
-            f"{'yes' if r.function_named else 'no'} | {r.proof_status} |"
+            f"{'yes' if r.function_named else 'no'} | {r.proof_status} | {r.status} | "
+            f"{seen or ('-' if args.run_dir else 'n/a')} |"
         )
     for r in results:
         if r.excerpt:
