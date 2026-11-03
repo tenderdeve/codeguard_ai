@@ -53,7 +53,19 @@ ADJUSTED_TO = re.compile(
     re.I,
 )
 HEADING_SEV = re.compile(
-    rf"[\s\]\)*_:|—–-]*(?:(?={LOOSE_SEV}\b)|(?={SEV}\s*(?:[—–:|(-]|$)))", re.I
+    rf"[\s\]\)*_:|—–-]*(?:(?=(?:{LOOSE_SEV}|Info)\b)|(?={SEV}\s*(?:[—–:|(-]|$)))", re.I
+)
+REF_BEFORE = re.compile(
+    r"(?:\b(?:see|unlike|like|as|and|or|in|of|to|from|by|with|than|per|via|under|also|cf|"
+    r"e\.g|i\.e|same|into|at|on|for|the|both|is|was|are|were|be|fix(?:es)?|plus|vs|versus|"
+    r"whose|which|after|before|over|amplif(?:y|ies)|extends?|re|in)\.?|[(&]|->|→|=>)\s*$",
+    re.I,
+)
+HEADING_AFTER = re.compile(
+    rf"[\]\)*_`]*(?:\s*[—–:|]|\s+-\s|\s*\.\s+[A-Z]|\s+(?={LOOSE_SEV}\b)|\s+[A-Z`\"'\[*#])"
+)
+REF_AFTER = re.compile(
+    r"[\]\)*_`]*\s*[—–-]\s+(?:the|a|an|this|that|which|whose|its|it|i\.e\.|e\.g\.|see)\b"
 )
 RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 # Section headings that end a finding's block.
@@ -93,6 +105,15 @@ def severity_at(text: str, pos: int) -> str | None:
 def heading_severity(text: str, end: int) -> str | None:
     m = HEADING_SEV.match(text, end)
     return severity_at(text, m.end()) if m and m.end() - end <= 12 else None
+
+
+def is_heading(text: str, start: int, end: int) -> bool:
+    """A finding id that opens a finding (heading or table row), not a mention
+    of one inside another finding's body (``see F-6``, ``unlike F-2``,
+    ``F-2's``)."""
+    if REF_BEFORE.search(text, max(0, start - 24), start) or REF_AFTER.match(text, end):
+        return False
+    return bool(HEADING_AFTER.match(text, end))
 
 
 def severity_after(pattern: re.Pattern, text: str, start: int, end: int) -> str | None:
@@ -155,12 +176,16 @@ def split_blocks(text: str) -> list[Block]:
 
     anchors: list[tuple[int, str, str | None]] = []
     for m in FINDING_ID.finditer(text):
+        if not is_heading(text, m.start(), m.end()):
+            continue
         anchors.append(
             (m.start(), f"{m.group(1)}-{int(m.group(2))}", LETTER[m.group(1)])
         )
     for m in NUMBERED_ITEM.finditer(text):
         anchors.append((m.start(), f"#{m.group(1)}", section_at(m.start())))
     for m in FINDING_WORD.finditer(text):
+        if not is_heading(text, m.start(), m.end()):
+            continue
         sev = severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
             PAREN_SEVERITY, text, m.end(), m.end() + 250
         )
@@ -168,6 +193,8 @@ def split_blocks(text: str) -> list[Block]:
     for m in NUMBERED_SEVERITY.finditer(text):
         anchors.append((m.start(), f"N{int(m.group(1))}", severity_at(text, m.end())))
     for m in F_LABEL.finditer(text):
+        if not is_heading(text, m.start(), m.end()):
+            continue
         sev = heading_severity(text, m.end()) or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) or severity_after(
             SEVERITY_WORD, text, m.end(), m.end() + 200
         )

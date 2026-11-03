@@ -59,3 +59,30 @@ def test_note_and_gas_in_prose_are_not_a_severity():
     assert labels("F-4 — Gas costs grow with the queue; note that High load is rare") == {
         "F4": "high"
     }
+
+
+def test_cross_references_inside_a_body_do_not_split_it():
+    text = (
+        "F-3 — High — One reverting hook bricks SiloVault deposit and withdraw. Same missing "
+        "isolation as F-2 — per-target. Unlike F-2 there is no exit, and (see F-6) the owner "
+        "adds receivers instantly; pricing F-2 and F-4 on worst case, F-2's freeze is bounded, "
+        "and it yields F-16 — the guardian can veto. C1 -> F-1 High "
+        "F-4 — Medium — acceptCap re-injects a stranded balance"
+    )
+    blocks = grade.split_blocks(" ".join(text.split()))
+    assert [(b.label, b.severity) for b in blocks] == [("F3", "high"), ("F4", "medium")]
+    assert "F-2's freeze" in blocks[0].own and "guardian can veto" in blocks[0].own
+
+
+def test_letter_id_references_do_not_split_either():
+    assert labels(
+        "H-1 — Router.swap skips the deadline check; this compounds H-2 and, as in M-3, "
+        "the fee is lost H-2 — Router.exit rounds up"
+    ) == {"H-1": "high", "H-2": "high"}
+
+
+def test_summary_table_rows_are_anchors():
+    assert labels(
+        "ID Severity Finding F-14 Low NAV has no slippage bound unproven "
+        "F-15 Info off-by-one timelock n/a F-16 Medium guardian veto"
+    ) == {"F14": "low", "F15": "informational", "F16": "medium"}
