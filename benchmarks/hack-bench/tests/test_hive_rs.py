@@ -222,7 +222,7 @@ def test_cards_are_clean_for_every_incident():
     assert hive_rs.held_out_leaks(incidents, hive_rs.cards_text(), "cards") == []
     harness = {"bin": str(hive_rs.hive_bin()), "pinned": None}
     for incident in incidents:
-        assert hive_rs.giveaways(incident, hive_rs.cards_text(), hive_rs.STANDARD_FUNCTIONS) == []
+        assert hive_rs.giveaways(incident, hive_rs.cards_text(), hive_rs.card_allowlist(incidents)) == []
         failed = [n for n, ok, _ in hive_rs.pack_checks(incident, harness) if not ok]
         assert not [n for n in failed if "grader phrase" in n or "graded" in n], incident["id"]
 

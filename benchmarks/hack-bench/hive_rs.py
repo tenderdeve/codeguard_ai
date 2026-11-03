@@ -184,6 +184,15 @@ def giveaways(incident: dict, text: str, allow: frozenset[str] = frozenset()) ->
     return sorted(n for n in names if re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", text))
 
 
+def card_allowlist(incidents: list[dict]) -> frozenset[str]:
+    """STANDARD_FUNCTIONS minus every file and function a held-out incident grades."""
+    graded = {
+        name for i in incidents if i.get("held_out") for v in i["vectors"]
+        for name in [v["file"], *v.get("functions", [])]
+    }
+    return STANDARD_FUNCTIONS - graded
+
+
 def git(*args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(HARNESS), *args], capture_output=True, text=True, check=True
@@ -221,7 +230,7 @@ def pack_checks(incident: dict, harness: dict, cards: bool = True) -> list[tuple
     checks = []
     texts = {"playbook and brief": (PLAYBOOK.read_text() + "\n" + brief_text(incident), frozenset())}
     if cards:
-        texts["cards"] = (cards_text(), STANDARD_FUNCTIONS)
+        texts["cards"] = (cards_text(), card_allowlist(hb.all_incidents()))
     for where, (text, allow) in texts.items():
         leaks = held_out_leaks(hb.all_incidents(), text, where)
         checks.append((f"{where} repeat no held-out grader phrase", not leaks,
