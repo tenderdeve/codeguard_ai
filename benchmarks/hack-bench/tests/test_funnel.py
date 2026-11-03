@@ -1,0 +1,218 @@
+"""Stage-loss funnel on synthetic python-hive, Rust-hive and headless run dirs."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(HERE))
+
+import funnel  # noqa: E402
+
+INCIDENT = """
+id = "toy"
+name = "Toy vault"
+
+[[vectors]]
+id = "V-1"
+title = "deposit has no slippage bound"
+file = "ToyVault"
+functions = ["deposit", "redeem"]
+mechanism_any = ["slippage"]
+min_severity = "medium"
+
+[[vectors]]
+id = "V-2"
+title = "zero approval reverts on removal"
+file = "ToyVault"
+functions = ["setCap"]
+mechanism_any = ["zero-value approv"]
+min_severity = "medium"
+
+[[vectors]]
+id = "V-3"
+title = "fee shares minted after rewards"
+file = "ToyVault"
+functions = ["_update"]
+mechanism_any = ["minted after"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "V-4"
+title = "rounding drains the vault"
+file = "ToyVault"
+functions = ["withdraw"]
+mechanism_any = ["rounding loss accumulat"]
+min_severity = "medium"
+"""
+
+BLIND_MATH = (
+    "## FUNCTIONS\nToyVault: deposit/redeem, slippage-free by design\n\n"
+    "## FOUND\n\n**1. ToyVault.deposit has no slippage bound (Medium)**\n"
+    "File: ToyVault.sol. deposit takes no minShares.\n\n"
+    "## CHECKED-SOUND\n- ToyVault.setCap | class 3 | a token reverting on zero-value approve is "
+    "handled by forceApprove\n"
+)
+BLIND_USERS = (
+    "## FOUND\n\n**1. ToyVault._update: fee shares are minted after rewards are claimed "
+    "(Severity: Medium)**\nFile: ToyVault.sol\n"
+)
+OBJECTION = "Re your FOUND 1: ToyVault._update — fee shares minted after rewards is harmless, Low."
+LEDGER = [
+    {
+        "id": "C1",
+        "title": "No slippage bound on deposit/redeem",
+        "author": "math",
+        "seq": 3,
+        "severity": "Medium",
+        "supported_by": ["users"],
+        "objected_by": [],
+        "objection_answered": True,
+        "proof": "PASS",
+    }
+]
+REPORT_MD = (
+    "# Toy audit\n\n## F-1 — Low — ToyVault.deposit has no slippage bound\n"
+    "File: ToyVault.sol deposit\n\n## F-2 — High — unrelated\nOther.sol\n"
+)
+
+
+def room_rows(with_re: bool) -> list[dict]:
+    rows = [
+        {"seq": 1, "seat": "lead", "kind": "brief", "body": "Audit ToyVault", "at": 1.0, "to": []},
+        {
+            "seq": 2,
+            "seat": "system",
+            "kind": "system",
+            "body": "Blind round started for: math, users.",
+            "at": 1.0,
+            "to": [],
+        },
+        {"seq": 3, "seat": "math", "kind": "post", "body": BLIND_MATH, "at": 2.0, "to": []},
+        {"seq": 4, "seat": "users", "kind": "post", "body": BLIND_USERS, "at": 2.0, "to": []},
+        {
+            "seq": 5,
+            "seat": "system",
+            "kind": "system",
+            "body": "Blind round complete: every blind seat has posted. The room is open.",
+            "at": 3.0,
+            "to": [],
+        },
+        {"seq": 6, "seat": "math", "kind": "object", "body": OBJECTION, "at": 4.0, "to": ["users"]},
+        {
+            "seq": 7,
+            "seat": "users",
+            "kind": "answer",
+            "body": "Conceded, dropping it.",
+            "at": 5.0,
+            "to": ["math"],
+        },
+    ]
+    if with_re:
+        rows[6]["re"] = [6]
+    return rows
+
+
+def write_run(root: Path, layout: str) -> Path:
+    run = root / layout
+    run.mkdir()
+    (run / "incident.toml").write_text(INCIDENT)
+    if layout == "python":
+        (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in room_rows(False)))
+        (run / "ledger.json").write_text(json.dumps(LEDGER))
+        (run / "report.md").write_text(REPORT_MD)
+    elif layout == "rust":
+        hive = run / "hive"
+        hive.mkdir()
+        (hive / "room.jsonl").write_text("\n".join(json.dumps(r) for r in room_rows(True)))
+        (hive / "ledger.json").write_text(json.dumps(LEDGER))
+        (hive / "events.jsonl").write_text(json.dumps({"event": "run_start", "fields": {}}))
+        html = REPORT_MD.replace("## ", "<h2>").replace("\n\n", "</h2>\n")
+        (run / "toy-audit.html").write_text(f"<html><body>{html}</body></html>")
+    else:
+        (run / "final-message.md").write_text(REPORT_MD)
+    return run
+
+
+def table(run: Path) -> dict[str, dict]:
+    import tomllib
+
+    incident = tomllib.loads((run / "incident.toml").read_text())
+    rows, stages = funnel.build(run, incident, funnel.find_report(run))
+    return {"stages": stages} | {r.id: r for r in rows}
+
+
+def check_hive_layout(run: Path):
+    t = table(run)
+    assert t["stages"] == ["blind", "room", "ledger", "report"]
+    v1, v2, v3, v4 = t["V-1"], t["V-2"], t["V-3"], t["V-4"]
+
+    assert v1.status == "BELOW_SEVERITY"
+    assert (v1.first_stage, v1.raised_by) == ("blind", "math")
+    assert v1.stages["blind"][0].severity == "medium"
+    (entry,) = v1.stages["ledger"]
+    assert (entry.source, entry.severity, entry.proof, entry.supported_by) == (
+        "ledger:C1",
+        "medium",
+        "PASS",
+        ["users"],
+    )
+    assert v1.lost_at == "severity: report low < medium"
+
+    assert v2.status == "NOTICED_DROPPED"
+    assert v2.lost_at == "blind (judged sound)"
+
+    assert v3.status == "NOTICED_DROPPED"
+    assert [(m.seat, m.kind, m.severity) for m in v3.stages["blind"]] == [
+        ("users", "post", "medium")
+    ]
+    assert [(m.seat, m.kind, m.severity) for m in v3.stages["room"]] == [("math", "object", "low")]
+    assert v3.lost_at == "ledger"
+
+    assert (v4.status, v4.lost_at) == ("MISS", "never surfaced")
+
+
+def test_python_hive_room(tmp_path):
+    check_hive_layout(write_run(tmp_path, "python"))
+
+
+def test_rust_hive_room_under_hive_dir(tmp_path):
+    check_hive_layout(write_run(tmp_path, "rust"))
+
+
+def test_headless_run_has_report_stage_only(tmp_path):
+    t = table(write_run(tmp_path, "headless"))
+    assert t["stages"] == ["report"]
+    assert t["V-1"].status == "BELOW_SEVERITY"
+    assert t["V-3"].status == "MISS"
+
+
+def test_cli_writes_funnel_files_to_out_dir(tmp_path):
+    run = write_run(tmp_path, "rust")
+    out = tmp_path / "out"
+    subprocess.run(
+        [sys.executable, str(HERE / "funnel.py"), str(run), "--out-dir", str(out)],
+        check=True,
+        capture_output=True,
+    )
+    assert "| V-3 | NOTICED_DROPPED |" in (out / "FUNNEL.md").read_text()
+    data = json.loads((out / "funnel.json").read_text())
+    assert [v["status"] for v in data["vectors"]] == [
+        "BELOW_SEVERITY",
+        "NOTICED_DROPPED",
+        "NOTICED_DROPPED",
+        "MISS",
+    ]
+    assert not (run / "FUNNEL.md").exists()
+
+
+def test_function_must_be_an_identifier_near_the_mechanism():
+    vector = {"file": "ToyVault", "functions": ["withdraw"], "mechanism_any": ["slippage"]}
+    assert funnel.matches(vector, "ToyVault.withdraw has no slippage bound")
+    assert not funnel.matches(vector, "ToyVault.maxWithdraw has no slippage bound")
+    far = "ToyVault.withdraw is fine. " + "x " * 400 + "slippage elsewhere"
+    assert not funnel.matches(vector, far)

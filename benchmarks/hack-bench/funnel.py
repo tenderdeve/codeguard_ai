@@ -1,0 +1,423 @@
+#!/usr/bin/env python3
+"""Where each answer-key vector surfaced, and where it was lost, in one run.
+
+    python3 funnel.py <run-dir> [--incident incident.toml] [--report report.html]
+        [--out-dir DIR]
+
+Stages: blind notes -> cross-review/discussion (room) -> ledger -> report.
+Reads room.jsonl (python hive and Rust hive-room share the event schema:
+seq, seat, kind, body, to, re), ledger.json and hive.md from the run dir or its
+hive/ subdir; a run with none of them (headless, desk) has a report stage only.
+A mention is a finding-sized chunk of agent text that names the vector's file
+and mechanism (and function, when the vector requires it), the same test the
+report grader applies. Writes FUNNEL.md and funnel.json to --out-dir (default:
+the run dir).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+import tomllib
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+import grade  # noqa: E402
+
+STAGES = ("blind", "room", "ledger", "report")
+CHUNK_START = re.compile(
+    r"^\s*(?:#{1,6}\s|\d{1,2}[.)]\s+\*\*|\*\*\s*\d{1,2}[.)]|\*\*[A-Z]|[-*]\s+\*\*|[-*]\s+[^|\n]{1,80}\|)"
+)
+HEADING = re.compile(r"^\s*#{1,6}\s+(.*)$")
+REVIEWER = re.compile(r"^\s*#{1,6}\s*Reviewer:\s*(.+?)\s*$", re.I)
+SKIP_SECTIONS = ("FUNCTIONS",)
+CAP_SEVERITY = re.compile(r"\b(?=(?:Critical|High|Medium|Low|Informational)\b)")
+BLIND_DONE = re.compile(r"^Blind round complete", re.I)
+
+
+@dataclass
+class Mention:
+    stage: str
+    source: str
+    seat: str | None
+    kind: str
+    severity: str | None
+    section: str | None
+    excerpt: str
+    proof: str | None = None
+    supported_by: list[str] = field(default_factory=list)
+    objected_by: list[str] = field(default_factory=list)
+
+
+@dataclass
+class VectorFunnel:
+    id: str
+    title: str
+    status: str
+    min_severity: str
+    first_stage: str | None
+    raised_by: str | None
+    lost_at: str | None
+    stages: dict[str, list[Mention]]
+    report: dict
+
+
+def _find(run_dir: Path, name: str) -> Path | None:
+    for p in (run_dir / name, run_dir / "hive" / name):
+        if p.is_file():
+            return p
+    return None
+
+
+def load_room(run_dir: Path) -> list[dict]:
+    path = _find(run_dir, "room.jsonl")
+    if path is None:
+        return []
+    rows = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line:
+            rows.append(json.loads(line))
+    return rows
+
+
+def load_ledger(run_dir: Path) -> list[dict] | None:
+    path = _find(run_dir, "ledger.json")
+    if path is None:
+        return None
+    data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    return data.get("findings", []) if isinstance(data, dict) else data
+
+
+def chunks(body: str) -> list[tuple[str | None, str]]:
+    """Split agent text into (section, finding-sized chunk) pairs."""
+    out: list[tuple[str | None, list[str]]] = []
+    section = None
+    for line in body.splitlines():
+        heading = HEADING.match(line)
+        if heading:
+            section = heading.group(1).strip()
+        if CHUNK_START.match(line) or not out:
+            out.append((section, [line]))
+        else:
+            out[-1][1].append(line)
+    return [
+        (sec, " ".join(" ".join(lines).split()))
+        for sec, lines in out
+        if not (sec and sec.upper().startswith(SKIP_SECTIONS))
+    ]
+
+
+NEAR = 500
+
+
+def _function_spans(text: str, functions: list[str]) -> list[int]:
+    return [
+        m.start()
+        for f in functions
+        for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])", text, re.I)
+    ]
+
+
+def matches(vector: dict, text: str, need_file: bool = True) -> bool:
+    """Agent text is noisier than a report, so a mention must also name one of
+    the vector's functions as an identifier (``withdraw``, not ``maxWithdraw``)
+    within ``NEAR`` characters of a mechanism phrase."""
+    low = text.lower()
+    if need_file and vector["file"].lower() not in low:
+        return False
+    fns = _function_spans(text, vector.get("functions", []))
+    for needle in vector["mechanism_any"]:
+        n = needle.lower()
+        at = low.find(n)
+        while at != -1:
+            if any(abs(at - f) <= NEAR for f in fns):
+                return True
+            at = low.find(n, at + 1)
+    return False
+
+
+def chunk_severity(text: str) -> str | None:
+    return (
+        grade.severity_after(grade.SEVERITY_LINE, text, 0, len(text))
+        or grade.severity_after(grade.PAREN_SEVERITY, text, 0, len(text))
+        or grade.severity_after(CAP_SEVERITY, text, 0, len(text))
+    )
+
+
+def _excerpt(vector: dict, text: str) -> str:
+    low = text.lower()
+    at = min((low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low), default=0)
+    return text[: min(len(text), 120)] + (
+        f" … {text[max(0, at - 80) : at + 120]}" if at > 120 else ""
+    )
+
+
+def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
+    blind_end = next(
+        (
+            r["seq"]
+            for r in room
+            if r.get("kind") == "system" and BLIND_DONE.match(r.get("body", ""))
+        ),
+        None,
+    )
+    out = []
+    for r in room:
+        if r.get("kind") in ("system", "brief"):
+            continue
+        stage = "blind" if blind_end is not None and r["seq"] < blind_end else "room"
+        if blind_end is None:
+            stage = "room"
+        for section, text in chunks(r.get("body", "")):
+            if not matches(vector, text):
+                continue
+            out.append(
+                Mention(
+                    stage=stage,
+                    source=f"room#{r['seq']}",
+                    seat=r.get("seat"),
+                    kind=r.get("kind", "post"),
+                    severity=chunk_severity(text),
+                    section=section,
+                    excerpt=_excerpt(vector, text),
+                )
+            )
+            break
+    return out
+
+
+def notes_mentions(vector: dict, notes: str) -> list[Mention]:
+    out = []
+    seat = None
+    for part in re.split(r"(?m)^(?=\s*#{1,6}\s*Reviewer:)", notes):
+        head = REVIEWER.match(part.splitlines()[0]) if part.strip() else None
+        seat = head.group(1) if head else seat
+        for section, text in chunks(part):
+            if matches(vector, text):
+                out.append(
+                    Mention(
+                        "blind",
+                        "hive.md",
+                        seat,
+                        "notes",
+                        chunk_severity(text),
+                        section,
+                        _excerpt(vector, text),
+                    )
+                )
+                break
+    return out
+
+
+def ledger_mentions(vector: dict, ledger: list[dict]) -> list[Mention]:
+    out = []
+    for entry in ledger:
+        title = entry.get("title", "")
+        if not matches(vector, title, need_file=False):
+            continue
+        sev = entry.get("severity")
+        out.append(
+            Mention(
+                stage="ledger",
+                source=f"ledger:{entry.get('id')}",
+                seat=entry.get("author"),
+                kind="ledger",
+                severity=grade.severity_at(sev, 0) if sev else None,
+                section=None,
+                excerpt=title[:200],
+                proof=entry.get("proof"),
+                supported_by=list(entry.get("supported_by", [])),
+                objected_by=list(entry.get("objected_by", [])),
+            )
+        )
+    return out
+
+
+def find_report(run_dir: Path) -> Path | None:
+    score = run_dir / "score.json"
+    if score.is_file():
+        named = Path(json.loads(score.read_text()).get("report", ""))
+        local = run_dir / named.name
+        if named.name and local.is_file() and local.suffix.lower() != ".pdf":
+            return local
+    for pattern in ("*.html", "final-message.md", "report.md", "hive/report.md"):
+        found = sorted(run_dir.glob(pattern))
+        if found:
+            return found[0]
+    return None
+
+
+def available_stages(run_dir: Path, room: list[dict], ledger, report: Path | None) -> list[str]:
+    stages = []
+    if room or _find(run_dir, "hive.md"):
+        stages.append("blind")
+    if room:
+        stages.append("room")
+    if ledger is not None:
+        stages.append("ledger")
+    if report is not None:
+        stages.append("report")
+    return stages
+
+
+def collect_mentions(run_dir: Path, vectors: list[dict]) -> dict[str, dict[str, list[Mention]]]:
+    room = load_room(run_dir)
+    ledger = load_ledger(run_dir)
+    notes = _find(run_dir, "hive.md")
+    out = {}
+    for v in vectors:
+        stages: dict[str, list[Mention]] = {s: [] for s in STAGES[:3]}
+        if room:
+            for m in room_stage_mentions(v, room):
+                stages[m.stage].append(m)
+        elif notes:
+            stages["blind"] = notes_mentions(v, notes.read_text(encoding="utf-8", errors="replace"))
+        if ledger:
+            stages["ledger"] = ledger_mentions(v, ledger)
+        out[v["id"]] = stages
+    return out
+
+
+def _judged_sound(m: Mention) -> bool:
+    return bool(m.section and "SOUND" in m.section.upper())
+
+
+def status(verdict: str, mentions: dict[str, list[Mention]]) -> str:
+    if verdict != "MISS":
+        return verdict
+    return "NOTICED_DROPPED" if any(mentions.values()) else "MISS"
+
+
+def build(
+    run_dir: Path, incident: dict, report: Path | None
+) -> tuple[list[VectorFunnel], list[str]]:
+    vectors = incident["vectors"]
+    blocks = grade.split_blocks(grade.report_text(report)) if report else []
+    results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in vectors)}
+    mentions = collect_mentions(run_dir, vectors)
+    room = load_room(run_dir)
+    stages_here = available_stages(run_dir, room, load_ledger(run_dir), report)
+    out = []
+    for v in vectors:
+        r = results[v["id"]]
+        per = mentions[v["id"]]
+        present = [s for s in STAGES[:3] if per[s]] + (["report"] if r.verdict != "MISS" else [])
+        first = present[0] if present else None
+        raised = next((m.seat for s in STAGES[:3] for m in per[s]), None)
+        if r.verdict == "HIT":
+            lost = None
+        elif r.verdict == "BELOW_SEVERITY":
+            lost = f"severity: report {r.reported_severity} < {v['min_severity']}"
+        elif not present:
+            lost = "never surfaced"
+        elif all(_judged_sound(m) for s in STAGES[:3] for m in per[s]):
+            lost = f"{present[0]} (judged sound)"
+        else:
+            later = [s for s in stages_here if STAGES.index(s) > STAGES.index(present[-1])]
+            lost = later[0] if later else f"after {present[-1]}"
+        out.append(
+            VectorFunnel(
+                id=v["id"],
+                title=v["title"],
+                status=status(r.verdict, per),
+                min_severity=v["min_severity"],
+                first_stage=first,
+                raised_by=raised,
+                lost_at=lost,
+                stages=per,
+                report={
+                    "verdict": r.verdict,
+                    "severity": r.reported_severity,
+                    "finding": r.finding_label,
+                    "proof": r.proof_status if r.verdict != "MISS" else None,
+                    "excerpt": r.excerpt,
+                },
+            )
+        )
+    return out, stages_here
+
+
+def _stage_cell(ms: list[Mention], available: bool) -> str:
+    if not available:
+        return "n/a"
+    if not ms:
+        return "-"
+    parts = []
+    for m in ms:
+        sev = m.severity or "?"
+        if m.stage == "ledger":
+            extra = f" proof {m.proof}" if m.proof else ""
+            if m.objected_by:
+                extra += f", objected {'/'.join(m.objected_by)}"
+            parts.append(f"{m.source.split(':', 1)[1]} {sev}{extra}")
+        else:
+            tag = {"object": "obj", "support": "sup", "answer": "ans"}.get(m.kind, "")
+            sec = " CHECKED-SOUND" if _judged_sound(m) else ""
+            parts.append(f"{m.seat}{'·' + tag if tag else ''}@{m.source.split('#')[-1]} {sev}{sec}")
+    return "; ".join(parts)
+
+
+def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: list[str]) -> str:
+    lines = [
+        f"# Funnel — {name}",
+        f"run: {run_dir}",
+        f"stages in this run: {' -> '.join(stages_here) or 'none'}",
+        "",
+        "| vector | status | blind | room | ledger | report | first seen | lost at |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for f in funnel:
+        rep = (
+            f"{f.report['verdict']} {f.report['severity'] or '-'} {f.report['finding'] or ''}".strip()
+            if "report" in stages_here
+            else "n/a"
+        )
+        cells = [_stage_cell(f.stages[s], s in stages_here) for s in STAGES[:3]]
+        first = f"{f.first_stage} ({f.raised_by})" if f.raised_by else (f.first_stage or "-")
+        lines.append(
+            f"| {f.id} | {f.status} | {' | '.join(cells)} | {rep} | {first} | {f.lost_at or '-'} |"
+        )
+    lines.append("")
+    lines.append(
+        "Cells: seat[·sup/obj/ans]@seq severity (severity is the first one stated near the"
+    )
+    lines.append("mention, best effort). Excerpts for a human to confirm the mechanism:")
+    for f in funnel:
+        for s in STAGES[:3]:
+            for m in f.stages[s]:
+                lines.append(f"- {f.id} {m.source} ({m.seat}, {m.section or m.kind}): {m.excerpt}")
+    return "\n".join(lines) + "\n"
+
+
+def to_json(funnel: list[VectorFunnel], stages_here: list[str]) -> dict:
+    return {"stages": stages_here, "vectors": [asdict(f) for f in funnel]}
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("run_dir", type=Path)
+    ap.add_argument("--incident", type=Path)
+    ap.add_argument("--report", type=Path)
+    ap.add_argument("--out-dir", type=Path)
+    args = ap.parse_args()
+    incident_path = args.incident or args.run_dir / "incident.toml"
+    incident = tomllib.loads(incident_path.read_text())
+    report = args.report or find_report(args.run_dir)
+    funnel, stages_here = build(args.run_dir, incident, report)
+    out = args.out_dir or args.run_dir
+    out.mkdir(parents=True, exist_ok=True)
+    text = render(incident["name"], args.run_dir, funnel, stages_here)
+    (out / "FUNNEL.md").write_text(text)
+    (out / "funnel.json").write_text(json.dumps(to_json(funnel, stages_here), indent=2))
+    print(text)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
