@@ -1145,3 +1145,43 @@ async fn concurrent_run_starts_respect_max_concurrent() {
     assert_eq!(server.runs().running(), 2);
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn playbooks_reached_through_symlinks_out_of_the_roots_are_ignored() {
+    let fx = Fixture::new();
+    fx.flow();
+    std::fs::create_dir_all(fx.path("elsewhere/books")).unwrap();
+    std::fs::write(
+        fx.path("elsewhere/books/outside.toml"),
+        "schema = \"hive.playbook/1\"\nname = \"outside\"",
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(fx.path("elsewhere/books"), fx.path("playbooks/linked")).unwrap();
+    std::os::unix::fs::symlink(
+        fx.path("elsewhere/books/outside.toml"),
+        fx.path("playbooks/file-link.toml"),
+    )
+    .unwrap();
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let list = client.json("playbook_list", json!({})).await;
+    let names: Vec<&str> = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["flow"], "{list}");
+    let err = client
+        .err("playbook_validate", json!({"playbook": "outside"}))
+        .await;
+    assert!(err.contains("no playbook named"), "{err}");
+    for path in ["linked/outside.toml", "file-link.toml"] {
+        let err = client
+            .err("playbook_validate", json!({"playbook": path}))
+            .await;
+        assert!(err.contains("not a file under the playbook roots"), "{err}");
+    }
+    server.shutdown(CancellationToken::new()).await;
+}
