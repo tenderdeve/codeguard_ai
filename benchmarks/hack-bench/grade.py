@@ -70,6 +70,8 @@ REF_AFTER = re.compile(
 PLAIN_ITEM = re.compile(r"(?:(?<=\s)|^)(\d{1,2})[.)]\s+(?=\S)")
 NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:]{{0,80}}:", re.I)
 GLUE = re.compile(r"[\s\W]*", re.I)
+HEADING_MARK = re.compile(r"(?:(?<=\s)|^)(#{1,6})\s")
+OPEN_HEADING = re.compile(r"(?:^|\s)(#{1,6})\s*[\[*_`]*\s*$")
 RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 # Section headings that end a finding's block.
 STOP_HEADING = re.compile(
@@ -145,6 +147,9 @@ def report_text(path: Path) -> str:
         raw = path.read_text(encoding="utf-8", errors="replace")
         if suffix in {".html", ".htm"}:
             raw = re.sub(r"<(script|style)[^>]*>.*?</\1>", " ", raw, flags=re.S | re.I)
+            raw = re.sub(
+                r"<h([1-6])\b[^>]*>", lambda m: f" {'#' * int(m.group(1))} ", raw, flags=re.I
+            )
             raw = re.sub(r"<[^>]+>", " ", raw)
             raw = html.unescape(raw)
     raw = raw.replace("ﬁ", "fi").replace("ﬂ", "fl").replace("ﬀ", "ff")
@@ -220,6 +225,19 @@ def _merge_adjacent(text: str, anchors: list[Anchor]) -> list[Anchor]:
     return out
 
 
+def _section_end(text: str, start: int, end: int) -> int:
+    """A finding under a markdown/HTML heading ends at the next heading of the
+    same or a higher level (``## Unproven leads`` after ``## F-16 — Low``)."""
+    opened = OPEN_HEADING.search(text, max(0, start - 12), start)
+    if not opened:
+        return end
+    depth = len(opened.group(1))
+    for m in HEADING_MARK.finditer(text, start, end):
+        if len(m.group(1)) <= depth:
+            return m.start()
+    return end
+
+
 def split_blocks(text: str) -> list[Block]:
     """Cut the report into finding-sized blocks.
 
@@ -262,7 +280,8 @@ def split_blocks(text: str) -> list[Block]:
             or severity_after(SEVERITY_WORD, text, m.end(), m.end() + 200)
         )
         anchors.append(Anchor(m.start(), m.end(), f"F{int(m.group(1))}", sev, bool(sev)))
-    anchors = _merge_adjacent(text, _with_numbered_headings(text, sorted(anchors, key=lambda a: a.start)))
+    anchors.sort(key=lambda a: a.start)
+    anchors = _merge_adjacent(text, _with_numbered_headings(text, anchors))
     blocks = []
     for i, a in enumerate(anchors):
         start, label, sev = a.start, a.label, a.severity
@@ -270,6 +289,7 @@ def split_blocks(text: str) -> list[Block]:
         stop = STOP_HEADING.search(text, start + 40, end)
         if stop:
             end = stop.start()
+        end = _section_end(text, start, end)
         # Table-cell-sized blocks read a little past the next anchor.
         own = text[start:end]
         end = max(end, min(len(text), start + 160))

@@ -116,3 +116,30 @@ def test_numbered_repro_step_does_not_split_or_relabel_a_finding():
     r = grade.grade_vector(vector, blocks)
     assert (r.verdict, r.reported_severity) == ("HIT", "medium")
     assert labels("H-1 — X Steps: 2. Low: then withdraw") == {"H-1": "high"}
+
+
+def test_html_finding_ends_at_the_next_section_heading(tmp_path):
+    vector = {
+        "id": "M-06",
+        "title": "deflation",
+        "file": "SiloVault",
+        "functions": ["deposit"],
+        "mechanism_any": ["lowers the share price"],
+        "min_severity": "medium",
+    }
+    report = tmp_path / "r.html"
+    report.write_text(
+        "<h2>F-16 — Low — Guardian veto</h2><p>SiloVault guardian can veto.</p>"
+        "<h3>Impact</h3><p>Curator actions stall.</p>"
+        "<h2>Unproven leads</h2><p>SiloVault deposit loop lowers the share price.</p>"
+    )
+    blocks = grade.split_blocks(grade.report_text(report))
+    assert [b.label for b in blocks] == ["F16"]
+    assert "Curator actions stall" in blocks[0].own and "share price" not in blocks[0].own
+    assert grade.grade_vector(vector, blocks).verdict == "MISS"
+
+
+def test_markdown_finding_keeps_its_subsections():
+    text = "## H-1 — SiloVault deposit ### Impact share price drops ## Deployment notes noise"
+    (b,) = grade.split_blocks(text)
+    assert "share price drops" in b.own and "noise" not in b.own
