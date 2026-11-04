@@ -44,3 +44,19 @@ def test_silo_hivers_report_parses_every_heading_once_at_its_stated_severity():
     expected["F15"] = "informational"
     assert headings == expected
     assert [b.label for b in blocks if b.lead] == ["lead"]
+
+
+def test_morpho_run2_matches_hand_ruling():
+    """Morpho python hive 20261117T104117Z (run2) — hand ruling 2/5: M-3 (F-4,
+    setters bypass the timelock) and M-1 (F-10, 'native penalty is flat')."""
+    incident = tomllib.loads((HERE / "incidents" / "morpho-bpa-2026.toml").read_text())
+    report = HERE / "tests" / "fixtures" / "morpho-20261117T104117Z-acphive-report.html"
+    blocks = grade.split_blocks(grade.report_text(report))
+    results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in incident["vectors"])}
+    assert {k: (r.verdict, r.finding_label) for k, r in results.items()} == {
+        "H-1": ("MISS", None),
+        "M-1": ("HIT", "F10"),
+        "M-2": ("MISS", None),
+        "M-3": ("HIT", "F4"),
+        "M-4": ("MISS", None),
+    }
