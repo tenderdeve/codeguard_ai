@@ -113,33 +113,8 @@ def chunks(body: str) -> list[tuple[str | None, str]]:
     ]
 
 
-NEAR = 500
-
-
-def _function_spans(text: str, functions: list[str]) -> list[int]:
-    return [
-        m.start()
-        for f in functions
-        for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])", text, re.I)
-    ]
-
-
 def matches(vector: dict, text: str, need_file: bool = True) -> bool:
-    """Agent text is noisier than a report, so a mention must also name one of
-    the vector's functions as an identifier (``withdraw``, not ``maxWithdraw``)
-    within ``NEAR`` characters of a mechanism phrase."""
-    low = text.lower()
-    if need_file and vector["file"].lower() not in low:
-        return False
-    fns = _function_spans(text, vector.get("functions", []))
-    for needle in vector["mechanism_any"]:
-        n = needle.lower()
-        at = low.find(n)
-        while at != -1:
-            if any(abs(at - f) <= NEAR for f in fns):
-                return True
-            at = low.find(n, at + 1)
-    return False
+    return grade.near_match(vector, text, need_file) is not None
 
 
 def chunk_severity(text: str) -> str | None:
@@ -288,17 +263,18 @@ def _judged_sound(m: Mention) -> bool:
     return bool(m.section and "SOUND" in m.section.upper())
 
 
-def status(verdict: str, mentions: dict[str, list[Mention]]) -> str:
+def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False) -> str:
     if verdict != "MISS":
         return verdict
-    return "NOTICED_DROPPED" if any(mentions.values()) else "MISS"
+    return "NOTICED_DROPPED" if dropped or any(mentions.values()) else "MISS"
 
 
 def build(
     run_dir: Path, incident: dict, report: Path | None
 ) -> tuple[list[VectorFunnel], list[str]]:
     vectors = incident["vectors"]
-    blocks = grade.split_blocks(grade.report_text(report)) if report else []
+    text = grade.report_text(report) if report else ""
+    blocks = grade.split_blocks(text)
     results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in vectors)}
     mentions = collect_mentions(run_dir, vectors)
     room = load_room(run_dir)
@@ -307,6 +283,7 @@ def build(
     for v in vectors:
         r = results[v["id"]]
         per = mentions[v["id"]]
+        dropped = grade.unreported_mentions(v, text, blocks) if r.verdict == "MISS" else []
         present = [s for s in STAGES[:3] if per[s]] + (["report"] if r.verdict != "MISS" else [])
         first = present[0] if present else None
         raised = next((m.seat for s in STAGES[:3] for m in per[s]), None)
@@ -314,6 +291,8 @@ def build(
             lost = None
         elif r.verdict == "BELOW_SEVERITY":
             lost = f"severity: report {r.reported_severity} < {v['min_severity']}"
+        elif dropped:
+            lost = "report (discussed outside any finding)"
         elif not present:
             lost = "never surfaced"
         elif all(_judged_sound(m) for s in STAGES[:3] for m in per[s]):
@@ -325,7 +304,7 @@ def build(
             VectorFunnel(
                 id=v["id"],
                 title=v["title"],
-                status=status(r.verdict, per),
+                status=status(r.verdict, per, bool(dropped)),
                 min_severity=v["min_severity"],
                 first_stage=first,
                 raised_by=raised,
@@ -337,6 +316,7 @@ def build(
                     "finding": r.finding_label,
                     "proof": r.proof_status if r.verdict != "MISS" else None,
                     "excerpt": r.excerpt,
+                    "dropped": dropped,
                 },
             )
         )
@@ -389,6 +369,8 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
     )
     lines.append("mention, best effort). Excerpts for a human to confirm the mechanism:")
     for f in funnel:
+        for d in f.report.get("dropped", []):
+            lines.append(f"- {f.id} report, outside any finding: {d}")
         for s in STAGES[:3]:
             for m in f.stages[s]:
                 lines.append(f"- {f.id} {m.source} ({m.seat}, {m.section or m.kind}): {m.excerpt}")
