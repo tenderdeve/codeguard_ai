@@ -192,3 +192,55 @@ def test_heading_whose_title_starts_with_a_code_identifier():
         "L-4 Module ownership is separate (L-2 and L-3). L-5 _setCap skips accrual "
         "L-6 setFee is instant F-2 there is no exit"
     ) == {"L-4": "low", "L-5": "low", "L-6": "low"}
+
+
+SLIPPAGE = (
+    "The SiloVault deposit() path has no slippage protection: a user depositing can "
+    "receive far fewer shares. "
+)
+
+
+@pytest.mark.parametrize(
+    ("text", "label", "severity"),
+    [
+        (f"### M-1. Missing slippage {SLIPPAGE} ### M-2. Other", "M-1", "medium"),
+        (f"**M-1. Missing slippage** {SLIPPAGE} **M-2. Other** thing", "M-1", "medium"),
+        (f"### M-1 (Medium) — Missing slippage {SLIPPAGE} ### M-2 (Medium) — x", "M-1", "medium"),
+        (f"F-3 (Medium) Missing slippage {SLIPPAGE}", "F3", "medium"),
+        (f"Finding 3 (Medium) Missing slippage {SLIPPAGE}", "F3", "medium"),
+        (f"### M-01 · Missing slippage {SLIPPAGE}", "M-1", "medium"),
+        (f"M-1, Missing slippage {SLIPPAGE}", "M-1", "medium"),
+        (f"### Finding 3. Missing slippage. Severity: Medium {SLIPPAGE}", "F3", "medium"),
+        (f"[M-1] deposit lacks slippage {SLIPPAGE}", "M-1", "medium"),
+        (f"Findings **[M-2]** Missing slippage {SLIPPAGE} **[M-3]** other", "M-2", "medium"),
+        (f"### M-1 deposit() has no slippage {SLIPPAGE}", "M-1", "medium"),
+        (f"| ID | Title | |---|---| | M-1 | missing slippage {SLIPPAGE} |", "M-1", "medium"),
+        (f"Findings M-1. Missing slippage {SLIPPAGE} M-2. Fee rounding", "M-1", "medium"),
+        (f"F-3. Missing slippage — Medium {SLIPPAGE}", "F3", "medium"),
+    ],
+)
+def test_common_heading_shapes_open_a_finding(text, label, severity):
+    vector = {
+        "id": "M-04",
+        "title": "no slippage",
+        "file": "SiloVault",
+        "functions": ["deposit"],
+        "mechanism_any": ["slippage"],
+        "min_severity": "medium",
+    }
+    r = grade.grade_vector(vector, grade.split_blocks(" ".join(text.split())))
+    assert (r.verdict, r.finding_label, r.reported_severity) == ("HIT", label, severity)
+
+
+def test_html_heading_with_bare_id_and_lowercase_body(tmp_path):
+    report = tmp_path / "r.html"
+    report.write_text(f"<h3>M-1</h3><p>missing slippage</p><p>{SLIPPAGE}</p>")
+    (b,) = grade.split_blocks(grade.report_text(report))
+    assert (b.label, b.severity) == ("M-1", "medium") and "far fewer shares" in b.own
+
+
+def test_lists_of_ids_and_bold_references_stay_references():
+    assert labels(
+        "H-1 — SiloVault.setFee reentrancy; F-2, F-3 and F-4 share it, and **F-2** — and "
+        "one over-cap adapter — blocks deposits H-2 — next"
+    ) == {"H-1": "high", "H-2": "high"}

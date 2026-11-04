@@ -62,11 +62,18 @@ REF_BEFORE = re.compile(
     re.I,
 )
 HEADING_AFTER = re.compile(
-    rf"[\]\)*_`]*(?:\s*[—–:|]|\s+-\s|\s+(?={LOOSE_SEV}\b)|\s+[A-Z`\"'\[*#_]"
-    r"|\s+[a-z]\w*?(?:[A-Z_]|\(|\.\w))"
+    rf"[\]\)*_`]*(?:\s*[—–:|·]|\s+-\s|\s+(?={LOOSE_SEV}\b)|\s+[A-Z`\"'\[*#_]"
+    rf"|\s*\(\s*(?={SEV}\b)|\s+[a-z]\w*?(?:[A-Z_]|\(|\.\w))"
 )
+HEADING_AFTER_PUNCT = re.compile(r"[\]\)*_`]*\s*[.,]\s+(?![CHMLIF]-\s?\d)[A-Z`\"'*]")
+SENTENCE_START = re.compile(
+    r"(?:^|[.!?:;|)\]*#]|\bFindings?|\bIssues?|\b(?:Critical|High|Medium|Low|Informational))\s*$",
+    re.I,
+)
+HEADING_POSITION = re.compile(r"(?:^|(?<=\s))(?:#{1,6}\s*|\|\s*|\*\*\s*\[?\s*|\[\s*)$")
 REF_AFTER = re.compile(
-    r"[\]\)*_`]*\s*[—–-]\s+(?:the|a|an|this|that|which|whose|its|it|i\.e\.|e\.g\.|see)\b"
+    r"[\]\)*_`]*\s*(?:[—–-]\s+(?:the|a|an|this|that|which|whose|its|it|and|or|but|i\.e\.|"
+    r"e\.g\.|see)\b|'s\b|’s\b)"
 )
 PLAIN_ITEM = re.compile(r"(?:(?<=\s)|^)(\d{1,2})[.)]\s+(?=\S)")
 NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:]{{0,80}}:", re.I)
@@ -125,10 +132,20 @@ def heading_severity(text: str, end: int) -> str | None:
 def is_heading(text: str, start: int, end: int) -> bool:
     """A finding id that opens a finding (heading or table row), not a mention
     of one inside another finding's body (``see F-6``, ``unlike F-2``,
-    ``F-2's``)."""
+    ``F-2's``). Right after a heading mark, a table bar or an opening ``**``/``[``
+    it is a heading unless a reference word rules it out; elsewhere the text
+    after it has to look like a title. ``M-1. Title`` and ``M-1, Title`` also
+    need a sentence boundary before the id, so ``which feeds H-1. Only`` stays
+    a reference."""
     if REF_BEFORE.search(text, max(0, start - 24), start) or REF_AFTER.match(text, end):
         return False
-    return bool(HEADING_AFTER.match(text, end))
+    if HEADING_POSITION.search(text, max(0, start - 10), start):
+        return True
+    if HEADING_AFTER.match(text, end):
+        return True
+    return bool(
+        HEADING_AFTER_PUNCT.match(text, end) and SENTENCE_START.search(text, max(0, start - 16), start)
+    )
 
 
 def severity_after(pattern: re.Pattern, text: str, start: int, end: int) -> str | None:
