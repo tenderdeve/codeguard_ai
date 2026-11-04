@@ -74,24 +74,51 @@ def _find(run_dir: Path, name: str) -> Path | None:
     return None
 
 
+def _text(value) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def _names(value) -> list[str]:
+    return [str(v) for v in value] if isinstance(value, list) else []
+
+
 def load_room(run_dir: Path) -> list[dict]:
+    """Room events, skipping lines that are not JSON objects."""
     path = _find(run_dir, "room.jsonl")
     if path is None:
         return []
     rows = []
-    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
-        line = line.strip()
-        if line:
-            rows.append(json.loads(line))
+    for n, line in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(row, dict):
+            continue
+        seq = row.get("seq")
+        rows.append(
+            {
+                "seq": seq if isinstance(seq, int) else n,
+                "seat": _text(row.get("seat")) or None,
+                "kind": _text(row.get("kind")) or "post",
+                "body": _text(row.get("body")),
+            }
+        )
     return rows
 
 
 def load_ledger(run_dir: Path) -> list[dict] | None:
+    """Ledger entries, or None without a ledger; a malformed one reads as empty."""
     path = _find(run_dir, "ledger.json")
     if path is None:
         return None
-    data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
-    return data.get("findings", []) if isinstance(data, dict) else data
+    try:
+        data = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = data.get("findings", [])
+    return [e for e in data if isinstance(e, dict)] if isinstance(data, list) else []
 
 
 def chunks(body: str) -> list[tuple[str | None, str]]:
@@ -135,29 +162,25 @@ def _excerpt(vector: dict, text: str) -> str:
 
 def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
     blind_end = next(
-        (
-            r["seq"]
-            for r in room
-            if r.get("kind") == "system" and BLIND_DONE.match(r.get("body", ""))
-        ),
+        (r["seq"] for r in room if r["kind"] == "system" and BLIND_DONE.match(r["body"])),
         None,
     )
     out = []
     for r in room:
-        if r.get("kind") in ("system", "brief"):
+        if r["kind"] in ("system", "brief"):
             continue
         stage = "blind" if blind_end is not None and r["seq"] < blind_end else "room"
         if blind_end is None:
             stage = "room"
-        for section, text in chunks(r.get("body", "")):
+        for section, text in chunks(r["body"]):
             if not matches(vector, text):
                 continue
             out.append(
                 Mention(
                     stage=stage,
                     source=f"room#{r['seq']}",
-                    seat=r.get("seat"),
-                    kind=r.get("kind", "post"),
+                    seat=r["seat"],
+                    kind=r["kind"],
                     severity=chunk_severity(text),
                     section=section,
                     excerpt=_excerpt(vector, text),
@@ -193,22 +216,22 @@ def notes_mentions(vector: dict, notes: str) -> list[Mention]:
 def ledger_mentions(vector: dict, ledger: list[dict]) -> list[Mention]:
     out = []
     for entry in ledger:
-        title = entry.get("title", "")
+        title = _text(entry.get("title"))
         if not matches(vector, title, need_file=False):
             continue
-        sev = entry.get("severity")
+        sev = _text(entry.get("severity"))
         out.append(
             Mention(
                 stage="ledger",
                 source=f"ledger:{entry.get('id')}",
-                seat=entry.get("author"),
+                seat=_text(entry.get("author")) or None,
                 kind="ledger",
                 severity=grade.severity_at(sev, 0) if sev else None,
                 section=None,
                 excerpt=title[:200],
-                proof=entry.get("proof"),
-                supported_by=list(entry.get("supported_by", [])),
-                objected_by=list(entry.get("objected_by", [])),
+                proof=_text(entry.get("proof")) or None,
+                supported_by=_names(entry.get("supported_by")),
+                objected_by=_names(entry.get("objected_by")),
             )
         )
     return out

@@ -592,11 +592,14 @@ def main() -> int:
     blocks = split_blocks(text)
     results = [grade_vector(v, blocks) for v in vectors]
 
-    noticed = {}
+    noticed, noticed_error = {}, None
     if args.run_dir:
         import funnel  # noqa: PLC0415 - imports this module
 
-        noticed = funnel.collect_mentions(args.run_dir, vectors)
+        try:
+            noticed = funnel.collect_mentions(args.run_dir, vectors)
+        except Exception as exc:  # noqa: BLE001 - the score must survive a bad run dir
+            noticed_error = f"{type(exc).__name__}: {exc}"
     for r, v in zip(results, vectors, strict=True):
         stages = noticed.get(r.id, {})
         r.noticed_in = [m.source for ms in stages.values() for m in ms]
@@ -627,7 +630,9 @@ def main() -> int:
 
     print(f"# {incident['name']} — {args.report.name}")
     print(f"vectors HIT {hits}/{len(results)}  (blocks parsed: {len(blocks)})\n")
-    if args.run_dir:
+    if noticed_error:
+        print(f"noticed column n/a: {noticed_error}\n")
+    elif args.run_dir:
         dropped = sum(r.status == "NOTICED_DROPPED" for r in results)
         print(f"noticed by agents but not reported: {dropped}\n")
     print("| vector | verdict | reported | finding | fn named | proof | status | noticed in |")
@@ -637,7 +642,7 @@ def main() -> int:
         print(
             f"| {r.id} | {r.verdict} | {r.reported_severity or '-'} | {r.finding_label or '-'} | "
             f"{'yes' if r.function_named else 'no'} | {r.proof_status} | {r.status} | "
-            f"{seen or ('-' if args.run_dir else 'n/a')} |"
+            f"{seen or ('-' if args.run_dir and not noticed_error else 'n/a')} |"
         )
     for r in results:
         if r.excerpt:
@@ -671,6 +676,7 @@ def main() -> int:
                     "unmatched_critical_high": extra,
                     "unmatched_medium": extra_medium,
                     "leaks": leaks,
+                    "noticed_error": noticed_error,
                 },
                 indent=2,
             )

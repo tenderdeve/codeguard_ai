@@ -254,3 +254,42 @@ def test_vector_only_in_rejected_claims_is_noticed_and_lost_in_report(tmp_path):
     v3 = table(run)["V-3"]
     assert (v3.status, v3.lost_at) == ("NOTICED_DROPPED", "report (discussed outside any finding)")
     assert "rejected, rewards are synced" in v3.report["dropped"][0]
+
+
+def test_malformed_room_and_ledger_are_tolerated(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = None
+    del rows[5]["seq"]
+    lines = [json.dumps(r) for r in rows] + ["not json", "[1, 2]", '"text"', "{}"]
+    (run / "room.jsonl").write_text("\n".join(lines))
+    (run / "ledger.json").write_text(json.dumps({"findings": [{"title": None}, "x", LEDGER[0]]}))
+    t = table(run)
+    assert t["V-1"].stages["ledger"][0].source == "ledger:C1"
+    assert [m.kind for m in t["V-3"].stages["room"]] == ["object"]
+    (run / "ledger.json").write_text("{broken")
+    assert table(run)["V-1"].stages["ledger"] == []
+
+
+def test_grade_keeps_the_score_when_the_run_dir_breaks_the_funnel(tmp_path):
+    run = write_run(tmp_path, "python")
+    (run / "room.jsonl").chmod(0)
+    out = tmp_path / "score.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(HERE / "grade.py"),
+            str(run / "incident.toml"),
+            str(run / "report.md"),
+            "--run-dir",
+            str(run),
+            "--json",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert proc.returncode == 0, proc.stderr
+    data = json.loads(out.read_text())
+    assert data["noticed_error"] and data["vectors"][0]["verdict"] == "BELOW_SEVERITY"
+    assert "noticed column n/a" in proc.stdout
