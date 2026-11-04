@@ -83,9 +83,16 @@ HEADING_MARK = re.compile(r"(?:(?<=\s)|^)(#{1,6})\s")
 OPEN_HEADING = re.compile(r"(?:^|\s)(#{1,6})\s*[\[*_`]*\s*$")
 LEAD_SECTION = re.compile(
     r"(?:(?<=\s)|^)(#{1,6})\s+(?:Unproven|Open|Unconfirmed|Remaining)?\s*leads?\b"
-    r"(?!\s*(?:dropped|refuted|rejected))",
+    r"(?![^#]{0,40}?\b(?:dropped|refuted|rejected|dismissed|ruled out|false positives?|"
+    r"not a finding))",
     re.I,
 )
+LEAD_ITEM = re.compile(r"(?:(?<=\s)|^)(?:[-*•]|\d{1,2}[.)]|L\d{1,2}:|Lead\s+\d{1,2}[:.])\s")
+LEAD_REJECTED = re.compile(
+    r"\b(?:refuted|rejected|dismissed|not reproducible|ruled out|false positive|not a finding)\b",
+    re.I,
+)
+SENTENCE_START_AT = re.compile(r"[.!?]\s+(?=[A-Z`*(])")
 STATED_NEAR = re.compile(
     rf"(?:\bpotential(?:ly)?|\bSeverity\s*[:\-—–]?|\brated|\bat most)\s+\**\s*(?={SEV}\b)", re.I
 )
@@ -491,29 +498,61 @@ def _excerpt(b: Block, vector: dict) -> str:
     return f"{head} … {body[max(0, at - 160) : at + 200]}"
 
 
-def _lead_severity(body: str, at: int) -> str | None:
-    after = STATED_NEAR.search(body, at, at + 400)
-    if after:
-        return severity_at(body, after.end())
-    before = list(STATED_NEAR.finditer(body, max(0, at - 400), at))
-    return severity_at(body, before[-1].end()) if before else None
+def _lead_item(body: str, at: int) -> tuple[int, int]:
+    """Bounds of the one lead around offset ``at``: between list markers when the
+    section has them, else from the start of its sentence, up to 400 chars."""
+    starts = [m.start() for m in LEAD_ITEM.finditer(body, max(0, at - 400), at + 400)]
+    before = [s for s in starts if s <= at]
+    after = [s for s in starts if s > at]
+    if before:
+        start = before[-1]
+    else:
+        sentences = [m.end() for m in SENTENCE_START_AT.finditer(body, max(0, at - 400), at)]
+        start = sentences[-1] if sentences else max(0, at - 400)
+    return start, min(after[0] if after else len(body), at + 400)
+
+
+def _lead_match(vector: dict, body: str) -> tuple[int, str | None] | None:
+    """The first lead that names the vector (its file, or one of its functions
+    not qualified by another contract, near the mechanism) and is not marked
+    refuted; with the severity stated in that lead."""
+    file = vector["file"].lower()
+    fns = [
+        m.start()
+        for f in vector.get("functions", [])
+        for m in re.finditer(
+            rf"(?:([A-Za-z_]\w*)\.)?(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])", body, re.I
+        )
+        if m.group(1) is None or m.group(1).lower() == file
+    ]
+    for at in mechanism_offsets(vector, body):
+        start, end = _lead_item(body, at)
+        item = body[start:end].lower()
+        if file not in item and not any(abs(at - f) <= LEAD_NEAR for f in fns):
+            continue
+        if LEAD_REJECTED.search(item):
+            continue
+        stated = STATED_NEAR.search(body, at, end) or next(
+            reversed(list(STATED_NEAR.finditer(body, start, at))), None
+        )
+        return at, severity_at(body, stated.end()) if stated else None
+    return None
 
 
 def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
     """A finding block naming file + mechanism (+ function) grades HIT at
-    ``min_severity`` or above. An unproven-leads section only counts when no
-    finding does, and never above BELOW_SEVERITY: a lead is not a finding.
-    Leads cite lines rather than files, so there a function named within
-    ``LEAD_NEAR`` characters of the mechanism (one lead, not its neighbour)
-    stands in for the file."""
+    ``min_severity`` or above; among equals, the one naming the mechanism
+    earliest (in its title) is credited. An unproven lead counts only when no
+    finding matches, at the severity stated in it; leads cite lines rather
+    than files, so a function of the file near the mechanism stands in."""
     candidates = []
     for b in blocks:
         body = match_text(b)
         if b.lead:
-            at = near_match(vector, body, need_file=False, near=LEAD_NEAR)
-            if at is None:
+            lead = _lead_match(vector, body)
+            if lead is None:
                 continue
-            sev = _lead_severity(body, at)
+            at, sev = lead
             fn = True
             excerpt = f"{body[:40]} … {body[max(0, at - 160) : at + 240]}"
         else:
@@ -537,7 +576,7 @@ def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
     return VectorResult(
         id=vector["id"],
         title=vector["title"],
-        verdict="HIT" if finding and rank >= need else "BELOW_SEVERITY",
+        verdict="HIT" if rank >= need else "BELOW_SEVERITY",
         reported_severity=sev,
         finding_label=best.label,
         function_named=fn,

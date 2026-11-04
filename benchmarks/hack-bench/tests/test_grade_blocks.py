@@ -163,17 +163,71 @@ LEAD_VECTOR = {
 }
 
 
-def test_unproven_lead_counts_below_severity_only_without_a_finding():
+def test_unproven_lead_grades_at_its_stated_severity_only_without_a_finding():
     text = (
         "## L-7 — uint104 truncation SiloIncentivesControllerCL ## Unproven leads Each lead "
         "has no proof. No slippage bound or deadline on SiloVault deposit/redeem (users F1). "
         "Proof: unproven; potential Medium. setFee is instant; potential Low."
     )
     r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text))
-    assert (r.verdict, r.reported_severity, r.finding_label) == ("BELOW_SEVERITY", "medium", "lead")
-    with_finding = "## M-3 — SiloVault deposit has no slippage bound " + text
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("HIT", "medium", "lead")
+    low = text.replace("potential Medium", "potential Low")
+    r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(low))
+    assert (r.verdict, r.reported_severity) == ("BELOW_SEVERITY", "low")
+    with_finding = "## L-3 — SiloVault deposit has no slippage bound " + text
     r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(with_finding))
-    assert (r.verdict, r.finding_label) == ("HIT", "M-3")
+    assert (r.verdict, r.finding_label, r.reported_severity) == ("BELOW_SEVERITY", "L-3", "low")
+
+
+def test_lead_needs_the_file_or_one_of_its_functions():
+    other = "## Unproven leads - Router.deposit has no slippage check; potential High."
+    assert grade.grade_vector(LEAD_VECTOR, grade.split_blocks(other)).verdict == "MISS"
+    own = "## Unproven leads - deposit has no slippage check (L120); potential High."
+    assert grade.grade_vector(LEAD_VECTOR, grade.split_blocks(own)).verdict == "HIT"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "## Leads (all refuted) L1: SiloVault deposit() slippage; potential Medium. ## Appendix",
+        "## Leads ruled out SiloVault deposit() slippage concern; potential Medium. ## End",
+        "## Leads investigated and dismissed — deposit() slippage potential Medium. ## End",
+        "## Unproven leads - SiloVault deposit() slippage: refuted, potential Medium. "
+        "- SiloVault fee rounding; potential Low.",
+        "## Unproven leads 1. SiloVault deposit() slippage, potential Medium — not reproducible. "
+        "2. setFee is instant; potential Low.",
+    ],
+)
+def test_refuted_leads_do_not_count(text):
+    r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text))
+    assert r.verdict == "MISS"
+
+
+def test_rejection_of_a_neighbouring_lead_does_not_leak():
+    text = (
+        "## Unproven leads - SiloVault deposit() lacks slippage protection; potential Medium. "
+        "- setFee reentrancy: refuted."
+    )
+    assert grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text)).verdict == "HIT"
+
+
+def test_mechanism_anywhere_in_a_real_finding_counts():
+    vector = {
+        "id": "M-1",
+        "title": "x",
+        "file": "Alloc",
+        "functions": ["reallocate"],
+        "mechanism_any": ["flat penalty"],
+        "min_severity": "medium",
+        "require_function": True,
+    }
+    text = (
+        "M-2: Public allocations can fill the vault cap Severity: Medium. Location: "
+        "Alloc.reallocate. Root cause: missing limit. Impact: deposits revert. "
+        "The caller pays only the flat penalty."
+    )
+    r = grade.grade_vector(vector, grade.split_blocks(text))
+    assert (r.verdict, r.finding_label) == ("HIT", "M-2")
 
 
 def test_rejected_claims_are_unreported_mentions_not_findings():
@@ -338,7 +392,9 @@ def test_unordered_phrase_words_within_one_sentence():
     hit = "M-1 — Medium — Alloc's native penalty is flat rather than per-asset in reallocate"
     assert grade.grade_vector(vector, grade.split_blocks(hit)).verdict == "HIT"
     assert grade.mechanism_offsets(vector, "the native penalty. It is flat") == []
-    assert grade.mechanism_offsets(vector, "native fees, set once by admins, are flat; penalty") == []
+    assert (
+        grade.mechanism_offsets(vector, "native fees, set once by admins, are flat; penalty") == []
+    )
     assert grade.mechanism_offsets(vector, "a flat, native-token penalty") == [2]
     no_unordered = {k: v for k, v in vector.items() if k != "mechanism_unordered"}
     assert grade.grade_vector(no_unordered, grade.split_blocks(hit)).verdict == "MISS"
