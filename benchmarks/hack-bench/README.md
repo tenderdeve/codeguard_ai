@@ -60,11 +60,13 @@ A finding block opens at a finding heading or summary-table row (`F-3 — High �
 (`see F-6`, `unlike F-2`), and ends at the next heading of its own level. Its severity
 is the final stated one: `Low -> Medium` and `raised to High` give the target, `(raised
 from Low)` is ignored, a range like `Medium-High` counts as its lower bound, and
-Info/Gas/Note read as informational.
+Info/Gas/Note read as informational. An "Unproven leads" section counts only when no
+finding matches, and at most as BELOW_SEVERITY at the severity stated next to the lead.
 
 With `--run-dir` (which `collect` passes) a MISS the agents discussed — the vector's
 file, a function and a mechanism phrase in one chunk of blind notes, a room post or a
-ledger title — is graded **NOTICED_DROPPED**. `funnel.py <run-dir> [--out-dir DIR]`
+ledger title, or the report outside its findings (rejected claims, areas reviewed) — is
+graded **NOTICED_DROPPED**. `funnel.py <run-dir> [--out-dir DIR]`
 writes FUNNEL.md/funnel.json: per vector, who raised it, who supported or objected, the
 severity at each stage, ledger proof status and where it was lost. Agent text is keyword
 matched like reports are, so a human confirms each mention from its excerpt.
