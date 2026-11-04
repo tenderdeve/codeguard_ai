@@ -48,7 +48,7 @@ pub fn load_var_file(path: &Path) -> Result<BTreeMap<String, Value>, String> {
     Ok(map.into_iter().collect())
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
