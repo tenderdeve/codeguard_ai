@@ -59,7 +59,7 @@ A finding block opens at a finding heading or summary-table row (`F-3 — High �
 `H-1 —`, `1. Medium:`, `Finding 2`), never at a mention inside another finding's body
 (`see F-6`, `unlike F-2`), and ends at the next heading of its own level. Its severity
 is the final stated one: `Low -> Medium` and `raised to High` give the target, `(raised
-from Low)` is ignored, a range like `Medium-High` counts as its lower bound, and
+from Low)` is ignored, a range like `Medium-High` counts as its upper end, and
 Info/Gas/Note read as informational. An "Unproven leads" section counts only when no
 finding matches, and at most as BELOW_SEVERITY at the severity stated next to the lead.
 

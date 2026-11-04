@@ -24,8 +24,9 @@ def labels(text: str) -> dict[str, str | None]:
         ("Info", "informational"),
         ("Gas", "informational"),
         ("Note", "informational"),
-        ("Medium-High", "medium"),
-        ("Low / Medium", "low"),
+        ("Medium-High", "high"),
+        ("Low / Medium", "medium"),
+        ("Low/Informational", "low"),
         ("High (raised from Low)", "high"),
         ("Low (downgraded from High by the lead)", "low"),
         ("Medium, raised to High", "high"),
@@ -48,7 +49,7 @@ def test_info_and_gas_headings_read_as_informational():
 def test_composite_severity_on_numbered_heading_and_severity_line():
     assert labels("1. Low (raised from Informational): stale cap 2. Medium-High: drift") == {
         "N1": "low",
-        "N2": "medium",
+        "N2": "high",
     }
     assert labels("Finding 3 — Cap drift Severity: Low → Medium File: SiloVault.sol") == {
         "F3": "medium"
@@ -56,9 +57,9 @@ def test_composite_severity_on_numbered_heading_and_severity_line():
 
 
 def test_note_and_gas_in_prose_are_not_a_severity():
-    assert labels("F-4 — Gas costs grow with the queue; note that High load is rare") == {
-        "F4": "high"
-    }
+    assert grade.heading_severity("F-4 — Gas costs grow with the queue", 3) is None
+    assert grade.heading_severity("F-4 — Note that the queue grows", 3) is None
+    assert grade.heading_severity("F-4 — Gas — cache the length", 3) == "informational"
 
 
 def test_cross_references_inside_a_body_do_not_split_it():

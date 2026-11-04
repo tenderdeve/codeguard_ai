@@ -101,7 +101,7 @@ def level(word: str) -> str:
 def severity_at(text: str, pos: int) -> str | None:
     """The final severity stated at ``pos``: ``Low -> Medium`` and ``Medium,
     raised to High`` give the target, ``High (raised from Low)`` the stated
-    level, a range like ``Medium-High`` its lower bound."""
+    level, a range like ``Medium-High`` its upper end."""
     m = SEV_TOKEN.match(text, pos)
     if not m:
         return None
@@ -113,7 +113,7 @@ def severity_at(text: str, pos: int) -> str | None:
     first = level(m.group(0))
     span = RANGE_TO.match(rest)
     if span:
-        return min(first, level(span.group(1)), key=SEVERITY_RANK.__getitem__)
+        return max(first, level(span.group(1)), key=SEVERITY_RANK.__getitem__)
     return first
 
 
