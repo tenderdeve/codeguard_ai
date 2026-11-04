@@ -132,7 +132,7 @@ def test_html_finding_ends_at_the_next_section_heading(tmp_path):
     report.write_text(
         "<h2>F-16 — Low — Guardian veto</h2><p>SiloVault guardian can veto.</p>"
         "<h3>Impact</h3><p>Curator actions stall.</p>"
-        "<h2>Deployment notes</h2><p>SiloVault deposit loop lowers the share price.</p>"
+        "<h2>Notes</h2><p>SiloVault deposit loop lowers the share price.</p>"
     )
     blocks = grade.split_blocks(grade.report_text(report))
     assert [b.label for b in blocks] == ["F16"]
@@ -141,7 +141,7 @@ def test_html_finding_ends_at_the_next_section_heading(tmp_path):
 
 
 def test_markdown_finding_keeps_its_subsections():
-    text = "## H-1 — SiloVault deposit ### Impact share price drops ## Deployment notes noise"
+    text = "## H-1 — SiloVault deposit ### Impact share price drops ## Notes noise"
     (b,) = grade.split_blocks(text)
     assert "share price drops" in b.own and "noise" not in b.own
 
@@ -293,3 +293,33 @@ def test_large_report_grades_quickly():
     t = time.monotonic()
     grade.split_blocks(steps)
     assert time.monotonic() - t < 3
+
+
+def test_same_level_subsections_stay_in_the_finding(tmp_path):
+    vector = dict(LEAD_VECTOR)
+    md = f"## Findings ### M-1 — Missing bound ### Description {SLIPPAGE} ### Recommendation x"
+    r = grade.grade_vector(vector, grade.split_blocks(md))
+    assert (r.verdict, r.finding_label) == ("HIT", "M-1")
+    report = tmp_path / "r.html"
+    report.write_text(
+        f"<h3>M-1: Missing bound</h3><h3>Impact</h3><p>users lose</p><h3>Details</h3><p>{SLIPPAGE}</p>"
+        "<h3>Unproven leads</h3><p>none</p><h2>Appendix</h2><p>SiloVault deposit slippage</p>"
+    )
+    text = grade.report_text(report)
+    (b,) = [b for b in grade.split_blocks(text) if not b.lead]
+    assert "far fewer shares" in b.own and "Appendix" not in b.own and "none" not in b.own
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "## Rejected claims - SiloVault deposit() slippage: refuted, users can use a router.",
+        "Rejected claims: SiloVault deposit() slippage: refuted, users use a router.",
+        "### Rejected claims SiloVault deposit() slippage: refuted.",
+        "### Refuted SiloVault deposit() slippage concern.",
+        "False positives: SiloVault deposit() slippage.",
+    ],
+)
+def test_rejected_sections_end_the_finding_even_when_nested(tail):
+    text = f"## F-1 — High — reentrancy in SiloVault fee minting and more words here. {tail}"
+    assert grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text)).verdict == "MISS"

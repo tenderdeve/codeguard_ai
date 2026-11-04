@@ -95,7 +95,17 @@ RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 STOP_HEADING = re.compile(
     r"\b(Reviewed and found sound|Areas reviewed|Ruled out|Non-findings|Not findings|"
     r"Honest limitations|Limitations|Out of scope|Scope note|Appendix|"
-    r"Checked and (?:found )?(?:sound|safe)|No issues found)\b",
+    r"Checked and (?:found )?(?:sound|safe)|No issues found|Rejected claims|"
+    r"(?:Refuted|Dismissed|Rejected) (?:claims|leads|findings)|False positives)\b"
+    r"|(?:(?<=\s)|^)#{1,6}\s+(?:Refuted|Dismissed|Rejected)\b",
+    re.I,
+)
+NON_FINDING_SECTION = re.compile(
+    r"(?:(?:Unproven|Open|Unconfirmed|Remaining|Dropped)\s+)?leads?\b|Summary|Findings?\b|"
+    r"Proof files|Ledger accounting|Scope|Methodology|Overview|Conclusion|Disclaimer|"
+    r"Reviewed|Areas|Ruled out|Non-findings|Not findings|Limitations|Honest|Out of scope|"
+    r"Appendix|Checked|No issues|Rejected|Refuted|Dismissed|False positives|Upheld|Overturned|"
+    r"Notes\b|(?:Critical|High|Medium|Low|Informational)(?:\s*[/&]\s*\w+)?\s*(?:#|$)",
     re.I,
 )
 PROOF_FILE = re.compile(r"\b(Proof[A-Za-z0-9_]*)\.sol\b")
@@ -270,14 +280,17 @@ def _merge_adjacent(text: str, anchors: list[Anchor]) -> list[Anchor]:
 
 
 def _section_end(text: str, start: int, end: int) -> int:
-    """A finding under a markdown/HTML heading ends at the next heading of the
-    same or a higher level (``## Unproven leads`` after ``## F-16 — Low``)."""
+    """A finding under a markdown/HTML heading ends at the next heading of a
+    higher level, or of the same level when that one names a non-finding
+    section (``## Unproven leads`` after ``## F-16 — Low``); same-level
+    subsections like ``### Impact`` stay inside it."""
     opened = OPEN_HEADING.search(text, max(0, start - 12), start)
     if not opened:
         return end
     depth = len(opened.group(1))
     for m in HEADING_MARK.finditer(text, start, end):
-        if len(m.group(1)) <= depth:
+        level_ = len(m.group(1))
+        if level_ < depth or (level_ == depth and NON_FINDING_SECTION.match(text, m.end())):
             return m.start()
     return end
 
