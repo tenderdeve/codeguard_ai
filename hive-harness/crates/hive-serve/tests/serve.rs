@@ -1185,3 +1185,70 @@ async fn playbooks_reached_through_symlinks_out_of_the_roots_are_ignored() {
     }
     server.shutdown(CancellationToken::new()).await;
 }
+
+#[tokio::test]
+async fn the_bearer_scheme_is_case_insensitive() {
+    let fx = Fixture::new();
+    let server = fx.serve(1).await;
+    let http = reqwest::Client::new();
+    for scheme in ["Bearer", "bearer", "BEARER"] {
+        let status = http
+            .post(server.url())
+            .header("Accept", "application/json, text/event-stream")
+            .header("Authorization", format!("{scheme} {TOKEN}"))
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16();
+        assert_eq!(status, 200, "{scheme}");
+    }
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn playbook_validate_takes_vars_and_warns_about_undefined_flags() {
+    let fx = Fixture::new();
+    fx.playbook(
+        "flags.toml",
+        "flags",
+        json!([]),
+        r#"
+[[seats]]
+name = "a"
+role = "w"
+[[seats]]
+name = "b"
+role = "w"
+when = "typo_flag"
+[prompts]
+p = "Hi {who}"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+    );
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let bare = client
+        .json("playbook_validate", json!({"playbook": "flags"}))
+        .await;
+    assert_eq!(bare["ok"], false, "{bare}");
+    let bound = client
+        .json(
+            "playbook_validate",
+            json!({"playbook": "flags", "vars": {"who": "you"}}),
+        )
+        .await;
+    assert_eq!(bound["ok"], true, "{bound}");
+    let warnings = bound["warnings"].as_array().unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("\"typo_flag\"")),
+        "{bound}"
+    );
+    server.shutdown(CancellationToken::new()).await;
+}
