@@ -243,3 +243,14 @@ def test_grade_noticed_column_from_run_dir(tmp_path):
         "V-4": ("MISS", "MISS"),
     }
     assert vectors["V-3"]["noticed_in"] == ["room#4", "room#6"]
+
+
+def test_vector_only_in_rejected_claims_is_noticed_and_lost_in_report(tmp_path):
+    run = write_run(tmp_path, "headless")
+    (run / "final-message.md").write_text(
+        REPORT_MD + "\n## Rejected claims\nToyVault._update: fee shares minted after rewards — "
+        "rejected, rewards are synced first.\n"
+    )
+    v3 = table(run)["V-3"]
+    assert (v3.status, v3.lost_at) == ("NOTICED_DROPPED", "report (discussed outside any finding)")
+    assert "rejected, rewards are synced" in v3.report["dropped"][0]
