@@ -469,7 +469,7 @@ class VectorResult:
     proofs: list[str] = field(default_factory=list)
     proof_status: str = "n/a"
     excerpt: str = ""
-    status: str = ""  # verdict, or NOTICED_DROPPED for a MISS the agents discussed
+    status: str = ""  # verdict, or for a MISS: NOTICED_DROPPED / JUDGED_SOUND (see funnel)
     noticed_in: list[str] = field(default_factory=list)
 
 
@@ -680,7 +680,8 @@ def main() -> int:
         r.noticed_in += ["report:unreported"] * bool(
             r.verdict == "MISS" and unreported_mentions(v, text, blocks)
         )
-        r.status = r.verdict if r.verdict != "MISS" or not r.noticed_in else "NOTICED_DROPPED"
+        unreported = "report:unreported" in r.noticed_in
+        r.status = funnel.status(r.verdict, stages, unreported) if args.run_dir else r.verdict
 
     suites = forge_suites(args.forge)
     for r in results:
@@ -708,7 +709,8 @@ def main() -> int:
         print(f"noticed column n/a: {noticed_error}\n")
     elif args.run_dir:
         dropped = sum(r.status == "NOTICED_DROPPED" for r in results)
-        print(f"noticed by agents but not reported: {dropped}\n")
+        sound = sum(r.status == "JUDGED_SOUND" for r in results)
+        print(f"noticed but not reported: {dropped}; judged sound by agents: {sound}\n")
     print("| vector | verdict | reported | finding | fn named | proof | status | noticed in |")
     print("|---|---|---|---|---|---|---|---|")
     for r in results:

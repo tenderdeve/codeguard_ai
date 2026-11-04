@@ -163,7 +163,7 @@ def check_hive_layout(run: Path):
     )
     assert v1.lost_at == "severity: report low < medium"
 
-    assert v2.status == "NOTICED_DROPPED"
+    assert v2.status == "JUDGED_SOUND"
     assert v2.lost_at == "blind (judged sound)"
 
     assert v3.status == "NOTICED_DROPPED"
@@ -203,7 +203,7 @@ def test_cli_writes_funnel_files_to_out_dir(tmp_path):
     data = json.loads((out / "funnel.json").read_text())
     assert [v["status"] for v in data["vectors"]] == [
         "BELOW_SEVERITY",
-        "NOTICED_DROPPED",
+        "JUDGED_SOUND",
         "NOTICED_DROPPED",
         "MISS",
     ]
@@ -238,7 +238,7 @@ def test_grade_noticed_column_from_run_dir(tmp_path):
     vectors = {v["id"]: v for v in json.loads(out.read_text())["vectors"]}
     assert {k: (v["verdict"], v["status"]) for k, v in vectors.items()} == {
         "V-1": ("BELOW_SEVERITY", "BELOW_SEVERITY"),
-        "V-2": ("MISS", "NOTICED_DROPPED"),
+        "V-2": ("MISS", "JUDGED_SOUND"),
         "V-3": ("MISS", "NOTICED_DROPPED"),
         "V-4": ("MISS", "MISS"),
     }
@@ -293,3 +293,39 @@ def test_grade_keeps_the_score_when_the_run_dir_breaks_the_funnel(tmp_path):
     data = json.loads(out.read_text())
     assert data["noticed_error"] and data["vectors"][0]["verdict"] == "BELOW_SEVERITY"
     assert "noticed column n/a" in proc.stdout
+
+
+def test_blind_stage_needs_the_blind_round_event(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = [r for r in room_rows(False) if not r["body"].startswith("Blind round complete")]
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    t = table(run)
+    assert t["stages"] == ["room", "ledger", "report"]
+    assert t["V-1"].stages["blind"] == [] and t["V-1"].stages["room"]
+
+
+def test_hive_md_notes_are_the_blind_stage_without_a_room(tmp_path):
+    run = write_run(tmp_path, "headless")
+    (run / "hive.md").write_text(
+        "### Reviewer: math\n" + BLIND_MATH + "\n### Reviewer: users\n" + BLIND_USERS
+    )
+    t = table(run)
+    assert t["stages"] == ["blind", "report"]
+    assert [(m.seat, m.source, m.severity) for m in t["V-3"].stages["blind"]] == [
+        ("users", "hive.md", "medium")
+    ]
+    assert (t["V-3"].status, t["V-3"].lost_at) == ("NOTICED_DROPPED", "report")
+    assert t["V-2"].status == "JUDGED_SOUND"
+
+
+def test_lead_verdict_is_labelled_lead_only(tmp_path):
+    run = write_run(tmp_path, "headless")
+    (run / "final-message.md").write_text(
+        REPORT_MD
+        + "\n## Unproven leads\n- ToyVault.withdraw: rounding loss accumulates; potential Low.\n"
+    )
+    v4 = table(run)["V-4"]
+    assert (v4.status, v4.lost_at) == (
+        "BELOW_SEVERITY",
+        "severity: lead only, not a finding low < medium",
+    )

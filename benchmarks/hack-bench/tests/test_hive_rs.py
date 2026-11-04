@@ -448,7 +448,7 @@ def test_rust_run_dir_maps_to_collect_and_grade(tmp_path):
     assert "final-message.md" in text
     assert "hive-rs opus" in text and "mcp__codeguard__read_file 2" in text
     assert "per-vector stage loss: FUNNEL.md" in text
-    assert "stages in this run: blind -> room -> ledger -> report" in (run_dir / "FUNNEL.md").read_text()
+    assert "stages in this run: room -> ledger -> report" in (run_dir / "FUNNEL.md").read_text()
     assert len(json.loads((run_dir / "funnel.json").read_text())["vectors"]) == 5
     assert all("status" in v for v in score["vectors"])
     assert json.loads((run_dir / "run.json").read_text())["collected_at"]

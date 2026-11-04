@@ -159,18 +159,20 @@ def _excerpt(vector: dict, text: str) -> str:
     )
 
 
-def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
-    blind_end = next(
-        (r["seq"] for r in room if r["kind"] == "system" and BLIND_DONE.match(r["body"])),
-        None,
+def blind_end(room: list[dict]) -> int | None:
+    """Seq of the "Blind round complete" event: posts before it are blind notes."""
+    return next(
+        (r["seq"] for r in room if r["kind"] == "system" and BLIND_DONE.match(r["body"])), None
     )
+
+
+def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
+    blind_end_seq = blind_end(room)
     out = []
     for r in room:
         if r["kind"] in ("system", "brief"):
             continue
-        stage = "blind" if blind_end is not None and r["seq"] < blind_end else "room"
-        if blind_end is None:
-            stage = "room"
+        stage = "blind" if blind_end_seq is not None and r["seq"] < blind_end_seq else "room"
         for section, text in chunks(r["body"]):
             if not matches(vector, text):
                 continue
@@ -252,7 +254,7 @@ def find_report(run_dir: Path) -> Path | None:
 
 def available_stages(run_dir: Path, room: list[dict], ledger, report: Path | None) -> list[str]:
     stages = []
-    if room or _find(run_dir, "hive.md"):
+    if blind_end(room) is not None or (not room and _find(run_dir, "hive.md")):
         stages.append("blind")
     if room:
         stages.append("room")
@@ -286,9 +288,15 @@ def _judged_sound(m: Mention) -> bool:
 
 
 def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False) -> str:
+    """The verdict; for a MISS, JUDGED_SOUND when the agents only ever cleared
+    the vector (CHECKED-SOUND), NOTICED_DROPPED when they or the report
+    discussed it otherwise, MISS when nobody did."""
     if verdict != "MISS":
         return verdict
-    return "NOTICED_DROPPED" if dropped or any(mentions.values()) else "MISS"
+    seen = [m for ms in mentions.values() for m in ms]
+    if seen and not dropped and all(_judged_sound(m) for m in seen):
+        return "JUDGED_SOUND"
+    return "NOTICED_DROPPED" if dropped or seen else "MISS"
 
 
 def build(
@@ -312,7 +320,8 @@ def build(
         if r.verdict == "HIT":
             lost = None
         elif r.verdict == "BELOW_SEVERITY":
-            lost = f"severity: report {r.reported_severity} < {v['min_severity']}"
+            where = "lead only, not a finding" if r.finding_label == "lead" else "report"
+            lost = f"severity: {where} {r.reported_severity} < {v['min_severity']}"
         elif dropped:
             lost = "report (discussed outside any finding)"
         elif not present:
@@ -375,8 +384,10 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
         "|---|---|---|---|---|---|---|---|",
     ]
     for f in funnel:
+        finding = f.report["finding"]
+        label = "(lead only, not a finding)" if finding == "lead" else finding or ""
         rep = (
-            f"{f.report['verdict']} {f.report['severity'] or '-'} {f.report['finding'] or ''}".strip()
+            f"{f.report['verdict']} {f.report['severity'] or '-'} {label}".strip()
             if "report" in stages_here
             else "n/a"
         )
