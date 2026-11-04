@@ -82,6 +82,25 @@ mod tests {
     }
 
     #[test]
+    fn flags_and_numbers_become_strings() {
+        let dir = tempfile::tempdir().unwrap();
+        let toml = write(
+            dir.path(),
+            "f.toml",
+            "skeptic = true\nrounds = 3\nratio = 0.5\n",
+            0o600,
+        );
+        let vars = load_var_file(&toml).unwrap();
+        assert_eq!(vars["skeptic"], "true");
+        assert_eq!(vars["rounds"], "3");
+        assert_eq!(vars["ratio"], "0.5");
+        let json = write(dir.path(), "f.json", r#"{"skeptic": false, "n": 2}"#, 0o600);
+        let vars = load_var_file(&json).unwrap();
+        assert_eq!(vars["skeptic"], "false");
+        assert_eq!(vars["n"], "2");
+    }
+
+    #[test]
     fn refuses_shared_files_and_bad_shapes() {
         let dir = tempfile::tempdir().unwrap();
         for mode in [0o640, 0o604, 0o644, 0o660] {
@@ -91,12 +110,9 @@ mod tests {
         }
         let list = write(dir.path(), "l.json", "[1]", 0o600);
         assert!(load_var_file(&list).unwrap_err().contains("top level"));
-        let num = write(dir.path(), "n.toml", "a = 1", 0o600);
-        assert!(
-            load_var_file(&num)
-                .unwrap_err()
-                .contains("string or a table")
-        );
+        let list = write(dir.path(), "a.toml", "a = [1]", 0o600);
+        let err = load_var_file(&list).unwrap_err();
+        assert!(err.contains("string, a flag, a number or a table"), "{err}");
         let missing = load_var_file(&dir.path().join("none.toml")).unwrap_err();
         assert!(missing.contains("none.toml"), "{missing}");
     }
