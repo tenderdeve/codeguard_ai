@@ -14,7 +14,8 @@ pub fn has_traversal(path: &Path) -> bool {
     path.components().any(|c| matches!(c, Component::ParentDir))
 }
 
-fn toml_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+/// `*.toml` files under `dir` whose real path stays inside `root`.
+fn toml_files(root: &Path, dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -24,12 +25,13 @@ fn toml_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
         let hidden = path
             .file_name()
             .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-        if hidden {
+        let inside = path.canonicalize().is_ok_and(|real| real.starts_with(root));
+        if hidden || !inside {
             continue;
         }
         if path.is_dir() {
             if depth < MAX_DEPTH {
-                toml_files(&path, depth + 1, out);
+                toml_files(root, &path, depth + 1, out);
             }
         } else if path.extension().is_some_and(|e| e == "toml") {
             out.push(path);
@@ -99,7 +101,7 @@ fn declares_schema(path: &Path) -> bool {
 pub fn discover(roots: &[PathBuf]) -> Vec<Found> {
     let mut files = Vec::new();
     for root in roots {
-        toml_files(root, 0, &mut files);
+        toml_files(root, root, 0, &mut files);
     }
     files
         .into_iter()
@@ -145,7 +147,8 @@ pub fn resolve(roots: &[PathBuf], wanted: &str) -> Result<PathBuf, String> {
     let matches: Vec<PathBuf> = discover(roots)
         .into_iter()
         .filter(|f| f.name() == wanted)
-        .map(|f| f.path)
+        .filter_map(|f| f.path.canonicalize().ok())
+        .filter(|real| roots.iter().any(|r| real.starts_with(r)) && real.is_file())
         .collect();
     match matches.as_slice() {
         [one] => Ok(one.clone()),
