@@ -375,21 +375,22 @@ pub struct Playbook {
     pub bound: BTreeSet<String>,
 }
 
+/// The variable a `when` expression reads: `flag`, `{flag}` or `!flag`.
+pub fn flag_name(when: &str) -> &str {
+    let expr = when.trim();
+    let expr = expr.strip_prefix('!').map_or(expr, str::trim);
+    expr.strip_prefix('{')
+        .and_then(|e| e.strip_suffix('}'))
+        .unwrap_or(expr)
+        .trim()
+}
+
 /// Whether the flag expression `when` is on: a variable name, optionally
 /// wrapped in braces and prefixed with `!`. A variable is on when it is
 /// `true`, a non-zero number, or a string `true`/`yes`/`on`/`1` (any case).
 pub fn flag_on(vars: &BTreeMap<String, Value>, when: &str) -> bool {
-    let expr = when.trim();
-    let (negate, expr) = match expr.strip_prefix('!') {
-        Some(rest) => (true, rest.trim()),
-        None => (false, expr),
-    };
-    let name = expr
-        .strip_prefix('{')
-        .and_then(|e| e.strip_suffix('}'))
-        .unwrap_or(expr)
-        .trim();
-    let on = match vars.get(name) {
+    let negate = when.trim().starts_with('!');
+    let on = match vars.get(flag_name(when)) {
         Some(Value::Bool(b)) => *b,
         Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
         Some(Value::String(s)) => {
@@ -553,14 +554,6 @@ impl Playbook {
     /// [`Playbook::bind`].
     pub fn client_var_errors<'k>(&self, keys: impl IntoIterator<Item = &'k str>) -> Vec<String> {
         let allowed = |k: &str| self.serve.client_vars.iter().any(|c| c == k);
-        let flag_name = |w: &str| {
-            let w = w.trim().trim_start_matches('!').trim();
-            w.strip_prefix('{')
-                .and_then(|w| w.strip_suffix('}'))
-                .unwrap_or(w)
-                .trim()
-                .to_string()
-        };
         let seats = self.seats.iter().chain(&self.disabled_seats);
         let mut launch: BTreeMap<String, String> = BTreeMap::new();
         for spec in seats.clone() {
@@ -580,7 +573,7 @@ impl Playbook {
                     .chain(&self.disabled_phases)
                     .filter_map(|p| p.when.as_deref()),
             )
-            .map(flag_name)
+            .map(|w| flag_name(w).to_string())
             .collect();
         let mut errors = Vec::new();
         for key in keys {

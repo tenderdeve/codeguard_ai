@@ -97,6 +97,26 @@ impl Scope<'_> {
 
 pub fn validate(pb: &Playbook) -> Validation {
     let mut out = Validation::default();
+    let seat_flags = pb
+        .seats
+        .iter()
+        .chain(&pb.disabled_seats)
+        .filter_map(|s| s.when.as_deref().map(|w| (format!("seat {:?}", s.name), w)));
+    let phase_flags = pb.phases.iter().chain(&pb.disabled_phases).filter_map(|p| {
+        let label = match &p.id {
+            Some(id) => format!("phase {id:?}"),
+            None => format!("a {} phase", p.kind),
+        };
+        p.when.as_deref().map(|w| (label, w))
+    });
+    for (what, when) in seat_flags.chain(phase_flags) {
+        let name = crate::playbook::flag_name(when);
+        if !pb.vars.contains_key(name) {
+            out.warnings.push(format!(
+                "{what}: when flag {name:?} is not a variable, so it reads as off"
+            ));
+        }
+    }
     if pb.schema != SCHEMA {
         out.errors
             .push(format!("schema: expected {SCHEMA:?}, got {:?}", pb.schema));
