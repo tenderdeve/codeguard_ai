@@ -323,3 +323,22 @@ def test_same_level_subsections_stay_in_the_finding(tmp_path):
 def test_rejected_sections_end_the_finding_even_when_nested(tail):
     text = f"## F-1 — High — reentrancy in SiloVault fee minting and more words here. {tail}"
     assert grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text)).verdict == "MISS"
+
+
+def test_unordered_phrase_words_within_one_sentence():
+    vector = {
+        "id": "M-1",
+        "title": "x",
+        "file": "Alloc",
+        "functions": ["reallocate"],
+        "mechanism_any": ["fixed fee"],
+        "mechanism_unordered": ["flat native penalty"],
+        "min_severity": "medium",
+    }
+    hit = "M-1 — Medium — Alloc's native penalty is flat rather than per-asset in reallocate"
+    assert grade.grade_vector(vector, grade.split_blocks(hit)).verdict == "HIT"
+    assert grade.mechanism_offsets(vector, "the native penalty. It is flat") == []
+    assert grade.mechanism_offsets(vector, "native fees, set once by admins, are flat; penalty") == []
+    assert grade.mechanism_offsets(vector, "a flat, native-token penalty") == [2]
+    no_unordered = {k: v for k, v in vector.items() if k != "mechanism_unordered"}
+    assert grade.grade_vector(no_unordered, grade.split_blocks(hit)).verdict == "MISS"

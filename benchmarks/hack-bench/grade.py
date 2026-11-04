@@ -309,6 +309,48 @@ def headed_sections(text: str, heading: re.Pattern) -> list[tuple[int, int]]:
     return out
 
 
+WORD = re.compile(r"[A-Za-z0-9_]+")
+SENTENCE_BREAK = re.compile(r"[.!?;](?:\s|$)")
+UNORDERED_SPAN = 6
+
+
+def _unordered_offsets(phrase: str, text: str) -> list[int]:
+    """Offsets where every word of ``phrase`` occurs, in any order, within
+    ``UNORDERED_SPAN`` consecutive words of one sentence."""
+    want = {w.lower() for w in WORD.findall(phrase)}
+    words = [(m.group(0).lower(), m.start(), m.end()) for m in WORD.finditer(text)]
+    out = []
+    for i, (w, start, _) in enumerate(words):
+        if w not in want:
+            continue
+        seen = set()
+        for j in range(i, min(len(words), i + UNORDERED_SPAN)):
+            if j > i and SENTENCE_BREAK.search(text, words[j - 1][2], words[j][1]):
+                break
+            seen.add(words[j][0])
+            if want <= seen:
+                out.append(start)
+                break
+    return out
+
+
+def mechanism_offsets(vector: dict, text: str) -> list[int]:
+    """Sorted offsets of the vector's mechanism in ``text``: each
+    ``mechanism_any`` phrase verbatim, and each ``mechanism_unordered`` phrase
+    (official finding wording only) with its words in any order."""
+    low = text.lower()
+    out = []
+    for needle in vector["mechanism_any"]:
+        n = needle.lower()
+        at = low.find(n)
+        while at != -1:
+            out.append(at)
+            at = low.find(n, at + 1)
+    for phrase in vector.get("mechanism_unordered", []):
+        out += _unordered_offsets(phrase, text)
+    return sorted(out)
+
+
 def near_match(vector: dict, text: str, need_file: bool = True, near: int = 500) -> int | None:
     """Offset of a mechanism phrase within ``near`` characters of one of the
     vector's functions named as an identifier (``withdraw``, not
@@ -321,14 +363,8 @@ def near_match(vector: dict, text: str, need_file: bool = True, near: int = 500)
         for f in vector.get("functions", [])
         for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])", text, re.I)
     ]
-    for needle in vector["mechanism_any"]:
-        n = needle.lower()
-        at = low.find(n)
-        while at != -1:
-            if any(abs(at - f) <= near for f in fns):
-                return at
-            at = low.find(n, at + 1)
-    return None
+    hits = mechanism_offsets(vector, text)
+    return next((at for at in hits if any(abs(at - f) <= near for f in fns)), None)
 
 
 def unreported_mentions(vector: dict, text: str, blocks: list[Block]) -> list[str]:
@@ -445,12 +481,11 @@ def match_text(b: Block) -> str:
 def _excerpt(b: Block, vector: dict) -> str:
     """Finding title plus the sentence that matched the mechanism."""
     body = match_text(b)
-    low = body.lower()
-    hits = [low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low]
+    hits = mechanism_offsets(vector, body)
     head = body[:160]
     if not hits:
         return head
-    at = min(hits)
+    at = hits[0]
     if at < 160:
         return body[:400]
     return f"{head} … {body[max(0, at - 160) : at + 200]}"
@@ -484,15 +519,15 @@ def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
         else:
             if vector["file"].lower() not in body.lower():
                 continue
-            if not _contains_any(body, vector["mechanism_any"]):
+            hits = mechanism_offsets(vector, body)
+            if not hits:
                 continue
             fn = _contains_any(body, vector.get("functions", []))
             if vector.get("require_function") and not fn:
                 continue
             sev = b.severity
             excerpt = _excerpt(b, vector)
-            low = body.lower()
-            at = min(low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low)
+            at = hits[0]
         candidates.append((not b.lead, SEVERITY_RANK.get(sev or "", -1), fn, -at, b, sev, excerpt))
     if not candidates:
         return VectorResult(vector["id"], vector["title"], "MISS")

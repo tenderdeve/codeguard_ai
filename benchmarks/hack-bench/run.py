@@ -432,7 +432,8 @@ def held_out_leaks(incidents: list[dict]) -> list[str]:
         }
         briefs |= {f"facet {f['id']}": facet_text(incident, f) for f in facets()}
         for vector in incident["vectors"]:
-            for phrase in vector.get("mechanism_any", []):
+            phrases = vector.get("mechanism_any", []) + vector.get("mechanism_unordered", [])
+            for phrase in phrases:
                 leaks += [
                     f"{incident['id']} {vector['id']} {phrase!r} in {name}"
                     for name, text in briefs.items()

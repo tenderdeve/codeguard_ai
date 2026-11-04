@@ -153,8 +153,7 @@ def chunk_severity(text: str) -> str | None:
 
 
 def _excerpt(vector: dict, text: str) -> str:
-    low = text.lower()
-    at = min((low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low), default=0)
+    at = next(iter(grade.mechanism_offsets(vector, text)), 0)
     return text[: min(len(text), 120)] + (
         f" … {text[max(0, at - 80) : at + 120]}" if at > 120 else ""
     )
