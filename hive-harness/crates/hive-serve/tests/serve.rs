@@ -687,6 +687,7 @@ impl Client {
     }
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn workspaces_outside_the_root_or_with_traversal_are_refused() {
     let fx = Fixture::new();

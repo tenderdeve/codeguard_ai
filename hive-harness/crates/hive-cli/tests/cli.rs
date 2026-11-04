@@ -559,6 +559,7 @@ fn version_prints_the_git_rev_it_was_built_from() {
     assert_eq!(rev, head.trim(), "{text}");
 }
 
+#[cfg(unix)]
 #[test]
 fn var_files_feed_tables_and_flags_and_must_be_private() {
     use std::os::unix::fs::PermissionsExt;
