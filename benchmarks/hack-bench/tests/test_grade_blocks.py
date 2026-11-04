@@ -131,7 +131,7 @@ def test_html_finding_ends_at_the_next_section_heading(tmp_path):
     report.write_text(
         "<h2>F-16 — Low — Guardian veto</h2><p>SiloVault guardian can veto.</p>"
         "<h3>Impact</h3><p>Curator actions stall.</p>"
-        "<h2>Unproven leads</h2><p>SiloVault deposit loop lowers the share price.</p>"
+        "<h2>Deployment notes</h2><p>SiloVault deposit loop lowers the share price.</p>"
     )
     blocks = grade.split_blocks(grade.report_text(report))
     assert [b.label for b in blocks] == ["F16"]
@@ -143,3 +143,51 @@ def test_markdown_finding_keeps_its_subsections():
     text = "## H-1 — SiloVault deposit ### Impact share price drops ## Deployment notes noise"
     (b,) = grade.split_blocks(text)
     assert "share price drops" in b.own and "noise" not in b.own
+
+
+def test_id_ending_a_sentence_is_a_reference():
+    assert labels(
+        "M-2: SiloVault receiver freeze. removeIncentivesClaimingLogic drops rewards, which "
+        "feeds H-1. Only the module owner can undo a receiver L-2: approve(0) reverts"
+    ) == {"M-2": "medium", "L-2": "low"}
+
+
+LEAD_VECTOR = {
+    "id": "M-04",
+    "title": "no slippage",
+    "file": "SiloVault",
+    "functions": ["deposit", "redeem"],
+    "mechanism_any": ["slippage"],
+    "min_severity": "medium",
+}
+
+
+def test_unproven_lead_counts_below_severity_only_without_a_finding():
+    text = (
+        "## L-7 — uint104 truncation SiloIncentivesControllerCL ## Unproven leads Each lead "
+        "has no proof. No slippage bound or deadline on SiloVault deposit/redeem (users F1). "
+        "Proof: unproven; potential Medium. setFee is instant; potential Low."
+    )
+    r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(text))
+    assert (r.verdict, r.reported_severity, r.finding_label) == ("BELOW_SEVERITY", "medium", "lead")
+    with_finding = "## M-3 — SiloVault deposit has no slippage bound " + text
+    r = grade.grade_vector(LEAD_VECTOR, grade.split_blocks(with_finding))
+    assert (r.verdict, r.finding_label) == ("HIT", "M-3")
+
+
+def test_rejected_claims_are_unreported_mentions_not_findings():
+    text = (
+        "## H-1 — SiloVault.setFee reentrancy ## Rejected claims SiloVault deposit lacks "
+        "slippage protection: rejected, routers handle it. ## Proof files none"
+    )
+    blocks = grade.split_blocks(text)
+    assert grade.grade_vector(LEAD_VECTOR, blocks).verdict == "MISS"
+    (excerpt,) = grade.unreported_mentions(LEAD_VECTOR, text, blocks)
+    assert "slippage protection: rejected" in excerpt
+
+
+def test_heading_whose_title_starts_with_a_code_identifier():
+    assert labels(
+        "L-4 Module ownership is separate (L-2 and L-3). L-5 _setCap skips accrual "
+        "L-6 setFee is instant F-2 there is no exit"
+    ) == {"L-4": "low", "L-5": "low", "L-6": "low"}

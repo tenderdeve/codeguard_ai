@@ -62,7 +62,8 @@ REF_BEFORE = re.compile(
     re.I,
 )
 HEADING_AFTER = re.compile(
-    rf"[\]\)*_`]*(?:\s*[—–:|]|\s+-\s|\s*\.\s+[A-Z]|\s+(?={LOOSE_SEV}\b)|\s+[A-Z`\"'\[*#])"
+    rf"[\]\)*_`]*(?:\s*[—–:|]|\s+-\s|\s+(?={LOOSE_SEV}\b)|\s+[A-Z`\"'\[*#_]"
+    r"|\s+[a-z]\w*?(?:[A-Z_]|\(|\.\w))"
 )
 REF_AFTER = re.compile(
     r"[\]\)*_`]*\s*[—–-]\s+(?:the|a|an|this|that|which|whose|its|it|i\.e\.|e\.g\.|see)\b"
@@ -72,6 +73,15 @@ NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:]{{0,80}}:", re.I)
 GLUE = re.compile(r"[\s\W]*", re.I)
 HEADING_MARK = re.compile(r"(?:(?<=\s)|^)(#{1,6})\s")
 OPEN_HEADING = re.compile(r"(?:^|\s)(#{1,6})\s*[\[*_`]*\s*$")
+LEAD_SECTION = re.compile(
+    r"(?:(?<=\s)|^)(#{1,6})\s+(?:Unproven|Open|Unconfirmed|Remaining)?\s*leads?\b"
+    r"(?!\s*(?:dropped|refuted|rejected))",
+    re.I,
+)
+STATED_NEAR = re.compile(
+    rf"(?:\bpotential(?:ly)?|\bSeverity\s*[:\-—–]?|\brated|\bat most)\s+\**\s*(?={SEV}\b)", re.I
+)
+LEAD_NEAR = 200
 RANGE_TO = re.compile(rf"\s*(?:-|–|/|\bor\b|\bto\b)\s*({SEV})\b", re.I)
 # Section headings that end a finding's block.
 STOP_HEADING = re.compile(
@@ -163,6 +173,7 @@ class Block:
     severity: str | None
     text: str
     own: str = ""  # text up to the next anchor only (no look-ahead extension)
+    lead: bool = False
 
 
 @dataclass
@@ -238,6 +249,61 @@ def _section_end(text: str, start: int, end: int) -> int:
     return end
 
 
+def headed_sections(text: str, heading: re.Pattern) -> list[tuple[int, int]]:
+    """Spans of the headed sections ``heading`` matches, each up to the next
+    heading of the same or a higher level."""
+    out = []
+    for m in heading.finditer(text):
+        depth, end = len(m.group(1)), len(text)
+        for h in HEADING_MARK.finditer(text, m.end()):
+            if len(h.group(1)) <= depth:
+                end = h.start()
+                break
+        out.append((m.start(), end))
+    return out
+
+
+def near_match(vector: dict, text: str, need_file: bool = True, near: int = 500) -> int | None:
+    """Offset of a mechanism phrase within ``near`` characters of one of the
+    vector's functions named as an identifier (``withdraw``, not
+    ``maxWithdraw``), in text that names the file; None if there is none."""
+    low = text.lower()
+    if need_file and vector["file"].lower() not in low:
+        return None
+    fns = [
+        m.start()
+        for f in vector.get("functions", [])
+        for m in re.finditer(rf"(?<![A-Za-z0-9_]){re.escape(f)}(?![A-Za-z0-9_])", text, re.I)
+    ]
+    for needle in vector["mechanism_any"]:
+        n = needle.lower()
+        at = low.find(n)
+        while at != -1:
+            if any(abs(at - f) <= near for f in fns):
+                return at
+            at = low.find(n, at + 1)
+    return None
+
+
+def unreported_mentions(vector: dict, text: str, blocks: list[Block]) -> list[str]:
+    """Excerpts where report text outside every finding and lead (areas
+    reviewed, rejected claims, dropped leads, summaries) discusses the vector:
+    noticed, not reported."""
+    covered = sorted((b.start, b.start + len(b.own)) for b in blocks)
+    gaps, pos = [], 0
+    for start, end in covered:
+        if start > pos:
+            gaps.append((pos, start))
+        pos = max(pos, end)
+    gaps.append((pos, len(text)))
+    out = []
+    for start, end in gaps:
+        at = near_match(vector, text[start:end], need_file=False, near=LEAD_NEAR)
+        if at is not None:
+            out.append(text[start + max(0, at - 160) : start + at + 200])
+    return out
+
+
 def split_blocks(text: str) -> list[Block]:
     """Cut the report into finding-sized blocks.
 
@@ -285,15 +351,16 @@ def split_blocks(text: str) -> list[Block]:
     blocks = []
     for i, a in enumerate(anchors):
         start, label, sev = a.start, a.label, a.severity
-        end = anchors[i + 1].start if i + 1 < len(anchors) else len(text)
-        stop = STOP_HEADING.search(text, start + 40, end)
-        if stop:
-            end = stop.start()
-        end = _section_end(text, start, end)
-        # Table-cell-sized blocks read a little past the next anchor.
+        next_anchor = anchors[i + 1].start if i + 1 < len(anchors) else len(text)
+        stop = STOP_HEADING.search(text, start + 40, next_anchor)
+        end = _section_end(text, start, stop.start() if stop else next_anchor)
         own = text[start:end]
-        end = max(end, min(len(text), start + 160))
+        if end == next_anchor:
+            # Table-cell-sized blocks read a little past the next anchor.
+            end = max(end, min(len(text), start + 160))
         blocks.append(Block(start, label, sev, text[start:end], own))
+    for start, end in headed_sections(text, LEAD_SECTION):
+        blocks.append(Block(start, "lead", None, text[start:end], text[start:end], lead=True))
     return blocks
 
 
@@ -343,32 +410,58 @@ def _excerpt(b: Block, vector: dict) -> str:
     return f"{head} … {body[max(0, at - 160) : at + 200]}"
 
 
+def _lead_severity(body: str, at: int) -> str | None:
+    after = STATED_NEAR.search(body, at, at + 400)
+    if after:
+        return severity_at(body, after.end())
+    before = list(STATED_NEAR.finditer(body, max(0, at - 400), at))
+    return severity_at(body, before[-1].end()) if before else None
+
+
 def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
+    """A finding block naming file + mechanism (+ function) grades HIT at
+    ``min_severity`` or above. An unproven-leads section only counts when no
+    finding does, and never above BELOW_SEVERITY: a lead is not a finding.
+    Leads cite lines rather than files, so there a function named within
+    ``LEAD_NEAR`` characters of the mechanism (one lead, not its neighbour)
+    stands in for the file."""
     candidates = []
     for b in blocks:
         body = match_text(b)
-        if vector["file"].lower() not in body.lower():
-            continue
-        if not _contains_any(body, vector["mechanism_any"]):
-            continue
-        fn = _contains_any(body, vector.get("functions", []))
-        if vector.get("require_function") and not fn:
-            continue
-        candidates.append((SEVERITY_RANK.get(b.severity or "", -1), fn, b))
+        if b.lead:
+            at = near_match(vector, body, need_file=False, near=LEAD_NEAR)
+            if at is None:
+                continue
+            sev = _lead_severity(body, at)
+            fn = True
+            excerpt = f"{body[:40]} … {body[max(0, at - 160) : at + 240]}"
+        else:
+            if vector["file"].lower() not in body.lower():
+                continue
+            if not _contains_any(body, vector["mechanism_any"]):
+                continue
+            fn = _contains_any(body, vector.get("functions", []))
+            if vector.get("require_function") and not fn:
+                continue
+            sev = b.severity
+            excerpt = _excerpt(b, vector)
+            low = body.lower()
+            at = min(low.find(n.lower()) for n in vector["mechanism_any"] if n.lower() in low)
+        candidates.append((not b.lead, SEVERITY_RANK.get(sev or "", -1), fn, -at, b, sev, excerpt))
     if not candidates:
         return VectorResult(vector["id"], vector["title"], "MISS")
-    rank, fn, best = max(candidates, key=lambda c: (c[0], c[1], len(c[2].text)))
+    finding, rank, fn, _, best, sev, excerpt = max(candidates, key=lambda c: c[:4])
     need = SEVERITY_RANK[vector["min_severity"]]
-    proofs = sorted({p for _, _, b in candidates for p in PROOF_FILE.findall(b.text)})
+    proofs = sorted({p for c in candidates for p in PROOF_FILE.findall(c[4].text)})
     return VectorResult(
         id=vector["id"],
         title=vector["title"],
-        verdict="HIT" if rank >= need else "BELOW_SEVERITY",
-        reported_severity=best.severity,
+        verdict="HIT" if finding and rank >= need else "BELOW_SEVERITY",
+        reported_severity=sev,
         finding_label=best.label,
         function_named=fn,
-        proofs=proofs,
-        excerpt=_excerpt(best, vector),
+        proofs=proofs if finding else [],
+        excerpt=excerpt,
     )
 
 
@@ -449,7 +542,8 @@ def main() -> int:
 
     incident = tomllib.loads(args.incident.read_text())
     vectors = incident["vectors"]
-    blocks = split_blocks(report_text(args.report))
+    text = report_text(args.report)
+    blocks = split_blocks(text)
     results = [grade_vector(v, blocks) for v in vectors]
 
     noticed = {}
@@ -457,9 +551,12 @@ def main() -> int:
         import funnel  # noqa: PLC0415 - imports this module
 
         noticed = funnel.collect_mentions(args.run_dir, vectors)
-    for r in results:
+    for r, v in zip(results, vectors, strict=True):
         stages = noticed.get(r.id, {})
         r.noticed_in = [m.source for ms in stages.values() for m in ms]
+        r.noticed_in += ["report:unreported"] * bool(
+            r.verdict == "MISS" and unreported_mentions(v, text, blocks)
+        )
         r.status = r.verdict if r.verdict != "MISS" or not r.noticed_in else "NOTICED_DROPPED"
 
     suites = forge_suites(args.forge)

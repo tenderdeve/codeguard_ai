@@ -36,10 +36,11 @@ def test_silo_hivers_run_matches_hand_ruling():
 
 def test_silo_hivers_report_parses_every_heading_once_at_its_stated_severity():
     blocks = grade.split_blocks(grade.report_text(FIXTURE))
-    headings = {b.label: b.severity for b in blocks if b.text.lstrip().startswith("F-")}
+    findings = [b for b in blocks if not b.lead]
+    headings = {b.label: b.severity for b in findings}
     expected = {f"F{i}": "high" for i in range(1, 5)}
     expected |= {f"F{i}": "medium" for i in range(5, 10)}
     expected |= {f"F{i}": "low" for i in (10, 11, 12, 13, 14, 16)}
     expected["F15"] = "informational"
     assert headings == expected
-    assert all(b.severity for b in blocks)
+    assert [b.label for b in blocks if b.lead] == ["lead"]
