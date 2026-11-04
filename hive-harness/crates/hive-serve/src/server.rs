@@ -91,11 +91,11 @@ pub fn tools() -> Vec<Tool> {
         ),
         Tool::new(
             "playbook_validate",
-            "Validate one playbook, by name or by path under a playbook root. Returns ok, \
-             errors and warnings.",
+            "Validate one playbook, by name or by path under a playbook root, with the \
+             `vars` a run_start would pass. Returns ok, errors and warnings.",
             schema(json!({
                 "type": "object",
-                "properties": {"playbook": {"type": "string"}},
+                "properties": {"playbook": {"type": "string"}, "vars": {"type": "object"}},
                 "required": ["playbook"],
             })),
         ),
@@ -164,6 +164,14 @@ fn u64_arg(args: &JsonObject, key: &str) -> Option<u64> {
     }
 }
 
+fn vars_arg(args: &JsonObject) -> Result<BTreeMap<String, Value>, String> {
+    match args.get("vars") {
+        None | Some(Value::Null) => Ok(BTreeMap::new()),
+        Some(Value::Object(map)) => Ok(map.clone().into_iter().collect()),
+        Some(other) => Err(format!("`vars` must be an object, got {other}")),
+    }
+}
+
 fn pretty(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_default()
 }
@@ -174,7 +182,7 @@ pub fn call_tool(runs: &Arc<Runs>, name: &str, args: &JsonObject) -> Result<Stri
     match name {
         "playbook_list" => runs.playbook_list().map(|v| pretty(&v)),
         "playbook_validate" => runs
-            .playbook_validate(&string_arg(args, "playbook")?)
+            .playbook_validate(&string_arg(args, "playbook")?, vars_arg(args)?)
             .map(|v| pretty(&v)),
         "run_start" => {
             let brief = match args.get("brief") {
@@ -182,11 +190,7 @@ pub fn call_tool(runs: &Arc<Runs>, name: &str, args: &JsonObject) -> Result<Stri
                 Some(Value::String(s)) => Some(s.clone()),
                 Some(other) => return Err(format!("`brief` must be a string, got {other}")),
             };
-            let vars: BTreeMap<String, Value> = match args.get("vars") {
-                None | Some(Value::Null) => BTreeMap::new(),
-                Some(Value::Object(map)) => map.clone().into_iter().collect(),
-                Some(other) => return Err(format!("`vars` must be an object, got {other}")),
-            };
+            let vars = vars_arg(args)?;
             runs.start(
                 &string_arg(args, "playbook")?,
                 &string_arg(args, "workspace")?,
@@ -260,8 +264,9 @@ async fn authenticate(State(token): State<Arc<String>>, request: Request, next: 
         .headers()
         .get(http::header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.strip_prefix("Bearer "))
-        .map(str::trim);
+        .and_then(|v| v.trim().split_once(' '))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, token)| token.trim());
     match given {
         Some(given) if same(given.as_bytes(), token.as_bytes()) => next.run(request).await,
         _ => (

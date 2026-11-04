@@ -172,28 +172,33 @@ impl Runs {
         Ok(Value::Array(found.iter().map(|f| f.describe()).collect()))
     }
 
-    pub fn playbook_validate(&self, wanted: &str) -> Result<Value, String> {
+    pub fn playbook_validate(
+        &self,
+        wanted: &str,
+        vars: BTreeMap<String, Value>,
+    ) -> Result<Value, String> {
         let path = playbooks::resolve(self.roots()?, wanted)?;
-        Ok(
-            match Playbook::load(&path).map(|pb| pb.bind(BTreeMap::new())) {
-                Ok(pb) => {
-                    let report = hive_core::validate(&pb);
-                    json!({
-                        "name": pb.name,
-                        "path": path,
-                        "ok": report.is_ok(),
-                        "errors": report.errors,
-                        "warnings": report.warnings,
-                    })
-                }
-                Err(e) => json!({
+        Ok(match Playbook::load(&path) {
+            Ok(pb) => {
+                let refused = pb.client_var_errors(vars.keys().map(String::as_str));
+                let pb = pb.bind(vars);
+                let mut report = hive_core::validate(&pb);
+                report.errors.extend(refused);
+                json!({
+                    "name": pb.name,
                     "path": path,
-                    "ok": false,
-                    "errors": [e.to_string()],
-                    "warnings": [],
-                }),
-            },
-        )
+                    "ok": report.is_ok(),
+                    "errors": report.errors,
+                    "warnings": report.warnings,
+                })
+            }
+            Err(e) => json!({
+                "path": path,
+                "ok": false,
+                "errors": [e.to_string()],
+                "warnings": [],
+            }),
+        })
     }
 
     // ---- runs ----
