@@ -244,3 +244,52 @@ def test_lists_of_ids_and_bold_references_stay_references():
         "H-1 — SiloVault.setFee reentrancy; F-2, F-3 and F-4 share it, and **F-2** — and "
         "one over-cap adapter — blocks deposits H-2 — next"
     ) == {"H-1": "high", "H-2": "high"}
+
+
+def test_one_repro_list_does_not_freeze_later_numbered_findings():
+    pad = "This paragraph is long filler text describing the issue in detail. " * 2
+    text = (
+        f"1. High: reentrancy in SiloVault setFee. {pad} 2. Low: SiloVault event missing. {pad} "
+        f"Repro: 1. call setCap 2. observe no event. 3. Low: rounding {pad} "
+        f"4. Medium: Missing slippage {SLIPPAGE} 5. Low: other {pad}"
+    )
+    assert labels(text) == {"N1": "high", "N2": "low", "N3": "low", "N4": "medium", "N5": "low"}
+
+
+def test_large_report_grades_quickly():
+    import random
+    import time
+
+    random.seed(1)
+    parts = []
+    while sum(map(len, parts)) < 240_000:
+        i = len(parts)
+        parts.append(
+            f"## F-{i % 99} — {random.choice(['High', 'Low', 'Medium-High', 'Low -> Medium'])} — "
+            f"title {i} SiloVault deposit "
+            + " ".join(
+                f"{j}. step {j} withdraw see H-{j % 9} and M-{j % 7} (from Low)"
+                for j in range(1, 12)
+            )
+            + " 1. Low: thing 2. Low: x 3. Note: y "
+            + "(" * 50
+            + " slippage deposit" * 3
+        )
+    text = " ".join(parts) + " ## Unproven leads " + "deposit slippage potentially Medium " * 2000
+    vector = {
+        "id": "M-04",
+        "title": "x",
+        "file": "SiloVault",
+        "functions": ["deposit"],
+        "mechanism_any": ["slippage"],
+        "min_severity": "medium",
+    }
+    t = time.monotonic()
+    blocks = grade.split_blocks(text)
+    grade.grade_vector(vector, blocks)
+    grade.unreported_mentions(vector, text, blocks)
+    assert time.monotonic() - t < 3
+    steps = "1. Low: start " + " ".join("1. a 2. Low: b" for _ in range(16_000))
+    t = time.monotonic()
+    grade.split_blocks(steps)
+    assert time.monotonic() - t < 3

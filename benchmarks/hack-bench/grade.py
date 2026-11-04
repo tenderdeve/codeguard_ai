@@ -16,6 +16,7 @@ Stdlib only, except PDF input which needs `pypdf`.
 from __future__ import annotations
 
 import argparse
+import bisect
 import html
 import json
 import re
@@ -143,9 +144,8 @@ def is_heading(text: str, start: int, end: int) -> bool:
         return True
     if HEADING_AFTER.match(text, end):
         return True
-    return bool(
-        HEADING_AFTER_PUNCT.match(text, end) and SENTENCE_START.search(text, max(0, start - 16), start)
-    )
+    after = HEADING_AFTER_PUNCT.match(text, end)
+    return bool(after and SENTENCE_START.search(text, max(0, start - 16), start))
 
 
 def severity_after(pattern: re.Pattern, text: str, start: int, end: int) -> str | None:
@@ -202,26 +202,41 @@ class Anchor:
     stated: bool
 
 
+STEP_WINDOW = 1500
+
+
 def _with_numbered_headings(text: str, anchors: list[Anchor]) -> list[Anchor]:
     """Add ``N. Severity:`` headings that continue the report's own numbering.
 
-    A candidate must restart at 1 or follow the last accepted number, and must
-    not continue a plain numbered list in the current body (a repro step
-    ``2. Low: ...`` right after step ``1. ...``)."""
+    A candidate must restart at 1 or follow the last accepted number. It is a
+    repro step instead when it sits inside a plain numbered list of the current
+    body: the plain item before it is ``N-1`` and a plain ``N+1`` follows it
+    before the next candidate."""
+    candidates = list(NUMBERED_SEVERITY.finditer(text))
+    starts = [a.start for a in anchors]
     out = list(anchors)
     last = 0
-    for m in NUMBERED_SEVERITY.finditer(text):
+    for i, m in enumerate(candidates):
         n = int(m.group(1))
         if n != 1 and n != last + 1:
             continue
-        if n != 1:
-            body_from = max((a.start for a in out if a.start < m.start()), default=0)
-            steps = [
-                int(p.group(1))
-                for p in PLAIN_ITEM.finditer(text, body_from, m.start())
-                if not NUMBERED_SEVERITY.match(text, p.start())
-            ]
-            if steps and steps[-1] == n - 1:
+        k = bisect.bisect_left(starts, m.start())
+        body_from = max(m.start() - STEP_WINDOW, starts[k - 1] if k else 0)
+        before = [
+            p for p in PLAIN_ITEM.finditer(text, body_from, m.start())
+            if not NUMBERED_SEVERITY.match(text, p.start())
+        ]
+        if before and int(before[-1].group(1)) == n - 1:
+            stop = candidates[i + 1].start() if i + 1 < len(candidates) else len(text)
+            stop = min(stop, m.end() + STEP_WINDOW)
+            after = next(
+                (
+                    p for p in PLAIN_ITEM.finditer(text, m.end(), stop)
+                    if not NUMBERED_SEVERITY.match(text, p.start())
+                ),
+                None,
+            )
+            if after and int(after.group(1)) == n + 1:
                 continue
         head = NUMBERED_HEAD_END.match(text, m.end())
         out.append(
@@ -233,8 +248,9 @@ def _with_numbered_headings(text: str, anchors: list[Anchor]) -> list[Anchor]:
                 True,
             )
         )
-        out.sort(key=lambda a: a.start)
+        bisect.insort(starts, m.start())
         last = n
+    out.sort(key=lambda a: a.start)
     return out
 
 
