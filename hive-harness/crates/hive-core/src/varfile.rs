@@ -8,8 +8,9 @@ use serde_json::Value;
 use crate::playbook::toml_to_json;
 
 /// Reads `path` as JSON (`.json`) or TOML (anything else); the top level
-/// must be a table whose values are strings or tables. On unix a file that
-/// group or others can read is refused.
+/// must be a table whose values are strings, tables, or flags and numbers
+/// (kept as strings). On unix a file that group or others can read is
+/// refused.
 pub fn load_var_file(path: &Path) -> Result<BTreeMap<String, Value>, String> {
     let shown = path.display();
     #[cfg(unix)]
@@ -38,14 +39,21 @@ pub fn load_var_file(path: &Path) -> Result<BTreeMap<String, Value>, String> {
     let Value::Object(map) = value else {
         return Err(format!("var file {shown}: the top level must be a table"));
     };
-    for (key, value) in &map {
-        if !matches!(value, Value::String(_) | Value::Object(_)) {
-            return Err(format!(
-                "var file {shown}: {key} must be a string or a table"
-            ));
-        }
+    let mut vars = BTreeMap::new();
+    for (key, value) in map {
+        let value = match value {
+            Value::String(_) | Value::Object(_) => value,
+            Value::Bool(b) => Value::String(b.to_string()),
+            Value::Number(n) => Value::String(n.to_string()),
+            _ => {
+                return Err(format!(
+                    "var file {shown}: {key} must be a string, a flag, a number or a table"
+                ));
+            }
+        };
+        vars.insert(key, value);
     }
-    Ok(map.into_iter().collect())
+    Ok(vars)
 }
 
 #[cfg(all(test, unix))]
