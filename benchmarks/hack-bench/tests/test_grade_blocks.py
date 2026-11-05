@@ -465,3 +465,16 @@ def test_one_lead_credits_one_vector():
     )
     results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(text))}
     assert sorted(r.verdict for r in results.values()) == ["HIT", "MISS"]
+
+
+def test_earliest_title_mention_breaks_a_tie_before_answer_key_order():
+    merged = "F-4 — High — Alloc.setCap has no timelock, and reallocate costs only a flat penalty"
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(merged))}
+    assert (results["M-3"].verdict, results["M-3"].finding_label) == ("HIT", "F4")
+    assert results["M-1"].verdict == "MISS"
+    in_cause = (
+        "F-4 — High — Alloc access issue " + "x " * 100 + "Root cause: setCap skips the "
+        "timelock and reallocate takes a flat penalty"
+    )
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(in_cause))}
+    assert (results["M-3"].verdict, results["M-1"].verdict) == ("HIT", "MISS")

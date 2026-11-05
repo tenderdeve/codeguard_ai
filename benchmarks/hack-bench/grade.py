@@ -556,11 +556,13 @@ class Candidate:
     at: int
     excerpt: str
     key: tuple
-    in_title: bool
+    title_at: int | None
+    cause_at: int | None
 
     def order(self) -> tuple:
         """How well this block reports the vector, for picking among its blocks."""
-        return (self.finding, SEVERITY_RANK.get(self.severity or "", -1), self.function_named, -self.at)
+        rank = SEVERITY_RANK.get(self.severity or "", -1)
+        return (self.finding, rank, self.function_named, -self.at)
 
 
 def candidates(vector: dict, blocks: list[Block]) -> list[Candidate]:
@@ -593,10 +595,12 @@ def candidates(vector: dict, blocks: list[Block]) -> list[Candidate]:
             at = hits[0]
             key = ("finding", b.label)
         cause = ROOT_CAUSE.search(body)
-        in_title = hits[0] < TITLE_CHARS or bool(
-            cause and any(cause.start() <= h <= cause.end() + 400 for h in hits)
+        title_at = hits[0] if hits[0] < TITLE_CHARS else None
+        cause_at = next(
+            (h - cause.end() for h in hits if cause and cause.start() <= h <= cause.end() + 400),
+            None,
         )
-        out.append(Candidate(b, not b.lead, sev, fn, at, excerpt, key, in_title))
+        out.append(Candidate(b, not b.lead, sev, fn, at, excerpt, key, title_at, cause_at))
     return sorted(out, key=Candidate.order, reverse=True)
 
 
@@ -633,7 +637,8 @@ def grade_all(vectors: list[dict], blocks: list[Block]) -> list[VectorResult]:
 
     A finding several vectors would take goes to the vector it reports best:
     mechanism in its title or root cause, then a function named, then
-    severity at the vector's minimum, then answer-key order. The others fall
+    severity at the vector's minimum, then the earliest mention in the title,
+    then the earliest in the root cause, and answer-key order last. The others fall
     back to their next block, or to MISS."""
     ranked = [candidates(v, blocks) for v in vectors]
     pos = [0] * len(vectors)
@@ -641,7 +646,15 @@ def grade_all(vectors: list[dict], blocks: list[Block]) -> list[VectorResult]:
     def fit(i: int) -> tuple:
         c = ranked[i][pos[i]]
         meets = SEVERITY_RANK.get(c.severity or "", -1) >= SEVERITY_RANK[vectors[i]["min_severity"]]
-        return (c.in_title, c.function_named, meets, -i)
+        inf = float("inf")
+        return (
+            c.title_at is not None or c.cause_at is not None,
+            c.function_named,
+            meets,
+            -(inf if c.title_at is None else c.title_at),
+            -(inf if c.cause_at is None else c.cause_at),
+            -i,
+        )
 
     while True:
         claims: dict[tuple, list[int]] = {}
