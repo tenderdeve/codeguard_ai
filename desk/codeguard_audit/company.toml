@@ -1,15 +1,13 @@
 # CodeGuard Audit Desk — a desk of agents that audits submitted smart-contract
 # code and proves every critical finding with a passing Foundry test.
 #
-# The brain runs via local Claude Code over ACP (tiered senior/junior); the
-# tools run through the CodeGuard MCP bridge (backend/mcp_bridge/server.py),
-# which shells out to Foundry against the customer repo on a local EVM.
+# Every seat runs on local Claude Code over ACP (the operator's Claude plan, no
+# inference key). The lead runs on Opus and can hand a blind multi-reviewer
+# pass to the hive harness (`hive serve-mcp`, playbook `desk-review`); the
+# hive ledger is a list of candidates, which the desk proves with the CodeGuard
+# MCP bridge (backend/mcp_bridge/server.py) before anything is rated Crit/High.
 #
-# Run it once the bridge is up and the two secrets are seeded:
-#
-#   AUDIT_MCP_BEARER=<bearer> AUDIT_MCP_ROOT=<repo> python3 -m mcp_bridge.server
-#   cargo run --features openhuman,mcp --bin opencompany -- \
-#     serve --company companies/codeguard_audit
+# Bring-up (secrets, ports, order) is in desk/SETUP.md.
 
 [company]
 name = "CodeGuard Audit Desk"
@@ -30,35 +28,26 @@ mode = "full"
 # is the desk's own note tree for drafting findings.
 allow = ["mcp:*", "workspace", "workspace.*"]
 
-# Brain: HYBRID. The lead runs on a cheap built_in harness (OpenRouter) so it
-# gets OpenCompany's delegation/hivemind tools and can orchestrate the desk.
-# The worker seats run on ACP → local Claude Code on Opus (free, strong) for the
-# actual audit reasoning + proofs. Harness routing is per-seat, so this works:
-# the lead delegates, each worker's turn runs on its own harness.
+# Lead: local Claude Code on Opus. `model` is forwarded to Claude Code as
+# ANTHROPIC_MODEL. No built_in harness, so no OpenRouter key is needed.
 [[harness]]
-id = "orchestrator"
-kind = "built_in"
+id = "lead"
+kind = "acp"
 default = true
-[harness.inference]
-provider = "openrouter"
-api_key_secret = "harness/orchestrator/inference/key"
-# Concrete slug per workload tier (OpenRouter catalog). The lead only
-# coordinates, so a mid model is fine; change the slug to taste.
-models = { "chat-v1" = "deepseek/deepseek-v4.1-flash-1017", "reasoning-v1" = "deepseek/deepseek-v4.1-flash-1017", "agentic-v1" = "deepseek/deepseek-v4.1-flash-1017", "vision-v1" = "deepseek/deepseek-v4.1-flash-1017" }
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-opus-5-5"
 
-# Brain: tiered ACP harnesses. Each seat drives a LOCAL Claude Code over ACP,
-# which runs on the operator's own Claude subscription (no API credits, top
-# models). Senior tier = Opus for deep reasoning + proof writing; junior tier =
-# Sonnet for breadth / load division. Add more junior seats + raise round_width
-# to fan out across contracts. `model` is a hint forwarded to Claude Code
-# (ANTHROPIC_MODEL); pick the exact model when connecting ACP.
+# Workers: tiered ACP harnesses. Senior = Opus for deep reasoning and proof
+# writing; junior = Sonnet for breadth. `model` is forwarded as ANTHROPIC_MODEL.
 [[harness]]
 id = "senior"
 kind = "acp"
 [harness.acp]
 transport = "local"
 agent = "claude"
-model = "claude-opus-4-5"
+model = "claude-opus-5-5"
 
 [[harness]]
 id = "junior"
@@ -78,6 +67,16 @@ description = "CodeGuard audit tool plane — Foundry build/test and proof-of-co
 read_only_tools = ["audit_checklist", "forge_build", "forge_test", "match_historical_exploits"]
 auth_secret = "mcp/codeguard/auth"
 
+# Orchestration: the hive harness MCP server (`hive serve-mcp`, :8930). Only the
+# lead is granted it. Starting a run spawns Claude Code seats, so run_start and
+# run_cancel stay out of the read-only set.
+[[mcp_server]]
+name = "hive"
+endpoint = "http://127.0.0.1:8930/mcp"
+description = "Hive harness — runs the desk-review playbook (blind multi-reviewer pass) on the current target and returns a candidate ledger."
+read_only_tools = ["playbook_list", "playbook_validate", "run_status", "run_events", "run_result"]
+auth_secret = "mcp/hive/auth"
+
 # The audit desk: the lead runs it, the precedent analyst and reviewer find
 # candidates, the verifier proves them. Rounds of three so the precedent
 # analyst, reviewer and verifier run concurrently under the lead.
@@ -89,3 +88,5 @@ members = ["lead_auditor", "precedent_analyst", "reviewer", "verifier"]
 
 [group_chat.routing]
 round_width = 1
+# A lead turn that starts or reads a hive run can outlast the 600 s default.
+turn_timeout_secs = 1800
