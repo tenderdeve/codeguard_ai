@@ -9,8 +9,10 @@ incidents/<id>.toml   ground truth (vectors), blind settings, task scope   — n
 task-template.md      the one generic task every incident is dispatched with
 run.py                reset | export | preflight | dispatch | nudge | collect
 grade.py              report -> per-vector HIT / BELOW_SEVERITY / MISS + proofs + leak scan
+funnel.py             run dir -> per-vector stage loss: blind -> room -> ledger -> report
 runs/<id>/<stamp>/    one directory per run: task, run.json (nudges, timing), report, proofs,
-                      forge-rerun.txt, events.jsonl, usage.jsonl, SCORE.md, score.json
+                      forge-rerun.txt, events.jsonl, usage.jsonl, SCORE.md, score.json,
+                      FUNNEL.md, funnel.json
 exports/<id>.json     fingerprint of the last clean export (commit, digest, withheld paths)
 evidence/             before/after proof for changes to the harness itself
 ```
@@ -52,6 +54,36 @@ A vector is **HIT** when one finding block names the vector's `file` and at leas
 a human signs off that it is the same mechanism. Critical/High findings matching no
 vector are listed separately (novel or false positive — a human decides). Proof status
 comes from the independent `forge test` re-run, never from the report's claim.
+
+A finding block opens at a finding heading or summary-table row (`F-3 — High — …`,
+`### M-1. Title`, `[M-1] title`, `M-1 (Medium) —`, `1. Medium:`, `Finding 2`), never at a
+mention inside another finding's body (`see F-6`, `unlike F-2`, `F-2's`). It ends at the
+next higher heading, or at a same-level one that names a non-finding section (leads,
+summary, areas reviewed, rejected claims, appendix); `### Impact` under `### M-1` stays
+in M-1. Its severity is the final stated one: `Low -> Medium` and `raised to High` give
+the target, `(raised from Low)` is ignored, a range like `Medium-High` counts as its
+upper end, and Info/Gas/Note read as informational. The mechanism may sit anywhere in a
+real finding's block, and one finding (or lead) credits at most one vector: the one it
+reports best (mechanism in its title or root cause, then a function named, then severity
+at the minimum, then answer-key order); the others fall back to their next block.
+`mechanism_unordered` phrases (official finding wording only) match
+their words in any order within six words of one sentence.
+
+An unproven lead counts only when no finding matches, at the severity stated in it (so
+a lead at `potential Medium` can HIT a Medium vector). It must name the file, or one of
+its functions not qualified by another contract, near the mechanism; sections headed as
+refuted, ruled out, dismissed or false positives, and leads marked refuted, rejected or
+not reproducible, never count.
+
+With `--run-dir` (which `collect` passes) a MISS the agents discussed — the vector's
+file, a function and a mechanism phrase in one chunk of blind notes, a room post or a
+ledger title, or the report outside its findings (rejected claims, areas reviewed) — is
+graded **NOTICED_DROPPED**, or **JUDGED_SOUND** when the agents only ever cleared it as
+CHECKED-SOUND. A run dir the funnel cannot read leaves that column n/a, never the score.
+`funnel.py <run-dir> [--out-dir DIR]`
+writes FUNNEL.md/funnel.json: per vector, who raised it, who supported or objected, the
+severity at each stage, ledger proof status and where it was lost. Agent text is keyword
+matched like reports are, so a human confirms each mention from its excerpt.
 
 Validated against known reports (see `evidence/m0-after.md`): the Oct-2026 single-seat
 baseline (audited HEAD) grades 3/3 on `resupply-2025-head`; run 5 grades 0/3.

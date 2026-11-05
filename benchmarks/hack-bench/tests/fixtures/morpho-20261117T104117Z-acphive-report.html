@@ -1,0 +1,717 @@
+<!doctype html><html><head><meta charset='utf-8'></head><body><div class='cg-head'><div class='brand'>Code<span>Guard</span></div><div class='meta'>AI Audit Desk<br>2026-11-17 11:36 UTC</div></div><h1>Morpho Vault V2 — Blue Public Allocator Security Audit</h1><p style="color:#5b6472;margin-top:-2px">Scope: src/periphery/blue-public-allocator/, src/VaultV2.sol, src/adapters/, src/periphery/gates/, src/libraries/ — five-reviewer desk, final consolidated report</p><h2>Scope and method</h2>
+<p>In scope: every non-interface Solidity source under <code>src/periphery/blue-public-allocator/</code> plus the vault and</p>
+<p>adapter code it calls — <code>src/VaultV2.sol</code>, <code>src/VaultV2Factory.sol</code>, <code>src/adapters/MorphoMarketV1AdapterV2.sol</code>,</p>
+<p><code>src/adapters/MorphoVaultV1Adapter.sol</code>, both adapter factories, <code>src/periphery/gates/*</code>, <code>src/libraries/*</code>.</p>
+<p>Out of scope: <code>test/</code>, <code>certora/</code>, <code>lib/</code> (followed only where the logic required it — Morpho Blue&#x27;s</p>
+<p><code>SharesMathLib</code>, <code>MarketParamsLib</code>, <code>AdaptiveCurveIrmLib</code>).</p>
+<p>Four reviewers audited one checklist slice each, blind, then cross-reviewed. This report is the fifth pass: every</p>
+<p>CHECKED-SOUND and N/A claim was re-read against the code, every FOUND and LEAD confirmed or refuted from source,</p>
+<p>overlapping notes merged, and nine Foundry proofs (22 test functions) were re-executed in this environment.</p>
+<p><strong>All 22 proof functions pass</strong> (<code>forge test --match-path test/auditagent/proof-of-code/*.sol</code>:</p>
+<p>22 passed, 0 failed). Three of the nine proof files are new work from this pass.</p>
+<p>Environment note: the repository&#x27;s own <code>test/integration/**</code> suite does not run here —</p>
+<p><code>deployCode(&quot;Morpho.sol&quot;)</code> fails with <code>vm.getCode: no matching artifact found</code> because the <code>src/imports/*Import.sol</code></p>
+<p>artifacts are absent (<code>forge build</code> warns &quot;AST source not found&quot; for all four). Every proof is therefore</p>
+<p>self-contained with local mocks; no fork is used anywhere.</p>
+<h3>Result summary</h3>
+<div class="tbl"><table><tbody>
+<tr><td>#</td><td>Severity</td><td>Finding</td><td>Proof</td></tr>
+<tr><td>F-1</td><td><strong>High</strong></td><td><code>burnShares</code> orphans the real Morpho position and the unguarded <code>-=</code> bricks every exit, including <code>forceDeallocate</code></td><td>PASS</td></tr>
+<tr><td>F-2</td><td>Medium</td><td>One reverting adapter or market bricks <code>accrueInterest</code> and therefore every vault entry point</td><td>PASS</td></tr>
+<tr><td>F-3</td><td>Medium</td><td><code>forceDeallocate</code>&#x27;s only deterrent defaults to zero: any zero-stake address empties every market for free</td><td>PASS</td></tr>
+<tr><td>F-4</td><td>Medium</td><td>BluePublicAllocator risk-raising setters bypass the vault&#x27;s timelock discipline</td><td>PASS</td></tr>
+<tr><td>F-5</td><td>Medium</td><td><code>allocateFromIdle</code>/<code>reallocate</code> have no caller gate: a loss-causing party self-drives the refill cycle for free</td><td>PASS</td></tr>
+<tr><td>F-6</td><td>Medium</td><td><code>removeAdapter</code> marks down instantly, <code>addAdapter</code> recovers at <code>maxRate</code>: a timed-entry dilution window</td><td>PASS</td></tr>
+<tr><td>F-7</td><td>Medium</td><td><code>setMaxRate</code> is instant and untimelocked, releasing a pending gain to whoever enters in that block</td><td>PASS</td></tr>
+<tr><td>F-8</td><td>Medium</td><td>Dust round trip below a 1.0 share price confiscates the whole deposit</td><td>PASS</td></tr>
+<tr><td>F-9</td><td>Medium</td><td>Donating MetaMorpho shares to <code>MorphoVaultV1Adapter</code> trips the cap and blocks every deposit</td><td>PASS</td></tr>
+<tr><td>F-10</td><td>Medium</td><td>BluePublicAllocator&#x27;s native penalty is flat, not per-asset, and defaults to zero</td><td>Partial</td></tr>
+<tr><td>F-11</td><td>Medium</td><td>No min-out or deadline on <code>deposit</code>/<code>mint</code>/<code>withdraw</code>/<code>redeem</code> while the share price can fall un-throttled</td><td>Unproven</td></tr>
+<tr><td>F-12</td><td>Low</td><td><code>MorphoMarketV1AdapterV2.skim</code> lacks the asset-exclusion check its sibling has</td><td>Unproven</td></tr>
+<tr><td>F-13</td><td>Low</td><td>No on-chain binding between <code>vaultBlueId</code> and an active adapter&#x27;s real id scheme</td><td>Unproven</td></tr>
+<tr><td>F-14</td><td>Low</td><td><code>allocate</code>/<code>deallocate</code> write the caps ledger after the external adapter call</td><td>Unproven</td></tr>
+<tr><td>F-15</td><td>Low</td><td>Management-fee accrual truncates to zero at low TVL or short intervals</td><td>Unproven</td></tr>
+</tbody></table></div>
+<p>One ledger claim is rejected (C12), with the quoted lines that break it.</p>
+<hr>
+<h1>F-1 — High — <code>burnShares</code> orphans the real Morpho Blue position and the unguarded subtraction in <code>deallocate</code> permanently bricks every exit for that market</h1>
+<p><strong>File / function:</strong> <code>src/adapters/MorphoMarketV1AdapterV2.sol</code> — <code>burnShares(bytes32 marketId)</code> and</p>
+<p><code>deallocate(bytes,uint256,bytes4,address)</code>. Blast radius reaches <code>src/VaultV2.sol</code> <code>deallocate</code>,</p>
+<p><code>deallocateInternal</code> and <code>forceDeallocate</code>.</p>
+<p><strong>Root cause.</strong> <code>burnShares</code> writes only the adapter&#x27;s local mirror and makes no call into Morpho at all:</p>
+<pre><code>
+function burnShares(bytes32 marketId) external {
+    timelocked();
+    uint256 supplySharesBefore = supplyShares[marketId];
+    supplyShares[marketId] = 0;        // local mirror only — Morpho&#x27;s real position is untouched
+    emit BurnShares(marketId, supplySharesBefore);
+}
+</code></pre>
+<p><code>deallocate</code> then subtracts Morpho&#x27;s *real* returned share count from that zeroed mirror with no floor:</p>
+<pre><code>
+if (assets &gt; 0) {
+    (, burnedShares) = IMorpho(morpho).withdraw(marketParams, assets, 0, address(this), address(this));
+    supplyShares[marketId] -= burnedShares;   // checked subtraction, mirror is 0, burnedShares &gt; 0
+}
+</code></pre>
+<p>Every subsequent withdrawal from that market reverts with panic <code>0x11</code>: allocator <code>deallocate</code>, sentinel</p>
+<p><code>deallocate</code>, and the permissionless <code>VaultV2.forceDeallocate</code> — the path VaultV2&#x27;s ADAPTERS NatSpec declares must</p>
+<p>always work (&quot;They must make it possible to make deallocate possible (for in-kind redemptions)&quot;). Nothing can</p>
+<p>resync the mirror upward: <code>burnShares</code> can only write <code>0</code>, and <code>allocate</code>&#x27;s <code>supplyShares[marketId] += mintedShares</code></p>
+<p>adds only the freshly minted slice, so the desync is monotonic. Meanwhile <code>expectedSupplyAssets</code> returns 0, so the</p>
+<p>next <code>accrueInterest()</code> writes the full position off the vault&#x27;s books at once (loss write-downs are not</p>
+<p><code>maxRate</code>-throttled).</p>
+<p>The documentation presents <code>burnShares</code> as a tool used while a situation is still *developing* (&quot;When submitting</p>
+<p>burnShares, it&#x27;s recommended to put the caps of the market to zero to avoid losing more&quot;), i.e. precisely when real</p>
+<p>recoverable value may remain — nothing enforces that the position is actually worthless.</p>
+<p><strong>Aggravating detail found in this pass:</strong> the adapter&#x27;s <code>mapping(bytes4 selector =&gt; uint256) public timelock</code></p>
+<p>defaults to <code>0</code> for every selector, and <code>submit</code> sets <code>executableAt[data] = block.timestamp + _timelock</code>. So unless</p>
+<p>the curator has explicitly increased the <code>burnShares</code> timelock (documented as a requirement — &quot;Before adding the</p>
+<p>adapter to the vault, its timelocks must be properly set&quot; — but not enforced anywhere), <code>submit</code> + <code>burnShares</code></p>
+<p>execute in the same block and depositors get no reaction window at all.</p>
+<p><strong>Precedent echo:</strong> none. <code>match_historical_exploits</code> returned nothing above threshold for &quot;admin write-off zeroes a</p>
+<p>local mirror of an external position while the external position persists, and the unguarded <code>-=</code> on the withdraw</p>
+<p>path then permanently bricks recovery&quot;.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofBurnSharesStrandsPosition.sol</code> — genuinely executed, 2/2 PASS,</p>
+<p>re-run by the review bridge during independent verification. Real <code>VaultV2</code> + <strong>real <code>MorphoMarketV1AdapterV2</code></strong></p>
+<p>against a local Morpho Blue stand-in that uses Morpho&#x27;s own <code>SharesMathLib</code> (<code>VIRTUAL_SHARES = 1e6</code>) on a</p>
+<p>zero-borrow market; the panic originates on the adapter&#x27;s own line, not in the stand-in. Numbers: 1,000,000e18</p>
+<p>supplied → adapter holds 1e30 real Morpho shares; control branch withdraws all of it successfully *before* the</p>
+<p>burn; after the burn Morpho still records 1e30 shares worth 1,000,000e18 while <code>realAssets()</code> and</p>
+<p><code>vault._totalAssets()</code> are 0 and all four exit paths revert with <code>stdError.arithmeticError</code>. A second test shows a</p>
+<p>fresh 10,000e18 re-supply does not recover the orphaned ≥1,000,000e18.</p>
+<p><strong>Independent review:</strong> <code>final_disposition: PROVEN_SEVERITY_HELD</code> (severity floor <code>high</code>), verdict CONFIRMED,</p>
+<p><code>proof_attack.defect_class: NONE</code>. The reviewer&#x27;s own severity opinion was <code>medium</code> on the grounds that the trigger</p>
+<p>is a trusted, timelocked curator action; per proof precedence the High floor holds, and the zero-default adapter</p>
+<p>timelock documented above materially weakens that mitigation.</p>
+<p><strong>Recommendation.</strong> Floor the subtraction (<code>supplyShares[marketId] -= min(burnedShares, supplyShares[marketId])</code>)</p>
+<p>or, better, have <code>burnShares</code> reconcile against Morpho&#x27;s real position, and add a curator-callable resync. At</p>
+<p>minimum, reject <code>burnShares</code> when <code>expectedSupplyAssets(marketId) &gt; 0</code> unless an explicit force flag is passed.</p>
+<hr>
+<h1>F-2 — Medium — a single reverting adapter or market bricks <code>accrueInterest</code> and therefore every vault entry point, including <code>forceDeallocate</code></h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>accrueInterestView()</code>:</p>
+<pre><code>
+for (uint256 i = 0; i &lt; adapters.length; i++) {
+    realAssets += IAdapter(adapters[i]).realAssets();
+}
+</code></pre>
+<p><strong>Root cause.</strong> No <code>try/catch</code>, no per-adapter isolation. <code>accrueInterest()</code> is the first statement of</p>
+<p><code>deposit</code>/<code>mint</code>/<code>withdraw</code>/<code>redeem</code>/<code>allocate</code> (and of <code>allocateInternal</code>, which both</p>
+<p><code>BluePublicAllocator.reallocate</code> and <code>allocateFromIdle</code> call), so one dependency that reverts in <code>realAssets()</code></p>
+<p>takes down the whole vault — including <code>totalAssets()</code>, which every integrator and price feed on top reads.</p>
+<p><code>MorphoMarketV1AdapterV2.realAssets()</code> loops its own <code>marketIds</code> through</p>
+<p><code>AdaptiveCurveIrmLib.expectedMarketBalances</code>, so <strong>one bad market inside one otherwise-healthy adapter is enough</strong>;</p>
+<p><code>MorphoVaultV1Adapter.realAssets()</code> goes through MetaMorpho&#x27;s <code>previewRedeem</code>, which depends on all of that vault&#x27;s</p>
+<p>markets.</p>
+<p><strong>Proof.</strong> <code>ProofRevertingAdapterBricksVault.sol</code> — genuinely executed, 2/2 PASS (re-run in this pass). Vault at</p>
+<p>1,000,000e18; once one adapter&#x27;s <code>realAssets()</code> reverts, each of <code>accrueInterest()</code>, <code>totalAssets()</code>, <code>deposit</code>,</p>
+<p><code>withdraw</code>, <code>redeem</code>, <code>allocate(healthyAdapter)</code> (the exact call both public-allocator paths make) and</p>
+<p><code>forceDeallocate(healthyAdapter)</code> reverts. The second test shows a single registered adapter with one bad market</p>
+<p>produces the same outcome. Recovery is confirmed: <code>removeAdapter</code> does not call <code>accrueInterest</code>, so the curator</p>
+<p>can still execute it (timelocked), after which <code>_totalAssets</code> drops to 700,000e18 — chaining straight into F-6.</p>
+<p><strong>Why Medium and not lower.</strong> The NatSpec acknowledges the DoS twice (&quot;could cause issues such as expensive</p>
+<p>interactions, even DOS&quot;; &quot;If expectedSupplyAssets reverts …, the vault will not be able to accrueInterest&quot;), but</p>
+<p>acknowledgement does not bound the harm: users cannot exit at all, and the documentation does not mention that</p>
+<p><code>forceDeallocate</code> — specified as the escape hatch allocators &quot;cannot prevent&quot; — goes down with it. Not escalated</p>
+<p>to High because no funds are lost and an attacker cannot add arbitrary markets (every market id needs a non-zero</p>
+<p>curator-set <code>absoluteCap</code>).</p>
+<p><strong>Precedent echo:</strong> none above threshold for &quot;unbounded accrual loop over integrations with no try/catch&quot;.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof re-executed first-hand in this pass.</p>
+<p><strong>Recommendation.</strong> Wrap the per-adapter call so that a reverting adapter is excluded from the sum (and its</p>
+<p>allocation treated as unchanged) rather than reverting globally, or expose a sentinel-callable &quot;quarantine adapter&quot;</p>
+<p>path that does not require the accrual loop.</p>
+<hr>
+<h1>F-3 — Medium — <code>forceDeallocate</code>&#x27;s only deterrent is a penalty that defaults to zero, so any zero-stake address can empty every market for free, indefinitely</h1>
+<p>*New finding from this pass; no reviewer raised it.*</p>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>forceDeallocate(address adapter, bytes data, uint256 assets, address onBehalf)</code>,</p>
+<p>with <code>deallocateInternal</code> and <code>setForceDeallocatePenalty</code>.</p>
+<p><strong>Root cause.</strong> <code>forceDeallocate</code> is permissionless by design, and its only cost is</p>
+<pre><code>
+uint256 penaltyAssets = assets.mulDivUp(forceDeallocatePenalty[adapter], WAD);
+uint256 penaltyShares = withdraw(penaltyAssets, address(this), onBehalf);
+</code></pre>
+<p><code>forceDeallocatePenalty</code> is a plain mapping that defaults to <code>0</code> for every adapter and is only settable through the</p>
+<p>timelocked curator path. While it is <code>0</code>, <code>penaltyAssets == 0</code>, <code>previewWithdraw(0) == 0</code> and</p>
+<p><code>deleteShares(onBehalf, 0)</code> succeeds <strong>for an account that holds no shares at all</strong>. The caller therefore performs</p>
+<p>exactly the operation that <code>VaultV2.deallocate</code> restricts with</p>
+<p><code>require(isAllocator[msg.sender] || isSentinel[msg.sender], Unauthorized())</code>, with no stake, no role and no</p>
+<p>allowance: it moves the vault&#x27;s entire position out of any adapter into idle, and repeats after every allocator</p>
+<p>re-allocation. <code>deallocateInternal</code> applies no cap, floor or caller check of any kind.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofForceDeallocateFreeDrain.sol</code> — genuinely executed, 4/4 PASS.</p>
+<p>The attacker&#x27;s <code>vault.deallocate(...)</code> reverts <code>Unauthorized</code>; the identical <code>forceDeallocate(...)</code> from the same</p>
+<p>address succeeds, returns <code>0</code> penalty shares, zeroes <code>adapter.realAssets()</code> and <code>allocation(id)</code>, and leaves the</p>
+<p>attacker&#x27;s asset and share balances at zero. Harm quantified over a simulated year in which the deployed 400,000 of</p>
+<p>a 1,000,000 vault pays 1 %/month:</p>
+<div class="tbl"><table><tbody>
+<tr><td></td><td>depositor value after 1 year</td><td>attacker cost</td></tr>
+<tr><td>untouched</td><td><strong>1,047,999.999999999999999999</strong> (48,000 earned)</td><td>—</td></tr>
+<tr><td>allocator redeploys monthly, attacker drains monthly</td><td><strong>1,000,000.000000000000000000</strong> (0 earned)</td><td>0 assets, 0 shares</td></tr>
+</tbody></table></div>
+<p>i.e. 4.8 % of principal in yield denied in one year, for gas only. A control test shows that with the penalty set</p>
+<p>to 2 % the same zero-stake call reverts with an arithmetic underflow in <code>deleteShares</code> — the penalty *is* the</p>
+<p>binding constraint, which is what makes the zero default the defect.</p>
+<p><strong>Independent review:</strong> first submission returned <code>CONTESTED_NEEDS_HUMAN</code> with a cited</p>
+<p><code>HARM_NOT_DEMONSTRATED</code> (the yield loss was asserted in a comment, not measured). The proof was extended to measure</p>
+<p>it; on resubmission: <code>final_disposition: PROVEN_SEVERITY_HELD</code> (floor <code>medium</code>), verdict CONFIRMED,</p>
+<p><code>proof_attack.defect_class: NONE</code>. Recorded reviewer caveats: the harm figure depends on the simulated 1 %/month</p>
+<p>rate; the impact is opportunity cost, not principal; the attacker must keep acting after each re-allocation.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Recommendation.</strong> Require the caller to have skin in the game regardless of the penalty rate (e.g. require</p>
+<p><code>penaltyShares &gt; 0</code>, or require <code>onBehalf == msg.sender</code> with a non-zero share balance), and/or enforce a non-zero</p>
+<p>default penalty — e.g. reject <code>forceDeallocate</code> for an adapter whose penalty has never been set.</p>
+<hr>
+<h1>F-4 — Medium — BluePublicAllocator&#x27;s risk-raising setters bypass the vault&#x27;s timelock discipline for equivalent changes</h1>
+<p><strong>File / function:</strong> <code>src/periphery/blue-public-allocator/BluePublicAllocator.sol</code> — <code>setIsActiveAdapter</code>,</p>
+<p><code>setAbsoluteCap</code>, <code>setCanDeallocate</code>, <code>setCanAllocateFromIdle</code> (and <code>setNativePenalty</code>).</p>
+<p><strong>Root cause.</strong> Each of these is gated only by <code>require(IVaultV2(vault).isAllocator(msg.sender), Unauthorized())</code></p>
+<p>and takes effect in the same block. The equivalent risk-raising operations on the vault —</p>
+<p><code>increaseAbsoluteCap</code>, <code>increaseRelativeCap</code>, <code>addAdapter</code>, <code>setIsAllocator</code> — all call <code>timelocked()</code>, i.e. require</p>
+<p>curator submission plus an elapsed delay. The public allocator is a second, independent permission layer that gates</p>
+<p>the *permissionless* <code>reallocate</code>/<code>allocateFromIdle</code> entry points, and the lower-privileged allocator role opens it</p>
+<p>instantly, with no warning window for depositors or sentinels.</p>
+<p><strong>Proof.</strong> <code>ProofBpaSettersBypassTimelock.sol</code> — genuinely executed, 2/2 PASS (re-run in this pass). With</p>
+<p><code>timelock = 3 days</code> configured on <code>increaseAbsoluteCap</code>, <code>increaseRelativeCap</code>, <code>addAdapter</code> and <code>setIsAllocator</code>,</p>
+<p>each vault-side submit-then-execute reverts <code>TimelockNotExpired</code>. In the same block, one <code>multicall</code> by an allocator</p>
+<p>flips <code>setIsActiveAdapter=true</code>, <code>setAbsoluteCap=type(uint256).max</code>, <code>setCanDeallocate=true</code>,</p>
+<p><code>setCanAllocateFromIdle=true</code> (<code>block.timestamp</code> asserted unchanged). Before the flip, an unprivileged <code>rando</code></p>
+<p>calling <code>allocateFromIdle</code> reverts <code>InactiveAdapter</code>; after the flip, in the same block, <code>rando</code> moved the vault&#x27;s</p>
+<p>entire idle balance (1,000,000e18 → 0) with <code>nativePenalty</code> asserted at its default <strong>0</strong>.</p>
+<p><strong>Why Medium.</strong> The vault&#x27;s own timelocked <code>absoluteCap</code>/<code>relativeCap</code> remain the hard exposure ceiling, so this is</p>
+<p>not a cap bypass — what the proof establishes is that the reaction window is exactly zero, and that the same flip is</p>
+<p>instantly reversible, so monitoring/alerting on these setters is a sufficient operational mitigant.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof re-executed first-hand.</p>
+<hr>
+<h1>F-5 — Medium — <code>allocateFromIdle</code> and <code>reallocate</code> have no caller gate, letting a loss-causing counterparty self-drive the refill cycle for free</h1>
+<p><strong>File / function:</strong> <code>src/periphery/blue-public-allocator/BluePublicAllocator.sol</code> — <code>allocateFromIdle</code>,</p>
+<p><code>reallocate</code>; <code>src/VaultV2.sol</code> — <code>allocateInternal</code>; <code>src/adapters/MorphoMarketV1AdapterV2.sol</code> —</p>
+<p><code>allocate</code>/<code>deallocate</code>.</p>
+<p><strong>Root cause (two halves, both confirmed in code).</strong> First, <code>caps[id].allocation</code> is not a cumulative tracker: the</p>
+<p>adapter recomputes <code>newAllocation = expectedSupplyAssets(marketId)</code> from live Morpho state on every call and</p>
+<p><code>allocateInternal</code> writes <code>_caps.allocation = (int256(_caps.allocation) + change).toUint256()</code> where `change =</p>
+<p>newAllocation - oldAllocation<code> and </code>oldAllocation` *is* the stored allocation — so the update telescopes to</p>
+<p>&quot;allocation := live value&quot;. A realized loss therefore re-opens cap headroom. On its own that is an unremarkable</p>
+<p>point-in-time-cap property (correctly conceded by two reviewers).</p>
+<p>What makes it a finding is the second half: the refill needs no allocator. <code>allocateFromIdle</code> checks only</p>
+<p><code>msg.value == vaultData[vault].nativePenalty</code>, <code>isActiveAdapter[vault][adapter]</code> and</p>
+<p><code>vaultData[vault].canAllocateFromIdle</code> — there is no check on <code>msg.sender</code> anywhere in the function. The one role</p>
+<p>gate in the chain, <code>require(isAllocator[msg.sender])</code> inside <code>VaultV2.allocate</code>, is satisfied because the</p>
+<p>*BluePublicAllocator contract* is the <code>msg.sender</code> the vault sees. The protocol&#x27;s own circuit breaker for a</p>
+<p>repeatedly lossy market — an allocator deciding not to re-fund it — is therefore absent on this path.</p>
+<p><strong>Proof.</strong> <code>ProofPermissionlessLossRefill.sol</code> — genuinely executed, 3/3 PASS (re-run in this pass). Real</p>
+<p><code>VaultV2</code> + real <code>MorphoMarketV1AdapterV2</code> + real <code>BluePublicAllocator</code>, with a Morpho stand-in whose</p>
+<p><code>realizeBadDebt</code> reproduces Morpho Blue&#x27;s socialization branch. <code>absoluteCap</code> for the market id = 100,000e18 on both</p>
+<p>cap systems. The attacker is asserted non-allocator, non-sentinel, non-curator, non-owner, 0 ETH. Their</p>
+<p><code>vault.allocate(...)</code> reverts <code>Unauthorized</code>; <code>bpa.allocateFromIdle(...)</code> with <code>msg.value == 0</code> succeeds. Over</p>
+<p>5 cycles: <code>allocation(id) &lt;= absoluteCap(id)</code> and <code>&lt;= bpa.absoluteCap(vault,id)</code> hold at every step and</p>
+<p><code>absoluteCap(id)</code> is still exactly 100,000e18 at the end, yet cumulative realized loss is **200,000e18 = 2× the</p>
+<p>cap<strong>, and the attacker&#x27;s native cost is asserted at </strong>0** after every cycle. Controls: with</p>
+<p><code>canAllocateFromIdle = false</code> the call reverts <code>CannotDeallocate</code>; with <code>isActiveAdapter = false</code>,</p>
+<p><code>InactiveAdapter</code>; only a real allocator can otherwise place the capital. <code>reallocate</code> is shown to have the</p>
+<p>identical missing gate.</p>
+<p><strong>Stated limit (not escalated to High).</strong> The proof&#x27;s stand-in deliberately omits Morpho&#x27;s health/LTV/oracle logic,</p>
+<p>so causing the bad debt is free in the test but not in reality; per-cycle loss magnitude and attacker profitability</p>
+<p>are set by the external market&#x27;s parameters. The in-scope defect is the missing caller gate and the free,</p>
+<p>self-triggerable refill.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof re-executed first-hand.</p>
+<hr>
+<h1>F-6 — Medium — <code>removeAdapter</code> writes down instantly while <code>addAdapter</code> recovers at <code>maxRate</code>, creating a timed-entry dilution window</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>removeAdapter</code> (no precondition on allocation or <code>realAssets</code>),</p>
+<p><code>accrueInterestView</code> (<code>newTotalAssets = min(realAssets, maxTotalAssets)</code>), <code>addAdapter</code>.</p>
+<p><strong>Root cause.</strong> <code>maxTotalAssets = _totalAssets + (_totalAssets * elapsed).mulDivDown(maxRate, WAD)</code> caps only</p>
+<p>*increases*; a decrease is taken immediately by <code>min(...)</code>. Removing a non-empty adapter therefore marks the share</p>
+<p>price down in one accrual, while re-adding the very same contract — whose position was never touched — restores the</p>
+<p>value only at <code>maxRate</code>. Anyone who deposits inside that window captures the recovery pro rata.</p>
+<p>The reviewers&#x27; original &quot;permanently unreachable / irreversible&quot; framing was <strong>overturned</strong> in cross-review and by</p>
+<p>proof: <code>addAdapter</code> has no previously-removed guard (<code>if (!isAdapter[account]) { adapters.push(account); … }</code>) and</p>
+<p>the adapter&#x27;s own storage is untouched, so the position is recoverable. The residual harm is the dilution window,</p>
+<p>and it is real.</p>
+<p><strong>Proof.</strong> <code>ProofRemoveAdapterDilution.sol</code> — genuinely executed, 2/2 PASS (re-run in this pass), with</p>
+<p><code>maxRate = MAX_MAX_RATE</code> (200 %/yr — the fastest possible recovery, hence a lower bound on the window). Alice</p>
+<p>deposits 1,000,000e18, of which 400,000e18 sits in adapter B. <code>removeAdapter(B)</code> executes with no guard; the next</p>
+<p>accrual drops <code>_totalAssets</code> 1,000,000e18 → 600,000e18 in one step while <code>adapter.realAssets()</code> is still</p>
+<p>400,000e18. Bob deposits 600,000e18 and receives ~1,000,000e18 shares. After <code>addAdapter(B)</code> and 365 days,</p>
+<p><code>_totalAssets == 1,600,000e18</code>; Alice&#x27;s 1,000,000e18 is worth ~800,000e18 and Bob&#x27;s 600,000e18 is worth</p>
+<p>~800,000e18 — ~200,000e18 transferred, asserted <code>&gt; 190,000e18</code>. The control run (no removal, same deposits, same</p>
+<p>elapsed time) leaves both whole to within 1e-6.</p>
+<p>Bob is unprivileged and needs no collusion — only to watch for the <code>RemoveAdapter</code> event. The <code>removeAdapter</code></p>
+<p>precondition exists solely as a comment (&quot;Except particular scenarios, adapters should be removed only if they have</p>
+<p>no assets&quot;), never as code.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof re-executed first-hand.</p>
+<hr>
+<h1>F-7 — Medium — <code>setMaxRate</code> is allocator-controlled, instant and untimelocked, so a pending gain can be released into a chosen block</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>setMaxRate(uint256)</code>, <code>accrueInterestView()</code>.</p>
+<p><strong>Root cause.</strong> <code>setMaxRate</code> requires only <code>isAllocator[msg.sender]</code> and <code>newMaxRate &lt;= MAX_MAX_RATE</code>; it accrues</p>
+<p>first and then writes the new rate with no delay. <code>maxRate</code> is the *only* control over how fast an already-earned</p>
+<p>but unrecognized gain (<code>realAssets &gt; _totalAssets</code> — a donation, a <code>forceDeallocate</code> penalty, an adapter interest</p>
+<p>catch-up) is distributed. The vault&#x27;s own NatSpec names a low <code>maxRate</code> as the mitigation for exactly this problem</p>
+<p>(&quot;Donations and forceDeallocate penalties increase the rate, which can attract opportunistic depositors which will</p>
+<p>dilute interest. This fact can be mitigated by reducing the maxRate&quot;) — but the mitigation knob itself is flippable</p>
+<p>to the protocol maximum in one transaction, with no timelock and no curator involvement.</p>
+<p><strong>Proof (new in this pass).</strong> <code>test/auditagent/proof-of-code/ProofMaxRateBumpDilution.sol</code> — genuinely executed,</p>
+<p>2/2 PASS. Alice is alone in the vault (1,000,000e18) when a 200,000e18 gain is earned; with <code>maxRate</code> at a normal</p>
+<p>10 % APR only ~274e18 of it is recognized after a day.</p>
+<div class="tbl"><table><tbody>
+<tr><td></td><td>Bob&#x27;s profit (30 days, then exits)</td><td>Alice&#x27;s final value</td></tr>
+<tr><td>allocator bumps <code>maxRate</code> to <code>MAX_MAX_RATE</code> in Bob&#x27;s block</td><td><strong>99,849.33</strong></td><td><strong>1,100,150.66</strong></td></tr>
+<tr><td>control: <code>maxRate</code> untouched</td><td>8,219.17</td><td>1,191,780.82</td></tr>
+</tbody></table></div>
+<p>One untimelocked allocator call moves ~91,630e18 of a gain earned while Alice was alone in the vault to a depositor</p>
+<p>who entered afterwards and left 30 days later.</p>
+<p><strong>Why Medium and not Low.</strong> The trigger is a semi-privileged role, but the beneficiary is any outsider watching the</p>
+<p><code>SetMaxRate</code> event — no collusion is required, and raising <code>maxRate</code> is a legitimate operation an honest allocator</p>
+<p>performs. The loser is an ordinary depositor. This is the same economic mechanism as F-6 with a cheaper trigger.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof executed and re-executed first-hand.</p>
+<p><strong>Recommendation.</strong> Timelock increases of <code>maxRate</code> (decreases can stay instant), as is already done for every</p>
+<p>other parameter that changes who receives value.</p>
+<hr>
+<h1>F-8 — Medium — a dust round trip below a 1.0 share price confiscates the depositor&#x27;s entire input</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>previewDeposit</code>/<code>previewRedeem</code>, <code>enter</code>, <code>exit</code>.</p>
+<p><strong>Root cause.</strong> Both directions round down (<code>mulDivDown</code>) against the user with only a single virtual asset and</p>
+<p><code>virtualShares = 10 ** max(0, 18 - assetDecimals)</code> of offset. At low supply with a sub-unit share price, a deposit</p>
+<p>mints a share and the matching redemption returns zero assets.</p>
+<p><strong>Proof.</strong> <code>ProofDustRoundTrip.sol</code> — genuinely executed, 2/2 PASS (re-run in this pass),</p>
+<p><code>forge-config: default.isolate = true</code> so deposit and redeem are separate transactions (otherwise the transient</p>
+<p><code>firstTotalAssets</code> would not reset and the test would prove nothing). State reached with no privileged action: a</p>
+<p>holder deposits 2, the allocator allocates, the adapter realizes a 1-asset loss, <code>accrueInterest()</code> gives</p>
+<p><code>newTotalAssets = min(realAssets=1, maxTotalAssets=2) = 1</code> → <strong>A=1, S=2</strong>. Then:</p>
+<ul>
+<li><code>previewRedeem(2)</code> before = 1</li>
+<li><code>deposit(1)</code> → <code>sharesMinted = 1</code> (⌊3/2⌋) → A=2, S=3</li>
+<li><code>redeem(1)</code> → <code>assetsOut = <strong>0</strong></code> (⌊3/4⌋) → A=2, S=2</li>
+<li>round-tripper: −1 token, 0 shares. <code>previewRedeem(2)</code> after = 2, and</li>
+</ul>
+<p><code>holderValueAfter - holderValueBefore == 1</code> exactly — the confiscated deposit, transferred with no protocol</p>
+<p>action in between.</p>
+<p>The repeatability test confiscates one further wei per round. Aggregate conservation holds (A=2 backs S=2);</p>
+<p>*individual* conservation does not. Note that <code>maxRate</code> was at its default 0, which throttles increases to zero but</p>
+<p>does <strong>not</strong> throttle the loss write-down — that asymmetry is what makes price &lt; 1 reachable without any privileged</p>
+<p>action, and F-2/F-6 give additional routes to it.</p>
+<p>Per-instance magnitude is dust-scale, which is why this is not escalated above Medium; the victim has no way to</p>
+<p>reject the trade (see F-11).</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof re-executed first-hand.</p>
+<hr>
+<h1>F-9 — Medium — donating MetaMorpho shares to <code>MorphoVaultV1Adapter</code> trips the curator&#x27;s cap and blocks every deposit</h1>
+<p>*Raised from the reviewers&#x27; &quot;Low&quot;; proof is new in this pass.*</p>
+<p><strong>File / function:</strong> <code>src/adapters/MorphoVaultV1Adapter.sol</code> — <code>allocate</code>/<code>deallocate</code>/<code>realAssets</code>;</p>
+<p><code>src/VaultV2.sol</code> — <code>allocateInternal</code>, <code>enter</code>.</p>
+<p><strong>Root cause.</strong> The adapter reports its position from a raw token balance:</p>
+<pre><code>
+uint256 newAllocation = IERC4626(morphoVaultV1).previewRedeem(IERC4626(morphoVaultV1).balanceOf(address(this)));
+</code></pre>
+<p><code>allocateInternal</code> writes that straight into the caps ledger and then enforces</p>
+<p><code>require(_caps.allocation &lt;= _caps.absoluteCap, ErrorsLib.AbsoluteCapExceeded())</code>. The <code>maxRate</code> throttle that</p>
+<p>damps donations applies to <code>_totalAssets</code> only — <strong>never</strong> to <code>caps[id].allocation</code>. Since <code>enter()</code> routes every</p>
+<p>deposit through the liquidity adapter (`if (liquidityAdapter != address(0)) allocateInternal(liquidityAdapter,</p>
+<p>liquidityData, assets);`), an outsider who pushes the recorded allocation over the cap blocks all deposits.</p>
+<p><strong>Proof.</strong> <code>test/auditagent/proof-of-code/ProofDonationBlocksDeposits.sol</code> — genuinely executed, 3/3 PASS. Real</p>
+<p><code>VaultV2</code> + real <code>MorphoVaultV1Adapter</code> against a minimal 1:1 MetaMorpho stand-in. Cap 500,000e18, Alice deposited</p>
+<p>400,000e18 (headroom asserted at exactly 100,000e18). An attacker with no role and no vault shares buys 150,000e18</p>
+<p>MetaMorpho shares and transfers them to the adapter address; <code>deposit(1)</code>, <code>deposit(100_000e18)</code> and <code>mint(1e18)</code></p>
+<p>then all revert <code>AbsoluteCapExceeded</code>, while <code>withdraw</code> still works (<code>deallocateInternal</code> has no cap check) — a</p>
+<p>deposit-side DoS. The attacker cannot take the donation back (<code>skim</code> refuses the MetaMorpho share token:</p>
+<p><code>require(token != morphoVaultV1, CannotSkimMorphoVaultV1Shares())</code>). A third test records the remedy: an allocator</p>
+<p>can <code>deallocate</code> the excess with no timelock, after which deposits work again.</p>
+<p><strong>Why Medium, not Low.</strong> Anyone can leave an ordinary user operation reverting. The mitigants — the attacker&#x27;s cost</p>
+<p>is at least the cap headroom and it is permanently forfeited, and any allocator reverses it instantly — bound the</p>
+<p>exposure but do not remove the blocked operation.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed (Medium); proof executed and re-executed first-hand.</p>
+<p><strong>Recommendation.</strong> Derive the adapter&#x27;s allocation delta from the shares it minted/redeemed in the call rather than</p>
+<p>from <code>balanceOf</code>, or exclude unaccounted balance growth from the caps update.</p>
+<hr>
+<h1>F-10 — Medium — BluePublicAllocator&#x27;s native penalty is flat rather than per-asset, and defaults to zero</h1>
+<p><strong>File / function:</strong> <code>src/periphery/blue-public-allocator/BluePublicAllocator.sol</code> — <code>reallocate</code>,</p>
+<p><code>allocateFromIdle</code>, <code>setNativePenalty</code>.</p>
+<p><strong>Root cause.</strong> Both public entry points charge `require(msg.value == vaultData[vault].nativePenalty,</p>
+<p>IncorrectNativePenalty())<code> — a constant, independent of the </code>uint128 assets` being moved, so cost per asset moved</p>
+<p>tends to zero as size grows. <code>VaultData</code> is zero-initialized, so <code>nativePenalty == 0</code> until an allocator explicitly</p>
+<p>sets it, and nothing ties the two together: there is no <code>require(nativePenalty &gt; 0)</code> inside <code>setCanAllocateFromIdle</code></p>
+<p>or <code>setIsActiveAdapter</code>, so the normal &quot;public allocator enabled&quot; configuration can be switched on while the</p>
+<p>penalty stays at its default.</p>
+<p><strong>Proof: partial (the free-and-unbounded property is proven; per-asset profitability is not).</strong> In</p>
+<p><code>ProofBpaSettersBypassTimelock.sol</code> (2/2 PASS) <code>nativePenalty</code> is asserted to be its default <code>0</code> and an</p>
+<p>unprivileged <code>rando</code> moves the vault&#x27;s entire idle balance (1,000,000e18 → 0) in one call for zero native cost. In</p>
+<p><code>ProofPermissionlessLossRefill.sol</code> (3/3 PASS) the attacker&#x27;s <code>balance</code> is asserted <code>== 0</code> after every one of five</p>
+<p>cycles, and <code>reallocate</code> likewise executes with <code>msg.value == 0</code>. What is <strong>not</strong> proven is a rate-arbitrage profit</p>
+<p>figure exceeding a realistically configured penalty; the hard ceiling remains the vault&#x27;s own timelocked caps.</p>
+<p><strong>Why Medium rather than the reviewers&#x27; &quot;Low–Medium&quot;.</strong> The deterrent the design relies on is absent by default and</p>
+<p>cannot be scaled to the value it gates, and the proofs show the resulting move is unbounded in size and free. Each</p>
+<p>free cycle also realizes the adapters&#x27; documented entry/exit rounding losses (&quot;Rounding error losses on</p>
+<p>supply/withdraw are realizable&quot;), so repetition is not value-neutral for depositors. It compounds directly with</p>
+<p>F-4 (the switches that open this path are themselves instant) and F-3 (the deallocation leg is free too).</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not separately filed.</p>
+<p><strong>Recommendation.</strong> Make the penalty proportional to <code>assets</code> (or add a proportional component), and refuse to</p>
+<p>enable <code>canAllocateFromIdle</code> / <code>isActiveAdapter</code> while <code>nativePenalty == 0</code>.</p>
+<hr>
+<h1>F-11 — Medium — <code>deposit</code>/<code>mint</code>/<code>withdraw</code>/<code>redeem</code> expose no minimum-out and no deadline while the share price can fall un-throttled</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>deposit</code>, <code>mint</code>, <code>withdraw</code>, <code>redeem</code> (and the <code>previewX</code> functions they</p>
+<p>price against).</p>
+<p><strong>Root cause.</strong> None of the four entry points accepts a caller-supplied bound or deadline. The executed price</p>
+<p>depends on <code>accrueInterestView()</code>, and while *increases* are bounded by</p>
+<p><code>maxTotalAssets = _totalAssets + (_totalAssets * elapsed).mulDivDown(maxRate, WAD)</code>, **decreases are not bounded at</p>
+<p>all**: <code>newTotalAssets = MathLib.min(realAssets, maxTotalAssets)</code> takes any loss immediately. A redeemer whose</p>
+<p>transaction lands after a loss realization (adapter loss, F-2&#x27;s markdown on adapter removal, F-6&#x27;s write-down, a</p>
+<p><code>burnShares</code> write-off) receives materially less than the rate implied at submission, with no way to reject the</p>
+<p>trade. F-8 is the extreme instance: <code>redeem</code> returns exactly 0 assets and the caller cannot refuse it.</p>
+<p><strong>Proof: unproven as an independent price-move loss</strong> (no standalone test was written; constructing one requires</p>
+<p>only the same mocks). The &quot;no way to bound it&quot; consequence is exercised by <code>ProofDustRoundTrip.sol</code> (2/2 PASS),</p>
+<p>where <code>redeem(1)</code> returns 0 and the caller has no parameter with which to reject it. Potential severity: Medium.</p>
+<p><strong>Why Medium rather than the reviewers&#x27; &quot;Low&quot;.</strong> The checklist requires a caller-supplied bound &quot;unless the rate</p>
+<p>provably cannot move&quot;, and the quoted <code>min(realAssets, maxTotalAssets)</code> shows it can move down without bound. The</p>
+<p>documented mitigation is explicitly deferred to integrators (&quot;To get some additional bounds on the share price upon</p>
+<p>interactions, a check must be performed on top&quot;), i.e. there is no in-protocol protection — that is a by-design</p>
+<p>argument, and a user can lose value through it, so it is not downgraded.</p>
+<p><strong>Precedent echo:</strong> none above threshold.</p>
+<p><strong>Independent review:</strong> not filed (unproven, Medium).</p>
+<p><strong>Recommendation.</strong> Ship a thin router with <code>minSharesOut</code>/<code>maxAssetsIn</code>/<code>deadline</code> wrappers, or add</p>
+<p><code>deposit(assets, onBehalf, minShares)</code>-style overloads.</p>
+<hr>
+<h1>F-12 — Low — <code>MorphoMarketV1AdapterV2.skim</code> lacks the asset-exclusion check its sibling adapter has</h1>
+<p><strong>File / function:</strong> <code>src/adapters/MorphoMarketV1AdapterV2.sol</code> — <code>skim(address token)</code>; contrast</p>
+<p><code>src/adapters/MorphoVaultV1Adapter.sol</code> — <code>skim</code>, which has</p>
+<p><code>require(token != morphoVaultV1, CannotSkimMorphoVaultV1Shares())</code>.</p>
+<p><strong>Root cause.</strong> <code>skim</code> accepts any token, including the vault&#x27;s own <code>asset</code>, and sends the full balance to the</p>
+<p>curator-set <code>skimRecipient</code>.</p>
+<p><strong>Case for a higher rating, and what breaks it.</strong> The Medium case would be &quot;the protocol&#x27;s own asset can be swept</p>
+<p>out of an adapter that holds depositor funds&quot;. It is broken by the adapter&#x27;s own accounting:</p>
+<pre><code>
+function realAssets() external view returns (uint256) {
+    uint256 _realAssets = 0;
+    for (uint256 i = 0; i &lt; marketIds.length; i++) _realAssets += expectedSupplyAssets(marketIds[i]);
+    return _realAssets;
+}
+</code></pre>
+<p><code>realAssets()</code> never reads <code>IERC20(asset).balanceOf(address(this))</code>, and <code>allocate</code> supplies the full <code>assets</code> it</p>
+<p>receives into Morpho in the same call, so no depositor-owned <code>asset</code> ever sits in the adapter and none of it is</p>
+<p>part of the vault&#x27;s backing. Skimming a loose <code>asset</code> balance therefore takes nothing from depositors; it only</p>
+<p>removes the recovery route for a third party&#x27;s misdirected transfer. <strong>Low</strong> (two reviewers supported it, so it is</p>
+<p>reported as a finding, at the severity the quoted lines support).</p>
+<p><strong>Proof:</strong> unproven (no exploitable consequence to prove). <strong>Precedent echo:</strong> none.</p>
+<p><strong>Recommendation.</strong> Mirror the sibling&#x27;s defensive pattern for consistency.</p>
+<hr>
+<h1>F-13 — Low — no on-chain binding between <code>vaultBlueId</code> and an active adapter&#x27;s real id scheme</h1>
+<p><strong>File / function:</strong> <code>src/periphery/blue-public-allocator/BluePublicAllocator.sol</code> — <code>vaultBlueId</code>,</p>
+<p><code>setIsActiveAdapter</code>, and the post-call check in <code>reallocate</code>/<code>allocateFromIdle</code>.</p>
+<p><strong>Root cause.</strong> `vaultBlueId(adapter, marketParams) = keccak256(abi.encode(&quot;this/marketParams&quot;, adapter,</p>
+<p>marketParams))<code> is recomputed independently of the adapter&#x27;s own </code>ids()[2]<code>, and </code>setIsActiveAdapter` performs no</p>
+<p>type check. A non-conforming active adapter would make the public allocator&#x27;s own cap read an unrelated slot, so</p>
+<p><code>require(IVaultV2(vault).allocation(allocateId) &lt;= absoluteCap[vault][allocateId], AbsoluteCapExceeded())</code> would be</p>
+<p>trivially satisfied.</p>
+<p><strong>Case for a higher rating, and what breaks it.</strong> Three reviewers converged here, which is why it is reported. The</p>
+<p>Medium case (&quot;the cap is silently bypassed&quot;) is broken on two cited lines. First, the only other adapter type in</p>
+<p>the codebase cannot reach the path: <code>MorphoVaultV1Adapter.allocate</code>/<code>deallocate</code> both open with</p>
+<p><code>require(data.length == 0, InvalidData())</code>, while both public entry points unconditionally pass</p>
+<p><code>abi.encode(marketParams)</code>. Second, even for a bespoke adapter the vault&#x27;s own ceiling still binds inside</p>
+<p><code>allocateInternal</code> on the adapter&#x27;s *real* ids (<code>require(_caps.allocation &lt;= _caps.absoluteCap)</code> and the</p>
+<p><code>relativeCap</code> check), so exposure never exceeds curator-approved levels — only the public allocator&#x27;s additional</p>
+<p>cap becomes a no-op. Reaching that state needs a curator-timelocked <code>addAdapter</code> of a bespoke adapter plus an</p>
+<p>allocator marking it active, against the file&#x27;s own warning (&quot;Active adapters must be MorphoMarketV1AdapterV2</p>
+<p>adapters, otherwise the public allocator&#x27;s absolute cap system could break&quot;). <strong>Low.</strong></p>
+<p><strong>Proof:</strong> unproven (would demonstrate only a no-op cap, with no value consequence).</p>
+<p><strong>Precedent echo:</strong> none.</p>
+<p><strong>Recommendation.</strong> Have <code>setIsActiveAdapter</code> verify the adapter against</p>
+<p><code>MorphoMarketV1AdapterV2Factory.isMorphoMarketV1AdapterV2</code>, or assert</p>
+<p><code>IMorphoMarketV1AdapterV2(adapter).ids(marketParams)[2] == vaultBlueId(adapter, marketParams)</code> when a cap is set.</p>
+<hr>
+<h1>F-14 — Low — <code>allocate</code>/<code>deallocate</code> write the caps ledger after the external adapter call</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>allocateInternal</code> (adapter call before the <code>_caps.allocation</code> write and</p>
+<p>the cap checks), <code>deallocateInternal</code> (adapter call before the <code>ZeroAllocation</code> check and the write).</p>
+<p><strong>Root cause.</strong> Classic CEI inversion, safe only under the documented, unenforced invariant &quot;They must not re-enter</p>
+<p>(directly or indirectly) the vault&quot;. A re-entering adapter would observe a stale <code>caps[id].allocation</code> and could</p>
+<p>exceed the absolute/relative caps or double-count a deallocation.</p>
+<p><strong>Case for a higher rating, and what breaks it.</strong> The higher case needs a re-entering adapter, which must first be</p>
+<p>added by a timelocked curator action — and such an adapter has a strictly easier path to the same money:</p>
+<pre><code>
+SafeERC20Lib.safeTransfer(asset, adapter, assets);
+(bytes32[] memory ids, int256 change) = IAdapter(adapter).allocate(data, assets, msg.sig, msg.sender);
+</code></pre>
+<p>The adapter already holds the assets when it is called and can simply keep them. Re-entrancy grants no marginal</p>
+<p>value, and share pricing is unaffected during the window because <code>accrueInterestView</code> short-circuits on</p>
+<p><code>if (firstTotalAssets != 0) return (_totalAssets, 0, 0);</code>. <strong>Low</strong>, as a hardening item.</p>
+<p><strong>Proof:</strong> unproven (no marginal-harm scenario to prove). <strong>Precedent echo:</strong> none.</p>
+<p><strong>Recommendation.</strong> Write the ledger before the external call, or add a non-reentrancy guard, so the invariant is</p>
+<p>enforced rather than assumed.</p>
+<hr>
+<h1>F-15 — Low — management-fee accrual truncates to zero at low TVL or short intervals</h1>
+<p><strong>File / function:</strong> <code>src/VaultV2.sol</code> — <code>accrueInterestView()</code>:</p>
+<p><code>(newTotalAssets * elapsed).mulDivDown(managementFee, WAD)</code>.</p>
+<p><strong>Root cause.</strong> The product truncates to 0 whenever <code>newTotalAssets * elapsed * managementFee &lt; WAD</code>, so frequent</p>
+<p>accruals on a small vault can deny the fee recipient their accrual for those periods. The code acknowledges the</p>
+<p>direction (&quot;Both fees are rounded down, so fee recipients could receive less than expected&quot;).</p>
+<p><strong>Case for a higher rating, and what breaks it.</strong> No depositor loses anything (the truncation favours depositors),</p>
+<p>no user operation is blocked, and no admin action is prevented — the fee recipient&#x27;s loss is bounded by</p>
+<p><code>WAD / (newTotalAssets * managementFee)</code> of accrual time per interaction, i.e. sub-wei amounts at any realistic</p>
+<p>TVL. <strong>Low / informational.</strong></p>
+<p><strong>Proof:</strong> unproven (arithmetic is deterministic from the quoted line). <strong>Precedent echo:</strong> none.</p>
+<hr>
+<h2>Rejected claims</h2>
+<p>**C12 — &quot;<code>enter()</code> transfers assets in before minting shares, letting a reentrant depositor price shares against a</p>
+<p>stale (lower) total&quot; (<code>src/VaultV2.sol</code> <code>enter</code>).** Rejected: the claimed mechanism does not exist. At the</p>
+<p>re-entrancy point inside <code>SafeERC20Lib.safeTransferFrom</code>, the inner <code>deposit</code> calls <code>accrueInterest()</code> →</p>
+<p><code>accrueInterestView()</code>, whose first line is</p>
+<pre><code>
+if (firstTotalAssets != 0) return (_totalAssets, 0, 0);
+</code></pre>
+<p>so the vault&#x27;s token balance — the only quantity that already reflects the incoming assets — is <strong>not read</strong>.</p>
+<p><code>previewDeposit</code> then uses <code>_totalAssets</code> and <code>totalSupply</code>, which are *both* pre-update, an internally consistent</p>
+<p>pair: the ratio <code>(totalSupply + virtualShares) / (newTotalAssets + 1)</code> is identical before and after the outer</p>
+<p>deposit, so the inner depositor gets the fair pre-deposit price and no dilution occurs in either direction. The</p>
+<p><code>firstTotalAssets == 0</code> edge was checked too: with <code>_totalAssets == 0</code>, <code>maxTotalAssets = 0 + (0 * elapsed) * … = 0</code></p>
+<p>and <code>newTotalAssets = min(realAssets, 0) = 0</code>, so the incoming balance cannot be recognized there either. No</p>
+<p>funds-at-risk path remains; the general CEI-hardening observation is covered by F-14.</p>
+<hr>
+<h2>Unproven leads</h2>
+<p>1. <strong><code>require(mintedShares &gt;= assets, SharePriceAboveOne())</code></strong> (<code>MorphoMarketV1AdapterV2.allocate</code>) would revert</p>
+<p>every future supply into a market whose share price exceeds Morpho Blue&#x27;s <code>VIRTUAL_SHARES = 1e6</code> offset</p>
+<p>(<code>toSharesDown</code> falls below <code>assets</code> only once <code>totalSupplyShares + 1e6 &lt; totalSupplyAssets + 1</code>, i.e. ~1e6×</p>
+<p>growth of the market). Not reachable under the adaptive-curve IRM&#x27;s bounds within any plausible horizon; kept as</p>
+<p>a lead, not a finding.</p>
+<p>2. <strong><code>AdaptiveCurveIrmLib.expectedMarketBalances</code> / <code>wTaylorCompounded</code> over a very long untouched <code>elapsed</code></strong> could</p>
+<p>revert or overflow, which lands on F-2&#x27;s blocking path. Requires neglect by every caller of Morpho&#x27;s own</p>
+<p><code>accrueInterest</code> for that market; not attacker-forced in one step.</p>
+<p>3. <strong><code>claimNativePenalty(vault, receiver)</code></strong> lets any allocator of a vault send the full accrued penalty balance to</p>
+<p>an arbitrary address. This is explicit design (&quot;The penalty is accrued per vault and can be claimed by the</p>
+<p>vault&#x27;s allocators&quot;) and the payer paid voluntarily, so no depositor claim is impaired — noted because the value</p>
+<p>leaves to an allocator-chosen EOA rather than to the vault that bore the manipulation risk.</p>
+<p>4. <strong>Front-running <code>setNativePenalty</code></strong> makes in-flight <code>reallocate</code>/<code>allocateFromIdle</code> calls revert on</p>
+<p><code>require(msg.value == vaultData[vault].nativePenalty)</code>. Self-reverting and <code>msg.value</code> is returned with the</p>
+<p>revert; the file&#x27;s NatSpec already documents that these calls are front-runnable by anyone.</p>
+<p>5. <strong><code>vaultData[vault].accruedNativePenalty += uint120(msg.value)</code></strong> is a <code>uint120</code> accumulator that would revert</p>
+<p>on overflow and block the public paths until claimed. <code>uint120.max ≈ 1.3e36</code> wei makes this unreachable with real</p>
+<p>ETH; recorded for completeness.</p>
+<hr>
+<h2>Areas reviewed</h2>
+<p>Each reviewer&#x27;s CHECKED-SOUND / N/A claim was re-tested in this pass. Upheld = re-verified against the code;</p>
+<p>overturned = the claim or its framing did not survive.</p>
+<h3>Access and lifecycle (classes 1–4)</h3>
+<ul>
+<li><strong>Upheld — BluePublicAllocator class 1.</strong> Every setter is gated by <code>IVaultV2(vault).isAllocator(msg.sender)</code> with</li>
+</ul>
+<p>all storage keyed by the caller-supplied <code>vault</code>; re-checked for inverted conditions, <code>||</code>/<code>&amp;&amp;</code> slips and</p>
+<p>wrong-address checks — none. Cross-vault isolation confirmed: a malicious <code>vault</code> argument can only dirty its own</p>
+<p>namespace.</p>
+<ul>
+<li><strong>Upheld — VaultV2 classes 1/2.</strong> The two-phase timelock is sound: <code>submit</code> is curator-only, <code>timelocked()</code> keys</li>
+</ul>
+<p>on exact <code>msg.data</code>, zeroes <code>executableAt</code> *before* the state change, and checks <code>abdicated[selector]</code> at</p>
+<p>execution. No initializer or proxy exists (<code>asset</code> immutable, <code>VaultV2Factory</code> deploys with CREATE2 and</p>
+<p><code>new VaultV2{salt: salt}</code> so a duplicate <code>(owner, asset, salt)</code> reverts rather than overwriting the registry).</p>
+<p>Class 2 is N/A.</p>
+<ul>
+<li><strong>Upheld — VaultV2 class 4 bounds.</strong> <code>MAX_PERFORMANCE_FEE</code> 50 %, <code>MAX_MANAGEMENT_FEE</code> 5 %/yr,</li>
+</ul>
+<p><code>MAX_FORCE_DEALLOCATE_PENALTY</code> 2 %, <code>relativeCap &lt;= WAD</code>, <code>maxRate &lt;= MAX_MAX_RATE</code>; the</p>
+<p><code>fee != 0 =&gt; recipient != 0</code> invariant is enforced on both the fee and the recipient setter.</p>
+<ul>
+<li><strong>Overturned — &quot;class 4 is satisfied for all admin parameters&quot;.</strong> Two defaults are unbounded in the direction</li>
+</ul>
+<p>that matters and take effect with no delay: <code>forceDeallocatePenalty[adapter] == 0</code> (<strong>F-3</strong>) and</p>
+<p><code>vaultData[vault].nativePenalty == 0</code> while <code>canAllocateFromIdle</code> can be true (<strong>F-10</strong>). <code>maxRate</code> is bounded in</p>
+<p>value but not in *timing* (<strong>F-7</strong>).</p>
+<ul>
+<li><strong>Overturned — &quot;BluePublicAllocator class 3: all settings are fully reversible, so this is fine&quot;.</strong> Reversibility</li>
+</ul>
+<p>is confirmed (<code>setIsActiveAdapter(false)</code>, <code>setAbsoluteCap(0)</code>, <code>setCanDeallocate(false)</code> are all instant), but</p>
+<p>the *forward* direction being instant while the vault&#x27;s equivalents are timelocked is the defect — <strong>F-4</strong>.</p>
+<ul>
+<li><strong>Overturned — &quot;MorphoMarketV1AdapterV2 class 3: <code>burnShares</code> is irreversible by design, accepted&quot;.</strong> The missing</li>
+</ul>
+<p>inverse is exactly the finding: <strong>F-1</strong>. Additionally, the adapter&#x27;s <code>timelock[selector]</code> defaults to 0, so</p>
+<p><code>submit</code> + <code>burnShares</code> can execute in one block unless the curator has raised it.</p>
+<ul>
+<li><strong>Upheld — reverse path for <code>removeAdapter</code>.</strong> <code>addAdapter</code> has no previously-removed guard</li>
+</ul>
+<p>(<code>if (!isAdapter[account])</code>) and the adapter&#x27;s own storage is untouched, so an adapter can be re-added and its</p>
+<p>position recovered. This overturns the &quot;permanently unreachable / unrecoverable&quot; framing of the original</p>
+<p><code>removeAdapter</code> note; the residual dilution window is <strong>F-6</strong>.</p>
+<ul>
+<li><strong>Upheld — <code>permit</code> class 20.</strong> Deadline checked, <code>nonces[owner]++</code> consumed inside the digest,</li>
+</ul>
+<p><code>DOMAIN_SEPARATOR</code> binds <code>block.chainid</code> and <code>address(this)</code>; malleability is harmless given the nonce. Same</p>
+<p>structure re-verified in both gates&#x27; <code>setIsWhitelistedWithSig</code>, where <code>isWhitelister[recovered]</code> is also checked</p>
+<p>at execution time and the per-<code>(whitelister, account)</code> nonce prevents replay across the true/false variants. The</p>
+<p>two gates cannot replay against each other because the domain separator includes <code>address(this)</code>.</p>
+<h3>Value accounting (classes 5–10)</h3>
+<ul>
+<li><strong>Upheld — preview rounding directions.</strong> Re-derived: <code>previewDeposit</code> <code>mulDivDown</code>, <code>previewMint</code> <code>mulDivUp</code>,</li>
+</ul>
+<p><code>previewWithdraw</code> <code>mulDivUp</code>, <code>previewRedeem</code> <code>mulDivDown</code> — in the vault&#x27;s favour on both legs. At price 1</p>
+<p>(A=1000, S=1000, <code>virtualShares = 1</code>): <code>deposit(100)</code> → <code>100·1001/1001 = 100</code>; <code>redeem(100)</code> → `100·1101/1101 =</p>
+<p>100<code>; exact, zero drift. With a 6-decimal asset (</code>decimalOffset = 12<code>, </code>virtualShares = 1e12`) the round trip</p>
+<p>loses sub-wei dust, always against the user. Denominators are <code>newTotalAssets + 1</code> and</p>
+<p><code>newTotalSupply + virtualShares</code>, both ≥ 1, so class 23 cannot fire here.</p>
+<ul>
+<li><strong>Overturned — &quot;the virtual-share offset makes low-supply round trips safe&quot;.</strong> At A=1, S=2 the round trip returns</li>
+</ul>
+<p>zero and confiscates the deposit — <strong>F-8</strong>.</p>
+<ul>
+<li><strong>Upheld — accrual order (class 7).</strong> <code>deposit</code>/<code>mint</code>/<code>withdraw</code>/<code>redeem</code> call <code>accrueInterest()</code> first, then</li>
+</ul>
+<p><code>previewX()</code> (short-circuited by the transient <code>firstTotalAssets</code>), then <code>enter</code>/<code>exit</code>. <code>setPerformanceFee</code>,</p>
+<p><code>setManagementFee</code>, both recipient setters and <code>setMaxRate</code> all accrue before writing, so no rate change applies</p>
+<p>retroactively. Fee shares are created before <code>lastUpdate</code> is bumped.</p>
+<ul>
+<li><strong>Upheld — distribution order (class 8).</strong> Both fee share amounts are computed from the same pre-mint</li>
+</ul>
+<p><code>totalSupply + virtualShares</code> and <code>newTotalAssetsWithoutFees + 1</code>, so neither recipient dilutes the other.</p>
+<ul>
+<li><strong>Overturned — &quot;step-wise income (class 9) is adequately handled by the <code>maxRate</code> throttle&quot;.</strong> The throttle is</li>
+</ul>
+<p>the only control and it is instantly adjustable by an allocator (<strong>F-7</strong>), it does not apply to the caps ledger at</p>
+<p>all (<strong>F-9</strong>), and it does not damp *decreases*, which is what makes F-6 and F-8 reachable.</p>
+<ul>
+<li><strong>Upheld — loss path (class 10).</strong> On a loss, <code>interest = newTotalAssets.zeroFloorSub(_totalAssets) = 0</code>, so no</li>
+</ul>
+<p>performance fee is minted and the loss is socialized pro rata through the share price; the management fee still</p>
+<p>applies, as specified.</p>
+<ul>
+<li><strong>Overturned — &quot;conservation (class 10) holds&quot;.</strong> It does not, in two places: <code>burnShares</code> permanently separates</li>
+</ul>
+<p>the vault&#x27;s books from the real Morpho position (<strong>F-1</strong>), and <code>removeAdapter</code> silently drops an adapter&#x27;s real</p>
+<p>assets out of the sum with no precondition (<strong>F-6</strong>).</p>
+<ul>
+<li><strong>Upheld — <code>forceDeallocate</code> penalty rounding.</strong> <code>assets.mulDivUp(forceDeallocatePenalty[adapter], WAD)</code> rounds</li>
+</ul>
+<p>up, against the forcer; with <code>assets = 1, penalty = 1</code> it yields 1, not 0. The defect is the rate&#x27;s zero default,</p>
+<p>not the rounding (<strong>F-3</strong>).</p>
+<ul>
+<li><strong>Upheld — overflow headroom in <code>accrueInterestView</code>.</strong> <code>newTotalAssets * elapsed ≈ 1e35 · 3.15e8 ≈ 3e43</code> against</li>
+</ul>
+<p>the documented bounds, far below <code>2^256</code>, and Solidity 0.8 would revert rather than wrap.</p>
+<h3>Pricing and external state (classes 11–14)</h3>
+<ul>
+<li><strong>Upheld — class 11 N/A.</strong> No oracle is read in any in-scope contract; price-equivalent data</li>
+</ul>
+<p>(<code>expectedSupplyAssets</code> via <code>AdaptiveCurveIrmLib</code>) is derived inside Morpho Blue, out of scope.</p>
+<ul>
+<li><strong>Upheld — class 12.</strong> No price inversion or chaining in scope; <code>toAssetsDown</code> divides by Morpho&#x27;s own</li>
+</ul>
+<p>virtual-share-offset denominator and is only called when <code>supplyShares != 0</code>.</p>
+<ul>
+<li>**Overturned — &quot;class 13: one full, paused or reverting target cannot block the rest (atomic revert, no</li>
+</ul>
+<p>misrouting)&quot;.<strong> Atomicity is confirmed, but one reverting target blocks *everything* — </strong>F-2** — and one</p>
+<p>over-cap adapter blocks every deposit — <strong>F-9</strong>.</p>
+<ul>
+<li><strong>Overturned — &quot;class 14 is residual/accepted risk&quot;.</strong> Re-ranked as <strong>F-11</strong>; loss realization is not</li>
+</ul>
+<p>rate-limited, so the executed price can move against a user without bound.</p>
+<h3>Tokens (classes 15–16)</h3>
+<ul>
+<li><strong>Upheld — <code>SafeERC20Lib</code>.</strong> <code>require(token.code.length &gt; 0)</code>, then <code>require(success)</code> and</li>
+</ul>
+<p><code>require(returndata.length == 0 || abi.decode(returndata, (bool)))</code> — no-return-value tokens accepted,</p>
+<p><code>false</code>-returning tokens rejected. <code>safeApprove(..., type(uint256).max)</code> is called once per adapter constructor on</p>
+<p>immutable spenders, so the USDT &quot;approve 0 first&quot; pattern never arises and no inverse approval is needed.</p>
+<ul>
+<li><strong>Upheld — fee-on-transfer / rebasing / pausable-blocklist assets.</strong> <code>enter</code>/<code>exit</code> use the nominal <code>assets</code> for</li>
+</ul>
+<p>both the transfer and the <code>_totalAssets</code> update with no fee compensation, so the documented token assumptions are</p>
+<p>load-bearing; <code>asset</code> is immutable and chosen at deployment, outside unprivileged reach. A pause or blacklist on</p>
+<p>the vault&#x27;s own address bricks operations atomically with no silent misrouting.</p>
+<ul>
+<li><strong>Upheld — decimals ≠ 18.</strong> <code>decimalOffset = max(0, 18 - assetDecimals)</code>, <code>virtualShares = 10 ** decimalOffset</code>,</li>
+</ul>
+<p>applied consistently in all four preview functions; re-checked for 6, 8 and 18 decimals.</p>
+<ul>
+<li><strong>Overturned — &quot;class 16: balance-based accounting is adequately bounded&quot;.</strong> <code>MorphoVaultV1Adapter</code>&#x27;s</li>
+</ul>
+<p><code>previewRedeem(balanceOf(address(this)))</code> is donation-inflatable and feeds the *unthrottled* caps ledger —</p>
+<p><strong>F-9</strong>. (<code>MorphoMarketV1AdapterV2</code> is not exposed this way: it values its position from its own</p>
+<p><code>supplyShares</code> mirror, which is not a transferable balance — that mirror has the opposite problem, <strong>F-1</strong>.)</p>
+<h3>Calls and control flow (classes 17–20)</h3>
+<ul>
+<li><strong>Upheld — class 17.</strong> Both <code>multicall</code> implementations <code>delegatecall</code> only <code>address(this)</code>; no user-supplied</li>
+</ul>
+<p>target, path or calldata is executed against a third party. <code>BluePublicAllocator.multicall</code> is non-payable, so it</p>
+<p>cannot be used with a non-zero <code>nativePenalty</code>.</p>
+<ul>
+<li><strong>Upheld — <code>claimNativePenalty</code> CEI.</strong> <code>accruedNativePenalty</code> is zeroed before the native <code>.call</code>, so a reentrant</li>
+</ul>
+<p>receiver cannot double-claim.</p>
+<ul>
+<li><strong>Upheld — exit-leg CEI.</strong> <code>exit()</code> performs <code>deleteShares</code> and <code>_totalAssets -= assets</code> before the outgoing</li>
+</ul>
+<p><code>safeTransfer</code>; <code>transfer</code>/<code>transferFrom</code> make no external calls.</p>
+<ul>
+<li><strong>Partially overturned — &quot;class 18: entry-leg ordering is sound&quot;.</strong> <code>enter</code>&#x27;s ordering is sound and the specific</li>
+</ul>
+<p>dilution mechanism claimed for it is arithmetically impossible (rejected claim C12), but <code>allocateInternal</code> and</p>
+<p><code>deallocateInternal</code> do write the caps ledger after the external call, which is reported as the hardening item</p>
+<p><strong>F-14</strong>.</p>
+<ul>
+<li><strong>Overturned — &quot;class 19 DoS surface is contained&quot;.</strong> It is not: <strong>F-2</strong> (global), <strong>F-3</strong> (permissionless,</li>
+</ul>
+<p>repeatable), <strong>F-9</strong> (deposit-side).</p>
+<ul>
+<li><strong>Upheld — gates class 19.</strong> The only external call out of either gate is</li>
+</ul>
+<p><code>IIntermediary(account).initiator()</code>, reachable solely for addresses a whitelister has registered as</p>
+<p>intermediaries, and a revert is scoped to that one caller rather than global.</p>
+<h3>Arithmetic, data structures, solvency, time (classes 21–28)</h3>
+<ul>
+<li><strong>Upheld — class 21 boundaries.</strong> <code>allocation(id) &lt;= absoluteCap[vault][id]</code> uses the correct <code>&lt;=</code> in both public</li>
+</ul>
+<p>entry points; <code>increaseRelativeCap</code>&#x27;s <code>&lt;= WAD</code>, the decrease-only guards, and <code>updateList</code>&#x27;s swap-pop</p>
+<p>(first/last/single-element cases) are all correct.</p>
+<ul>
+<li><strong>Upheld — class 22 casts.</strong> <code>toUint128</code>/<code>toUint256</code> revert rather than truncate; <code>uint120(newNativePenalty)</code> is</li>
+</ul>
+<p>guarded by an explicit <code>&lt;= type(uint120).max</code> check; <code>uint120(msg.value)</code> is safe because</p>
+<p><code>msg.value == nativePenalty</code>. No <code>unchecked</code> blocks on any value path.</p>
+<ul>
+<li><strong>Upheld — class 23.</strong> No division by an attacker-zeroable quantity: every denominator carries a <code>+1</code> or</li>
+</ul>
+<p><code>+ virtualShares</code> offset.</p>
+<ul>
+<li><strong>Upheld — classes 24/25 N/A.</strong> The vault and adapters are lender-side only; no debt or collateral positions</li>
+</ul>
+<p>exist here, and liquidation lives in Morpho Blue core. <code>_totalAssets -= assets.toUint128()</code> in <code>exit()</code> is the</p>
+<p>implicit solvency check on the way out.</p>
+<ul>
+<li><strong>Overturned — &quot;class 26: caps cannot be bypassed through another entry point&quot;.</strong> The instantaneous cap is never</li>
+</ul>
+<p>exceeded, but the permissionless <code>allocateFromIdle</code>/<code>reallocate</code> path removes the allocator discretion the cap</p>
+<p>system implicitly relies on — <strong>F-5</strong> — and the public allocator&#x27;s own cap layer is opened without delay —</p>
+<p><strong>F-4</strong>.</p>
+<ul>
+<li><strong>Overturned — &quot;class 27: front-running is acknowledged and self-reverting&quot;.</strong> Two state changes are genuinely</li>
+</ul>
+<p>front-runnable for profit at a depositor&#x27;s expense: <code>RemoveAdapter</code>/<code>AddAdapter</code> (<strong>F-6</strong>) and <code>SetMaxRate</code></p>
+<p>(<strong>F-7</strong>).</p>
+<ul>
+<li><strong>Upheld — class 28.</strong> <code>BluePublicAllocator</code> has no time-dependent logic at all.</li>
+</ul>
+<p><code>elapsed = block.timestamp - lastUpdate</code> has no boundary special-casing, and the &quot;pinged at least every 10 years&quot;</p>
+<p>liveness assumption is documented and not exploitable within scope.</p>
+<hr>
+<h2>LEDGER ACCOUNTING</h2>
+<div class="tbl"><table><tbody>
+<tr><td>Claim</td><td>Disposition</td></tr>
+<tr><td>C1</td><td>F-4 Medium</td></tr>
+<tr><td>C2</td><td>F-5 Medium</td></tr>
+<tr><td>C3</td><td>F-10 Medium</td></tr>
+<tr><td>C4</td><td>F-8 Medium</td></tr>
+<tr><td>C5</td><td>F-6 Medium</td></tr>
+<tr><td>C6</td><td>F-1 High</td></tr>
+<tr><td>C7</td><td>F-2 Medium</td></tr>
+<tr><td>C8</td><td>F-12 Low</td></tr>
+<tr><td>C9</td><td>F-13 Low</td></tr>
+<tr><td>C10</td><td>F-9 Medium</td></tr>
+<tr><td>C11</td><td>F-14 Low</td></tr>
+<tr><td>C12</td><td>REJECTED — <code>if (firstTotalAssets != 0) return (_totalAssets, 0, 0);</code> in <code>accrueInterestView</code> means the inner deposit never reads the vault&#x27;s balance, and prices against the pre-update <code>(_totalAssets, totalSupply)</code> pair, an unchanged ratio</td></tr>
+<tr><td>C13</td><td>F-15 Low</td></tr>
+<tr><td>C14</td><td>F-7 Medium</td></tr>
+<tr><td>C15</td><td>F-11 Medium</td></tr>
+</tbody></table></div>
+<p>Proof files, all re-executed in this pass (22/22 passing):</p>
+<p><code>ProofBurnSharesStrandsPosition.sol</code>, <code>ProofRevertingAdapterBricksVault.sol</code>,</p>
+<p><code>ProofForceDeallocateFreeDrain.sol</code> (new), <code>ProofBpaSettersBypassTimelock.sol</code>,</p>
+<p><code>ProofPermissionlessLossRefill.sol</code>, <code>ProofRemoveAdapterDilution.sol</code>,</p>
+<p><code>ProofMaxRateBumpDilution.sol</code> (new), <code>ProofDustRoundTrip.sol</code>, <code>ProofDonationBlocksDeposits.sol</code> (new).</p><div class='cg-foot'><span>CodeGuard AI Audit Desk</span><span>Every critical finding is backed by a re-runnable proof.</span></div></body></html>
