@@ -1199,9 +1199,8 @@ prompt = "second"
     assert_eq!(live["phases"][0]["outcome"], "ok");
 }
 
-#[test]
-fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
-    fn spawnable<T: Future + Send + 'static>(_: T) {}
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
     let pb = Playbook::parse(
         "schema = \"hive.playbook/1\"\nname = \"x\"",
         std::path::PathBuf::from("."),
@@ -1209,9 +1208,14 @@ fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
     .unwrap();
     let dir = tempfile::tempdir().unwrap();
     let opts = options(dir.path());
-    spawnable(async move {
-        let _ = hive_core::run(&pb, opts, CancellationToken::new()).await;
-    });
+    let summary = tokio::spawn(async move {
+        hive_core::run(&pb, opts, CancellationToken::new())
+            .await
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
 }
 
 #[tokio::test]
