@@ -1,14 +1,14 @@
 //! The `hive.playbook/1` schema: seats, roles, prompt templates and an
 //! ordered list of phases, loaded from TOML.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::template::Template;
+use crate::template::{Context, Template};
 
 pub const SCHEMA: &str = "hive.playbook/1";
 
@@ -61,6 +61,8 @@ pub struct SeatSettings {
     pub fallback_model: Option<String>,
     pub card: Option<String>,
     pub card_file: Option<PathBuf>,
+    /// Several card files, joined with a blank line in order.
+    pub card_files: Option<Vec<PathBuf>>,
     pub card_mode: Option<CardMode>,
     /// Seconds.
     pub turn_timeout: Option<f64>,
@@ -100,6 +102,8 @@ pub struct SeatSpec {
     pub settings: SeatSettings,
     /// Template variables only this seat sees.
     pub vars: BTreeMap<String, String>,
+    /// A flag variable; the seat is dropped by [`Playbook::bind`] when it is off.
+    pub when: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -109,6 +113,7 @@ struct SeatIdentity {
     role: String,
     #[serde(default)]
     vars: BTreeMap<String, String>,
+    when: Option<String>,
 }
 
 /// Splits `table` into the entries named in `keys` and the rest.
@@ -143,7 +148,7 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
         Some(name) => format!("seats[{i}] ({name})"),
         None => format!("seats[{i}]"),
     };
-    let (identity, settings) = split(table, &["name", "role", "vars"]);
+    let (identity, settings) = split(table, &["name", "role", "vars", "when"]);
     let identity = SeatIdentity::deserialize(toml::Value::Table(identity))
         .map_err(|e| format!("{label}: {e}"))?;
     let settings = SeatSettings::deserialize(toml::Value::Table(settings))
@@ -153,6 +158,7 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
         role: identity.role,
         settings,
         vars: identity.vars,
+        when: identity.when,
     })
 }
 
@@ -163,6 +169,8 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
 pub struct PhaseSpec {
     pub kind: String,
     pub id: Option<String>,
+    /// A flag variable; the phase is dropped by [`Playbook::bind`] when it is off.
+    pub when: Option<String>,
     pub seat: Option<String>,
     #[serde(default)]
     pub seats: Vec<String>,
@@ -223,11 +231,12 @@ pub struct PhaseSpec {
 pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
     match kind {
         "prompt" => &[
-            "kind", "id", "seat", "seats", "roles", "prompt", "capture", "post", "width",
+            "kind", "id", "when", "seat", "seats", "roles", "prompt", "capture", "post", "width",
         ],
         "blind" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "seats",
             "roles",
@@ -239,6 +248,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "round" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "seats",
             "roles",
@@ -250,6 +260,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "discuss" => &[
             "kind",
             "id",
+            "when",
             "seats",
             "roles",
             "host",
@@ -264,6 +275,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
         "ledger" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "prompt",
             "repair_prompt",
@@ -275,10 +287,19 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "support_field",
             "output",
         ],
-        "report" => &["kind", "id", "seat", "prompt", "ledger_prompt", "output"],
+        "report" => &[
+            "kind",
+            "id",
+            "when",
+            "seat",
+            "prompt",
+            "ledger_prompt",
+            "output",
+        ],
         "check" => &[
             "kind",
             "id",
+            "when",
             "seat",
             "fix_prompt",
             "section",
@@ -301,7 +322,7 @@ struct RawPlaybook {
     #[serde(default)]
     defaults: toml::Table,
     #[serde(default)]
-    vars: BTreeMap<String, String>,
+    vars: BTreeMap<String, toml::Value>,
     #[serde(default)]
     roles: BTreeMap<String, toml::Table>,
     #[serde(default)]
@@ -310,6 +331,18 @@ struct RawPlaybook {
     prompts: BTreeMap<String, String>,
     #[serde(default)]
     phases: Vec<toml::Table>,
+    #[serde(default)]
+    serve: ServeSection,
+}
+
+/// `[serve]`: what a remote client of `hive serve-mcp` may set.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ServeSection {
+    /// Vars a client may set although the playbook defines them, uses them
+    /// in `mcp`/`env`, or reads them as `when` flags.
+    #[serde(default)]
+    pub client_vars: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -323,7 +356,8 @@ pub struct Playbook {
     pub description: String,
     pub brief: String,
     pub defaults: Defaults,
-    pub vars: BTreeMap<String, String>,
+    /// Global template variables: strings, or tables for `{a.b.$seat}` lookups.
+    pub vars: BTreeMap<String, Value>,
     pub roles: BTreeMap<String, SeatSettings>,
     pub seats: Vec<SeatSpec>,
     pub prompts: BTreeMap<String, String>,
@@ -331,6 +365,43 @@ pub struct Playbook {
     /// Problems found while reading phases (unknown kinds, unknown fields),
     /// reported by [`crate::validate`].
     pub phase_errors: Vec<String>,
+    /// Seats [`Playbook::bind`] dropped because their `when` flag is off.
+    pub disabled_seats: Vec<SeatSpec>,
+    /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
+    pub disabled_phases: Vec<PhaseSpec>,
+    pub serve: ServeSection,
+    /// Variables supplied at bind time (var file, `--var`, a client); their
+    /// values are secrets once rendered into `mcp` or `env`.
+    pub bound: BTreeSet<String>,
+}
+
+/// The variable a `when` expression reads: `flag`, `{flag}` or `!flag`.
+pub fn flag_name(when: &str) -> &str {
+    let expr = when.trim();
+    let expr = expr.strip_prefix('!').map_or(expr, str::trim);
+    expr.strip_prefix('{')
+        .and_then(|e| e.strip_suffix('}'))
+        .unwrap_or(expr)
+        .trim()
+}
+
+/// Whether the flag expression `when` is on: a variable name, optionally
+/// wrapped in braces and prefixed with `!`. A variable is on when it is
+/// `true`, a non-zero number, or a string `true`/`yes`/`on`/`1` (any case).
+pub fn flag_on(vars: &BTreeMap<String, Value>, when: &str) -> bool {
+    let negate = when.trim().starts_with('!');
+    let on = match vars.get(flag_name(when)) {
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
+        Some(Value::String(s)) => {
+            matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "true" | "yes" | "on" | "1"
+            )
+        }
+        _ => false,
+    };
+    on != negate
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -436,17 +507,130 @@ impl Playbook {
             description: raw.description,
             brief: raw.brief,
             defaults,
-            vars: raw.vars,
+            vars: raw
+                .vars
+                .iter()
+                .map(|(k, v)| (k.clone(), toml_to_json(v)))
+                .collect(),
             roles,
             seats,
             prompts: raw.prompts,
             phases,
             phase_errors,
+            disabled_seats: Vec::new(),
+            disabled_phases: Vec::new(),
+            bound: BTreeSet::new(),
+            serve: raw.serve,
         })
+    }
+
+    /// Adds `vars` (over `[vars]`) and drops the seats and phases whose
+    /// `when` flag is off. Call once, before validating and running.
+    pub fn bind(mut self, vars: BTreeMap<String, Value>) -> Self {
+        self.bound.extend(vars.keys().cloned());
+        self.vars.extend(vars);
+        let on = |when: &Option<String>| when.as_deref().is_none_or(|w| flag_on(&self.vars, w));
+        let (seats, off): (Vec<SeatSpec>, Vec<SeatSpec>) = std::mem::take(&mut self.seats)
+            .into_iter()
+            .partition(|s| on(&s.when));
+        let (phases, off_phases): (Vec<PhaseSpec>, Vec<PhaseSpec>) =
+            std::mem::take(&mut self.phases)
+                .into_iter()
+                .partition(|p| on(&p.when));
+        self.seats = seats;
+        self.disabled_seats = off;
+        self.phases = phases;
+        self.disabled_phases = off_phases;
+        self
     }
 
     pub fn seat(&self, name: &str) -> Option<&SeatSpec> {
         self.seats.iter().find(|s| s.name == name)
+    }
+
+    /// Why each of `keys` may not come from a remote client: a var the
+    /// playbook defines, uses in a seat's `mcp`/`env`, or reads as a `when`
+    /// flag must be listed in `[serve] client_vars`. Call before
+    /// [`Playbook::bind`].
+    pub fn client_var_errors<'k>(&self, keys: impl IntoIterator<Item = &'k str>) -> Vec<String> {
+        let allowed = |k: &str| self.serve.client_vars.iter().any(|c| c == k);
+        let seats = self.seats.iter().chain(&self.disabled_seats);
+        let mut launch: BTreeMap<String, String> = BTreeMap::new();
+        for spec in seats.clone() {
+            for (field, template) in launch_templates(&self.resolve(spec)) {
+                for var in template.vars() {
+                    launch
+                        .entry(var.root().to_string())
+                        .or_insert_with(|| format!("seat {} {field}", spec.name));
+                }
+            }
+        }
+        let flags: BTreeSet<String> = seats
+            .filter_map(|s| s.when.as_deref())
+            .chain(
+                self.phases
+                    .iter()
+                    .chain(&self.disabled_phases)
+                    .filter_map(|p| p.when.as_deref()),
+            )
+            .map(|w| flag_name(w).to_string())
+            .collect();
+        let mut errors = Vec::new();
+        for key in keys {
+            if allowed(key) {
+                continue;
+            }
+            let why = if let Some(at) = launch.get(key) {
+                format!("is used in {at}")
+            } else if self.vars.contains_key(key) {
+                "is set by the playbook's [vars]".to_string()
+            } else if flags.contains(key) {
+                "is a `when` flag".to_string()
+            } else {
+                continue;
+            };
+            errors.push(format!(
+                "var {key:?} {why}; a client may set it only if [serve] client_vars lists it"
+            ));
+        }
+        errors
+    }
+
+    /// The values run-time vars put into the seats' `mcp` and `env`.
+    pub fn launch_secrets(&self) -> Vec<String> {
+        self.launch_secrets_with(&self.vars, &self.bound)
+    }
+
+    /// [`Playbook::launch_secrets`] with explicit globals and secret roots.
+    pub fn launch_secrets_with(
+        &self,
+        globals: &BTreeMap<String, Value>,
+        roots: &BTreeSet<String>,
+    ) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for spec in &self.seats {
+            let mut seat = self.resolve(spec);
+            let mut vars: BTreeMap<String, Value> = seat
+                .vars
+                .iter()
+                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+                .collect();
+            vars.insert("name".into(), Value::String(seat.name.clone()));
+            vars.insert("role".into(), Value::String(seat.role.clone()));
+            if let Some(model) = &seat.model {
+                vars.insert("model".into(), Value::String(model.clone()));
+            }
+            let ctx = Context::new()
+                .layer(globals.clone())
+                .layer(vars)
+                .for_seat(&spec.name);
+            for value in seat.render_launch(&ctx, roots) {
+                if !out.contains(&value) {
+                    out.push(value);
+                }
+            }
+        }
+        out
     }
 
     /// `id`, or `<kind><index>` when the phase has none.
@@ -526,13 +710,19 @@ impl Playbook {
             .collect();
         let command: Option<Vec<String>> = pick(&layers, |l| l.command.clone());
         let agent = pick(&layers, |l| l.agent).unwrap_or(AgentPreset::Claude);
-        let card_text = pick(&layers, |l| l.card.clone());
-        let card_file = pick(&layers, |l| l.card_file.clone());
-        let card = match (card_text, card_file) {
-            (Some(text), _) => Some(CardSource::Inline(text)),
-            (None, Some(file)) => Some(CardSource::File(self.base_dir.join(file))),
-            (None, None) => None,
-        };
+        let card = pick(&layers, |l| {
+            let files = l
+                .card_files
+                .clone()
+                .or_else(|| l.card_file.clone().map(|f| vec![f]));
+            match (&l.card, files) {
+                (Some(text), _) => Some(CardSource::Inline(text.clone())),
+                (None, Some(files)) => Some(CardSource::Files(
+                    files.iter().map(|f| self.base_dir.join(f)).collect(),
+                )),
+                (None, None) => None,
+            }
+        });
         let default_mode = if command.is_none() && agent == AgentPreset::Claude {
             CardMode::System
         } else {
@@ -550,6 +740,8 @@ impl Playbook {
                 deep_merge(&mut meta, m);
             }
         }
+        mcp.iter_mut().for_each(apply_nulls);
+        meta.values_mut().for_each(apply_nulls);
         ResolvedSeat {
             name: spec.name.clone(),
             role: spec.role.clone(),
@@ -600,16 +792,43 @@ impl Launch {
 #[derive(Debug, Clone, PartialEq)]
 pub enum CardSource {
     Inline(String),
-    File(PathBuf),
+    Files(Vec<PathBuf>),
 }
 
 impl CardSource {
+    /// The card text with `<!-- ... -->` comments removed; several files are
+    /// joined with a blank line.
     pub fn read(&self) -> std::io::Result<String> {
-        match self {
-            Self::Inline(text) => Ok(text.clone()),
-            Self::File(path) => std::fs::read_to_string(path),
-        }
+        let text = match self {
+            Self::Inline(text) => text.clone(),
+            Self::Files(paths) => {
+                let mut parts = Vec::with_capacity(paths.len());
+                for path in paths {
+                    let text = std::fs::read_to_string(path).map_err(|e| {
+                        std::io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+                    })?;
+                    parts.push(text.trim_end().to_string());
+                }
+                parts.join("\n\n")
+            }
+        };
+        Ok(strip_html_comments(&text).trim().to_string())
     }
+}
+
+/// `text` without `<!-- ... -->` comments; an unclosed `<!--` is kept.
+pub fn strip_html_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(start) = rest.find("<!--") {
+        let Some(len) = rest[start + 4..].find("-->") else {
+            break;
+        };
+        out.push_str(&rest[..start]);
+        rest = &rest[start + 4 + len + 3..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// A seat with defaults and role settings applied.
@@ -630,6 +849,87 @@ pub struct ResolvedSeat {
     pub vars: BTreeMap<String, String>,
 }
 
+fn render_strings(
+    value: &mut Value,
+    ctx: &Context,
+    secret_roots: &BTreeSet<String>,
+    used: &mut Vec<String>,
+) {
+    match value {
+        Value::String(s) => *s = render_one(s, ctx, secret_roots, used),
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|v| render_strings(v, ctx, secret_roots, used)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|v| render_strings(v, ctx, secret_roots, used)),
+        _ => {}
+    }
+}
+
+fn render_one(
+    text: &str,
+    ctx: &Context,
+    secret_roots: &BTreeSet<String>,
+    used: &mut Vec<String>,
+) -> String {
+    let template = Template::parse(text);
+    for var in template.vars() {
+        if !secret_roots.contains(var.root()) {
+            continue;
+        }
+        let value = ctx.resolve(var);
+        if !value.is_empty() && !used.contains(&value) {
+            used.push(value);
+        }
+    }
+    template.render(ctx)
+}
+
+/// Every string in `mcp` entries and every `env` value, as templates.
+pub fn launch_templates(seat: &ResolvedSeat) -> Vec<(String, Template)> {
+    fn walk(at: &str, value: &Value, out: &mut Vec<(String, Template)>) {
+        match value {
+            Value::String(s) => out.push((at.to_string(), Template::parse(s))),
+            Value::Array(items) => {
+                for (i, v) in items.iter().enumerate() {
+                    walk(&format!("{at}[{i}]"), v, out);
+                }
+            }
+            Value::Object(map) => {
+                for (k, v) in map {
+                    walk(&format!("{at}.{k}"), v, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for (i, entry) in seat.mcp.iter().enumerate() {
+        walk(&format!("mcp[{i}]"), entry, &mut out);
+    }
+    for (key, value) in &seat.env {
+        out.push((format!("env.{key}"), Template::parse(value)));
+    }
+    out
+}
+
+impl ResolvedSeat {
+    /// Renders `{var}` in every string of the seat's `mcp` entries and in its
+    /// `env` values. Returns the values substituted for variables whose root
+    /// is in `secret_roots` (the run-time vars), so records can redact them.
+    pub fn render_launch(&mut self, ctx: &Context, secret_roots: &BTreeSet<String>) -> Vec<String> {
+        let mut used = Vec::new();
+        for entry in &mut self.mcp {
+            render_strings(entry, ctx, secret_roots, &mut used);
+        }
+        for value in self.env.values_mut() {
+            *value = render_one(value, ctx, secret_roots, &mut used);
+        }
+        used
+    }
+}
+
 fn pick<T>(layers: &[&SeatSettings], f: impl Fn(&SeatSettings) -> Option<T>) -> Option<T> {
     layers.iter().rev().find_map(|l| f(l))
 }
@@ -647,6 +947,21 @@ pub fn toml_to_json(value: &toml::Value) -> Value {
                 .map(|(k, v)| (k.clone(), toml_to_json(v)))
                 .collect(),
         ),
+    }
+}
+
+/// A string that becomes JSON `null` in `meta` and `mcp` (TOML has no null).
+pub const NULL_MARK: &str = "@null";
+
+/// Replaces every string `"@null"` in `value` with `null` and unescapes
+/// `"@@null"` to the literal string `"@null"`.
+pub fn apply_nulls(value: &mut Value) {
+    match value {
+        Value::String(s) if s == NULL_MARK => *value = Value::Null,
+        Value::String(s) if s == "@@null" => *s = NULL_MARK.to_string(),
+        Value::Array(items) => items.iter_mut().for_each(apply_nulls),
+        Value::Object(map) => map.values_mut().for_each(apply_nulls),
+        _ => {}
     }
 }
 
@@ -686,4 +1001,181 @@ pub fn phase_prompt_refs(phase: &PhaseSpec) -> Vec<(String, String)> {
         refs.push((format!("role_extra.{role}"), name.clone()));
     }
     refs
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const NULLS: &str = r#"
+schema = "hive.playbook/1"
+name = "nulls"
+[defaults]
+meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "x", debug = "1" } } } }
+[roles.worker]
+meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
+mcp = [{ name = "docs", url = "@null", note = "@@null", tags = ["@null", "@@null", "@@@null"] }]
+[[seats]]
+name = "a"
+role = "worker"
+meta = { keep = "@@null", gone = "@null", nested = { list = [1, "@null"] } }
+[[seats]]
+name = "b"
+role = "other"
+meta = { extraArgs = { strict-mcp-config = "@null" } }
+"#;
+
+    #[test]
+    fn at_null_becomes_json_null_after_merge() {
+        let pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        let a = pb.resolve_seat("a").unwrap();
+        let meta = a.meta.unwrap();
+        assert_eq!(
+            meta["claudeCode"]["options"]["extraArgs"],
+            json!({"strict-mcp-config": null, "debug": "1"})
+        );
+        assert_eq!(meta["keep"], "@null");
+        assert_eq!(meta["gone"], Value::Null);
+        assert!(meta.as_object().unwrap().contains_key("gone"));
+        assert_eq!(meta["nested"]["list"], json!([1, null]));
+        assert_eq!(
+            a.mcp,
+            [json!({"name": "docs", "url": null, "note": "@null",
+                    "tags": [null, "@null", "@@@null"]})]
+        );
+    }
+
+    #[test]
+    fn at_null_overrides_an_inherited_table() {
+        let pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        let b = pb.resolve_seat("b").unwrap();
+        let meta = b.meta.unwrap();
+        assert_eq!(meta["extraArgs"], json!({"strict-mcp-config": null}));
+        assert_eq!(
+            meta["claudeCode"]["options"]["extraArgs"]["strict-mcp-config"], "x",
+            "defaults keep their value for seats that do not override it"
+        );
+    }
+
+    #[test]
+    fn at_null_elsewhere_stays_a_string() {
+        let mut pb = Playbook::parse(NULLS, PathBuf::from(".")).unwrap();
+        pb.seats[0].settings.env.insert("E".into(), "@null".into());
+        let a = pb.resolve_seat("a").unwrap();
+        assert_eq!(a.env["E"], "@null");
+    }
+
+    #[test]
+    fn card_files_join_in_order_without_html_comments() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("a.md"),
+            "<!-- maintainer note -->\nFirst.\n\n",
+        )
+        .unwrap();
+        std::fs::write(
+            dir.path().join("b.md"),
+            "Second <!-- inline -->part.\n<!--\nmulti\nline\n-->\n",
+        )
+        .unwrap();
+        let pb = Playbook::parse(
+            r#"
+schema = "hive.playbook/1"
+name = "cards"
+[roles.worker]
+card = "role text"
+[[seats]]
+name = "a"
+role = "worker"
+card_files = ["a.md", "b.md"]
+[[seats]]
+name = "b"
+role = "worker"
+"#,
+            dir.path().to_path_buf(),
+        )
+        .unwrap();
+        let a = pb.resolve_seat("a").unwrap();
+        assert_eq!(
+            a.card,
+            Some(CardSource::Files(vec![
+                dir.path().join("a.md"),
+                dir.path().join("b.md")
+            ]))
+        );
+        assert_eq!(a.card.unwrap().read().unwrap(), "First.\n\nSecond part.");
+        let b = pb.resolve_seat("b").unwrap();
+        assert_eq!(b.card.unwrap().read().unwrap(), "role text");
+    }
+
+    #[test]
+    fn strip_html_comments_keeps_an_unclosed_one() {
+        assert_eq!(strip_html_comments("a<!--x-->b<!--y"), "ab<!--y");
+        assert_eq!(strip_html_comments("<!---->"), "");
+    }
+
+    #[test]
+    fn render_launch_fills_mcp_and_env_and_reports_long_values() {
+        let pb = Playbook::parse(
+            r#"
+schema = "hive.playbook/1"
+name = "launch"
+[defaults]
+mcp = [{ name = "b", url = "{base}/{name}", headers = [{ name = "Authorization", value = "Bearer {tok}" }], keep = "{{literal}}" }]
+env = { KEY = "{tok}", ROLE = "{role}" }
+[[seats]]
+name = "a"
+role = "worker"
+"#,
+            PathBuf::from("."),
+        )
+        .unwrap();
+        let mut seat = pb.resolve_seat("a").unwrap();
+        let ctx = Context::new()
+            .set("base", "http://x")
+            .set("tok", "long-secret")
+            .set("name", "a")
+            .set("role", "worker");
+        let roots = BTreeSet::from(["base".to_string(), "tok".to_string()]);
+        let mut used = seat.render_launch(&ctx, &roots);
+        used.sort();
+        assert_eq!(seat.mcp[0]["url"], "http://x/a");
+        assert_eq!(seat.mcp[0]["headers"][0]["value"], "Bearer long-secret");
+        assert_eq!(seat.mcp[0]["keep"], "{literal}");
+        assert_eq!(seat.env["KEY"], "long-secret");
+        assert_eq!(seat.env["ROLE"], "worker");
+        assert_eq!(used, ["http://x", "long-secret"]);
+    }
+
+    #[test]
+    fn flags_accept_bools_numbers_words_braces_and_negation() {
+        let vars: BTreeMap<String, Value> = [
+            ("t", json!(true)),
+            ("f", json!(false)),
+            ("one", json!(1)),
+            ("zero", json!(0)),
+            ("yes", json!("Yes")),
+            ("no", json!("no")),
+            ("obj", json!({"a": 1})),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
+        for (expr, on) in [
+            ("t", true),
+            ("f", false),
+            ("one", true),
+            ("zero", false),
+            ("yes", true),
+            ("{yes}", true),
+            ("no", false),
+            ("obj", false),
+            ("missing", false),
+            ("!missing", true),
+            ("! t", false),
+        ] {
+            assert_eq!(flag_on(&vars, expr), on, "{expr}");
+        }
+    }
 }

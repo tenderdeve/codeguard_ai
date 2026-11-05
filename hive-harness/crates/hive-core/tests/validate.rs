@@ -55,7 +55,7 @@ fn field_not_allowed_for_kind() {
     assert_eq!(
         one("[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\nhost = \"h\"\n"),
         "phases[0] (prompt): field \"host\" not allowed for kind prompt \
-         (allowed: id, seat, seats, roles, prompt, capture, post, width)"
+         (allowed: id, when, seat, seats, roles, prompt, capture, post, width)"
     );
 }
 
@@ -301,4 +301,201 @@ fn card_files_outside_the_playbook_directory_warn() {
             "seats[1] (b): card_file \"/etc/hosts\" is outside the playbook directory",
         ]
     );
+}
+
+#[test]
+fn card_file_and_card_files_together_are_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.md"), "a").unwrap();
+    let pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "t"
+[[seats]]
+name = "a"
+role = "worker"
+card_file = "a.md"
+card_files = ["a.md", "missing.md"]
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap();
+    let errors = hive_core::validate(&pb).errors;
+    assert_eq!(
+        errors,
+        [
+            format!(
+                "seats[0] (a): card_file {} not found",
+                dir.path().join("missing.md").display()
+            ),
+            "seats[0] (a): set card_file or card_files, not both".to_string(),
+        ]
+    );
+}
+
+const OPTIONAL: &str = r#"
+schema = "hive.playbook/1"
+name = "opt"
+[vars]
+skeptic = "no"
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+p = "hello"
+doubt = "doubt it"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+[[phases]]
+kind = "round"
+roles = ["skeptic"]
+prompt = "doubt"
+when = "{skeptic}"
+"#;
+
+fn bound(text: &str, vars: &[(&str, serde_json::Value)]) -> Playbook {
+    Playbook::parse(text, PathBuf::from(".")).unwrap().bind(
+        vars.iter()
+            .map(|(k, v)| (k.to_string(), v.clone()))
+            .collect(),
+    )
+}
+
+#[test]
+fn disabled_seats_and_phases_leave_no_errors_or_warnings() {
+    let off = bound(OPTIONAL, &[]);
+    assert_eq!(off.seats.len(), 1);
+    assert_eq!(off.phases.len(), 1);
+    let report = hive_core::validate(&off);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+    let on = bound(OPTIONAL, &[("skeptic", serde_json::json!("true"))]);
+    assert_eq!(on.seats.len(), 2);
+    assert_eq!(on.phases.len(), 2);
+    assert!(hive_core::validate(&on).is_ok());
+}
+
+#[test]
+fn an_enabled_phase_that_needs_a_disabled_seat_says_so() {
+    let text = OPTIONAL.replace("when = \"{skeptic}\"", "");
+    let errors = hive_core::validate(&bound(&text, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[1] (round): selects no enabled seat (role skeptic has none)"]
+    );
+    let text = format!("{OPTIONAL}[[phases]]\nkind = \"prompt\"\nseat = \"sk\"\nprompt = \"p\"\n");
+    let errors = hive_core::validate(&bound(&text, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[1] (prompt): seat \"sk\" is disabled (when = \"skeptic\")"]
+    );
+}
+
+#[test]
+fn mcp_and_env_templates_must_use_known_variables() {
+    let text = r#"
+schema = "hive.playbook/1"
+name = "launch"
+[vars]
+bridge_url = "http://x"
+[defaults]
+mcp = [{ name = "b", url = "{bridge_url}/{name}", headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
+env = { ROLE = "{role}", LENS = "{lens}", PHASE = "{phase}" }
+[[seats]]
+name = "a"
+role = "worker"
+vars = { lens = "x" }
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#;
+    let errors = hive_core::validate(&bound(text, &[])).errors;
+    assert_eq!(
+        errors,
+        [
+            "seats[0] (a): mcp[0].headers[0].value uses {bridge_token}, which is not defined",
+            "seats[0] (a): env.PHASE uses {phase}, which is not defined",
+        ]
+    );
+    let ok = bound(text, &[("bridge_token", serde_json::json!("t"))]);
+    let errors = hive_core::validate(&ok).errors;
+    assert_eq!(
+        errors,
+        ["seats[0] (a): env.PHASE uses {phase}, which is not defined"]
+    );
+}
+
+const MIXED_ROLES: &str = r#"
+schema = "hive.playbook/1"
+name = "mixed"
+[vars]
+skeptic = "false"
+[[seats]]
+name = "r1"
+role = "reviewer"
+[[seats]]
+name = "r2"
+role = "reviewer"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+review = "Review."
+doubt = "Doubt."
+[[phases]]
+kind = "round"
+roles = ["reviewer", "skeptic"]
+prompt = "review"
+role_prompts = { skeptic = "doubt" }
+"#;
+
+#[test]
+fn a_role_with_no_enabled_seat_is_skipped_in_a_mixed_role_phase() {
+    let off = bound(MIXED_ROLES, &[]);
+    let report = hive_core::validate(&off);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(off.select(&off.phases[0]), ["r1", "r2"]);
+
+    let on = bound(MIXED_ROLES, &[("skeptic", serde_json::json!("true"))]);
+    let report = hive_core::validate(&on);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(on.select(&on.phases[0]), ["r1", "r2", "sk"]);
+}
+
+#[test]
+fn a_phase_left_with_no_seats_or_naming_an_unknown_role_is_an_error() {
+    let only_off = MIXED_ROLES.replace(
+        "roles = [\"reviewer\", \"skeptic\"]",
+        "roles = [\"skeptic\"]",
+    );
+    let errors = hive_core::validate(&bound(&only_off, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[0] (round): selects no enabled seat (role skeptic has none)"]
+    );
+    let unknown = MIXED_ROLES.replace(
+        "roles = [\"reviewer\", \"skeptic\"]",
+        "roles = [\"reviewer\", \"judge\"]",
+    );
+    let errors = hive_core::validate(&bound(&unknown, &[])).errors;
+    assert_eq!(errors, ["phases[0] (round): no seat has role \"judge\""]);
 }

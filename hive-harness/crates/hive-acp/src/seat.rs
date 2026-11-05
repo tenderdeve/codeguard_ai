@@ -85,6 +85,8 @@ pub struct SeatConfig {
     /// model switch.
     pub startup_timeout: Duration,
     pub updates: Option<mpsc::UnboundedSender<SeatUpdate>>,
+    /// Literal values replaced with `[REDACTED]` in the frame log.
+    pub secrets: Vec<String>,
 }
 
 impl SeatConfig {
@@ -99,6 +101,7 @@ impl SeatConfig {
             kill_grace: Duration::from_secs(10),
             startup_timeout: Duration::from_secs(120),
             updates: None,
+            secrets: Vec::new(),
         }
     }
 }
@@ -360,8 +363,9 @@ impl Seat {
             .split_first()
             .ok_or_else(|| spawn_err(std::io::Error::other("empty command")))?;
         std::fs::create_dir_all(&config.log_dir).map_err(spawn_err)?;
-        let log =
-            FrameLog::open(config.log_dir.join(format!("acp-{name}.jsonl"))).map_err(spawn_err)?;
+        let log = FrameLog::open(config.log_dir.join(format!("acp-{name}.jsonl")))
+            .map_err(spawn_err)?
+            .with_secrets(config.secrets.clone());
         let mut child = Command::new(program)
             .args(args)
             .env_clear()

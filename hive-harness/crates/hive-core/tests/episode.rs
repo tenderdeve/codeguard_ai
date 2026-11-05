@@ -1130,3 +1130,280 @@ prompt = "work"
     let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
     assert!(room.contains(r#""seat":"lead","kind":"brief""#));
 }
+
+#[tokio::test]
+async fn run_json_tracks_turns_and_the_open_phase_while_running() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "progress"
+[[seats]]
+name = "w"
+role = "worker"
+[prompts]
+first = "first"
+second = "second"
+[[phases]]
+kind = "prompt"
+id = "one"
+seat = "w"
+prompt = "first"
+[[phases]]
+kind = "prompt"
+id = "two"
+seat = "w"
+prompt = "second"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([(
+        "w",
+        json!([
+            rule("first", echo("ok")),
+            rule("second", json!({"op": "hang"}))
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let stop = CancellationToken::new();
+    let trigger = stop.clone();
+    let file = run_dir.join("run.json");
+    let watcher = tokio::spawn(async move {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while std::time::Instant::now() < deadline {
+            let run: Option<Value> = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|t| serde_json::from_str(&t).ok());
+            if let Some(run) = run
+                && run["seats"]["w"]["turns"] == 1
+                && run["phases"][1]["phase"] == "two"
+            {
+                trigger.cancel();
+                return Some(run);
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        trigger.cancel();
+        None
+    });
+    let summary = hive_core::run(&pb, opts, stop).await.unwrap();
+    let live = watcher
+        .await
+        .unwrap()
+        .expect("run.json showed the first turn");
+    assert_eq!(summary.stop_reason, StopReason::Interrupted);
+    assert_eq!(live["stop_reason"], "running");
+    assert!(live["phases"][1]["ended_at"].is_null());
+    assert_eq!(live["phases"][0]["outcome"], "ok");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_run_can_be_spawned_on_a_multi_threaded_runtime() {
+    let pb = Playbook::parse(
+        "schema = \"hive.playbook/1\"\nname = \"x\"",
+        std::path::PathBuf::from("."),
+    )
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let opts = options(dir.path());
+    let summary = tokio::spawn(async move {
+        hive_core::run(&pb, opts, CancellationToken::new())
+            .await
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+}
+
+#[tokio::test]
+async fn bound_vars_render_into_mcp_env_cards_and_prompts_and_secrets_stay_out_of_records() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("base.md"),
+        "<!-- for maintainers only -->\nBase card.\n",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("extra.md"), "Extra card.").unwrap();
+    let pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "bound"
+[vars]
+skeptic = "false"
+[defaults]
+card_mode = "prompt"
+card_files = ["base.md", "extra.md"]
+mcp = [{ type = "http", name = "bridge", url = "http://127.0.0.1:9/{bridge_path}/{name}",
+         headers = [{ name = "Authorization", value = "Bearer {bridge_token}" },
+                    { name = "X-Desk", value = "{desk_key}" },
+                    { name = "X-Seat", value = "{seatkey.$seat}" }] }]
+env = { DESK_KEY = "{desk_key}", SEAT_ROLE = "{role}" }
+[[seats]]
+name = "ada"
+role = "worker"
+[[seats]]
+name = "ben"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+look = "Look at {facet.$seat}."
+doubt = "Doubt it."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "look"
+[[phases]]
+kind = "prompt"
+seat = "ada"
+prompt = "doubt"
+[[phases]]
+kind = "prompt"
+roles = ["skeptic"]
+prompt = "doubt"
+when = "skeptic"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap()
+    .bind(BTreeMap::from([
+        ("bridge_path".to_string(), json!("pathseg")),
+        ("bridge_token".to_string(), json!("tok-abcdef-123")),
+        ("desk_key".to_string(), json!("q7z")),
+        (
+            "seatkey".to_string(),
+            json!({"ada": "ada-only-secret", "ben": "ben-only-secret"}),
+        ),
+        (
+            "facet".to_string(),
+            json!({"ada": "the parser", "ben": "the cache"}),
+        ),
+    ]));
+    let report = hive_core::validate(&pb);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(pb.seats.len(), 2);
+    assert_eq!(pb.phases.len(), 2);
+    let mut pb = pb;
+    let read = json!({"op": "room", "calls": [{"name": "room_read", "arguments": {"since": 0}}]});
+    let scripts = BTreeMap::from([
+        (
+            "ada",
+            json!([rule("Look", echo("seen")), rule("Doubt", read)]),
+        ),
+        (
+            "ben",
+            json!([rule("Look", post("post", &[], "my key is ben-only-secret"))]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    for seat in &mut pb.seats {
+        let dump = dir.path().join(format!("dump-{}.json", seat.name));
+        let env = &mut seat.settings.env;
+        env.insert("HIVE_FAKE_DUMP".into(), dump.display().to_string());
+        env.insert("HIVE_FAKE_DUMP_ENV".into(), "DESK_KEY,SEAT_ROLE".into());
+    }
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+
+    let dump: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.path().join("dump-ada.json")).unwrap())
+            .unwrap();
+    let bridge = dump["mcpServers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "bridge")
+        .unwrap();
+    assert_eq!(bridge["url"], "http://127.0.0.1:9/pathseg/ada");
+    assert_eq!(
+        bridge["headers"],
+        json!([{"name": "Authorization", "value": "Bearer tok-abcdef-123"},
+               {"name": "X-Desk", "value": "q7z"},
+               {"name": "X-Seat", "value": "ada-only-secret"}])
+    );
+    assert_eq!(
+        dump["env"],
+        json!({"DESK_KEY": "q7z", "SEAT_ROLE": "worker"})
+    );
+
+    let ada = std::fs::read_to_string(run_dir.join("acp-ada.jsonl")).unwrap();
+    let new = ada.lines().find(|l| l.contains("session/new")).unwrap();
+    assert!(new.contains("http://127.0.0.1:9/[REDACTED]/ada"), "{new}");
+    assert!(ada.contains("my key is [REDACTED]"), "ada read ben's post");
+    assert!(ada.contains("Base card.\\n\\nExtra card.\\n\\n---\\n\\nLook at the parser."));
+    assert!(!ada.contains("maintainers"));
+    let ben = std::fs::read_to_string(run_dir.join("acp-ben.jsonl")).unwrap();
+    assert!(ben.contains("Look at the cache."));
+    for file in ["acp-ada.jsonl", "acp-ben.jsonl", "events.jsonl", "run.json"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        for secret in [
+            "tok-abcdef-123",
+            "q7z",
+            "ada-only-secret",
+            "ben-only-secret",
+            "pathseg",
+        ] {
+            assert!(!text.contains(secret), "{file} leaks {secret}");
+        }
+        for line in text.lines().filter(|_| file.ends_with(".jsonl")) {
+            serde_json::from_str::<Value>(line).unwrap();
+        }
+    }
+    assert!(!run_dir.join("acp-sk.jsonl").exists());
+}
+
+#[tokio::test]
+async fn a_run_error_naming_a_secret_is_redacted_in_the_summary_and_run_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "err"
+[defaults]
+mcp = [{ type = "http", name = "bridge", url = "http://h/{bridge_token}" }]
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap()
+    .bind(BTreeMap::from([(
+        "bridge_token".to_string(),
+        json!("tok-in-error-789"),
+    )]));
+    fake_seats(&mut pb, dir.path(), &BTreeMap::new());
+    pb.seats[0]
+        .settings
+        .env
+        .insert("HIVE_FAKE_NEW_ERROR".into(), "1".into());
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Error);
+    let error = summary.error.unwrap();
+    assert!(error.contains("cannot reach"), "{error}");
+    assert!(!error.contains("tok-in-error-789"), "{error}");
+    for file in ["run.json", "events.jsonl", "acp-a.jsonl"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert!(!text.contains("tok-in-error-789"), "{file}: {text}");
+    }
+}

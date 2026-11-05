@@ -66,6 +66,7 @@ pub struct Telemetry {
     pub started_at: SystemTime,
     echo: bool,
     inner: Mutex<Inner>,
+    secrets: Mutex<hive_acp::Secrets>,
 }
 
 impl Telemetry {
@@ -84,6 +85,7 @@ impl Telemetry {
                 timeline: Vec::new(),
                 opened: Vec::new(),
             }),
+            secrets: Mutex::new(hive_acp::Secrets::default()),
         })
     }
 
@@ -102,7 +104,7 @@ impl Telemetry {
             Value::Null => Map::new(),
             other => Map::from_iter([("value".to_string(), other)]),
         };
-        let row = json!({
+        let mut row = json!({
             "v": EVENTS_VERSION,
             "ts": rfc3339(SystemTime::now()),
             "t": (self.elapsed() * 10.0).round() / 10.0,
@@ -111,6 +113,7 @@ impl Telemetry {
             "event": event,
             "fields": fields,
         });
+        self.redact_json(&mut row);
         let mut line = row.to_string();
         if self.echo {
             let short: String = line.chars().take(300).collect();
@@ -118,6 +121,39 @@ impl Telemetry {
         }
         line.push('\n');
         let _ = self.lock().events.write_all(line.as_bytes());
+    }
+
+    fn secrets(&self) -> hive_acp::Secrets {
+        self.secrets
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Every registered secret, longest first.
+    pub fn secret_values(&self) -> Vec<String> {
+        self.secrets().values().to_vec()
+    }
+
+    /// `text` with every registered secret replaced.
+    pub fn redact(&self, text: &str) -> String {
+        self.secrets().redact_text(text)
+    }
+
+    /// Redacts registered secrets inside the string values of `value`.
+    pub fn redact_json(&self, value: &mut Value) {
+        self.secrets().redact_json(value);
+    }
+
+    /// Values to redact from every later event row.
+    pub fn add_secrets(&self, values: &[String]) {
+        let mut secrets = self.secrets.lock().unwrap_or_else(|e| e.into_inner());
+        let all = secrets
+            .values()
+            .iter()
+            .cloned()
+            .chain(values.iter().cloned());
+        *secrets = hive_acp::Secrets::new(all.collect::<Vec<_>>());
     }
 
     pub fn phase_start(&self, phase: &str, kind: &str) {
@@ -174,5 +210,39 @@ impl Telemetry {
         if let Ok(text) = serde_json::to_string_pretty(&timeline) {
             let _ = std::fs::write(self.dir.join("timeline.json"), text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn event_rows_stay_valid_json_with_numeric_and_key_like_secrets() {
+        let dir = tempfile::tempdir().unwrap();
+        let tel = Telemetry::open(dir.path(), false).unwrap();
+        tel.add_secrets(&[
+            "200000".into(),
+            "fields".into(),
+            "abcdef".into(),
+            "abcdefgh".into(),
+        ]);
+        tel.event(
+            "p",
+            Some("s"),
+            "turn",
+            json!({"tokens": 200000, "reply": "abcdefgh 200000"}),
+        );
+        let text = std::fs::read_to_string(dir.path().join("events.jsonl")).unwrap();
+        let row: Value =
+            serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{e}: {text}"));
+        assert_eq!(row["fields"]["tokens"], 200000);
+        assert_eq!(row["fields"]["reply"], "[REDACTED] [REDACTED]");
+        let mut doc = json!({"workspace": "/w", "n": 200000, "e": "x abcdef"});
+        tel.redact_json(&mut doc);
+        assert_eq!(
+            doc,
+            json!({"workspace": "/w", "n": 200000, "e": "x [REDACTED]"})
+        );
     }
 }

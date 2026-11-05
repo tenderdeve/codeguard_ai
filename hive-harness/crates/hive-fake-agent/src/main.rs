@@ -20,6 +20,11 @@
 //! With `HIVE_FAKE_IGNORE=<method>` in its environment the agent never answers
 //! that method.
 //!
+//! With `HIVE_FAKE_DUMP=<file>` it writes `{"mcpServers", "env"}` to that file
+//! on `session/new`, `env` holding the variables named in the comma-separated
+//! `HIVE_FAKE_DUMP_ENV`. With `HIVE_FAKE_NEW_ERROR` set, `session/new` fails
+//! with a message naming the last MCP server's URL.
+//!
 //! With `HIVE_FAKE_SCRIPT=<file>` a prompt that is not itself a JSON script is
 //! matched against the rules in that file, a JSON array of
 //! `{"match": <substring>, "times": <n>?, "script": <op>}`. The first rule whose
@@ -246,6 +251,27 @@ fn handle(state: &Shared, out: &Out, message: Value) {
                     .and_then(Value::as_array)
                     .cloned()
                     .unwrap_or_default();
+            }
+            if let Ok(path) = std::env::var("HIVE_FAKE_DUMP") {
+                let env: serde_json::Map<String, Value> = std::env::var("HIVE_FAKE_DUMP_ENV")
+                    .unwrap_or_default()
+                    .split(',')
+                    .filter_map(|k| std::env::var(k).ok().map(|v| (k.to_string(), json!(v))))
+                    .collect();
+                let dump = json!({"mcpServers": params.get("mcpServers"), "env": env});
+                let _ = std::fs::write(path, dump.to_string());
+            }
+            if std::env::var_os("HIVE_FAKE_NEW_ERROR").is_some() {
+                let url = params
+                    .get("mcpServers")
+                    .and_then(Value::as_array)
+                    .and_then(|servers| servers.last())
+                    .and_then(|server| server.get("url"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("none");
+                out.send(json!({"jsonrpc": "2.0", "id": id,
+                    "error": {"code": -32000, "message": format!("cannot reach {url}")}}));
+                return;
             }
             let mut response = session_response(&session_id);
             response["echoMeta"] = params.get("_meta").cloned().unwrap_or(Value::Null);

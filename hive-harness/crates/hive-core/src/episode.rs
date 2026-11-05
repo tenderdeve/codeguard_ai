@@ -35,7 +35,7 @@ pub struct RunOptions {
     /// Replaces the playbook's `brief` when set.
     pub brief: Option<String>,
     /// Added to (and overriding) the playbook's `[vars]`.
-    pub vars: BTreeMap<String, String>,
+    pub vars: BTreeMap<String, Value>,
     /// Echo each event to stderr.
     pub echo: bool,
     /// Once cancelled, seats still closing are killed at once instead of
@@ -150,6 +150,8 @@ struct Episode<'a> {
     vars: Mutex<BTreeMap<String, Value>>,
     ledger: Mutex<Option<(LedgerSpec, Vec<Value>)>>,
     report: Mutex<Option<(String, PathBuf, String)>>,
+    /// Variables whose values are secrets once rendered into `mcp`/`env`.
+    secret_roots: BTreeSet<String>,
 }
 
 /// Runs `playbook` to completion, until `stop` is cancelled, or until a
@@ -200,7 +202,7 @@ pub async fn run(
         .vars
         .iter()
         .chain(&opts.vars)
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+        .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     vars.insert("brief".into(), Value::String(brief.clone()));
     vars.insert(
@@ -209,6 +211,8 @@ pub async fn run(
     );
     vars.insert("playbook".into(), Value::String(pb.name.clone()));
     vars.insert("roster".into(), pb.roster());
+    let secret_roots: BTreeSet<String> = pb.bound.iter().chain(opts.vars.keys()).cloned().collect();
+    tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
     let episode = Episode {
         pb,
         dir: dir.clone(),
@@ -219,6 +223,7 @@ pub async fn run(
         vars: Mutex::new(vars),
         ledger: Mutex::new(None),
         report: Mutex::new(None),
+        secret_roots,
         opts,
     };
     episode.write_run_json(StopReason::Running, None, None);
@@ -242,7 +247,7 @@ pub async fn run(
     };
     let (reason, error) = match outcome {
         Ok(()) => (StopReason::Completed, None),
-        Err((reason, error)) => (reason, error),
+        Err((reason, error)) => (reason, error.map(|e| episode.tel.redact(&e))),
     };
     if reason == StopReason::Interrupted {
         episode.tel.event("", None, "interrupted", Value::Null);
@@ -279,6 +284,7 @@ impl Episode<'_> {
             let id = self.pb.phase_id(i);
             lock(&self.vars).insert("phase".into(), Value::String(id.clone()));
             self.tel.phase_start(&id, &phase.kind);
+            self.write_run_json(StopReason::Running, None, None);
             let outcome = match phase.kind.as_str() {
                 "prompt" => self.prompt_phase(&id, phase).await,
                 "blind" => self.blind_phase(&id, phase).await,
@@ -314,10 +320,15 @@ impl Episode<'_> {
     }
 
     async fn open(&self, slot: &Slot) -> Result<(), String> {
-        let s = &slot.seat;
+        let mut launch = slot.seat.clone();
+        let secrets =
+            launch.render_launch(&self.seat_ctx(&launch.name, &[], None), &self.secret_roots);
+        self.tel.add_secrets(&secrets);
+        let s = &launch;
         let run = &self.pb.defaults.run;
         let mut config = SeatConfig::new(&s.name, s.launch.argv(), &self.dir);
         config.env = s.env.clone();
+        config.secrets = self.tel.secret_values();
         config.cancel_grace = secs(run.cancel_grace.unwrap_or(30.0));
         config.kill_grace = secs(run.kill_grace.unwrap_or(10.0));
         config.startup_timeout = secs(run.startup_timeout.unwrap_or(120.0));
@@ -586,6 +597,7 @@ impl Episode<'_> {
                 "reply": preview(&reply),
             }),
         );
+        self.write_run_json(StopReason::Running, None, None);
         if dead {
             if let Some(seat) = guard.take() {
                 seat.close().await;
@@ -647,13 +659,15 @@ impl Episode<'_> {
             .unwrap_or_default()
     }
 
-    async fn each<'s, F, Fut>(&self, names: &'s [String], width: Option<usize>, f: F)
+    /// Runs `turns`, at most `width` at a time. Takes the futures already
+    /// built so no closure is held across the await, which keeps the run
+    /// future `Send`.
+    async fn each<Fut>(&self, turns: Vec<Fut>, width: Option<usize>)
     where
-        F: Fn(&'s String) -> Fut,
         Fut: Future<Output = ()>,
     {
-        let width = width.unwrap_or(names.len()).max(1);
-        stream::iter(names.iter().map(f))
+        let width = width.unwrap_or(turns.len()).max(1);
+        stream::iter(turns)
             .buffer_unordered(width)
             .collect::<Vec<()>>()
             .await;
@@ -664,7 +678,7 @@ impl Episode<'_> {
     async fn prompt_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
         let seats = &self.pb.select(phase);
         let prompt = phase.prompt.as_deref().unwrap_or_default();
-        self.each(seats, phase.width, |name| async move {
+        let turns = seats.iter().map(|name| async move {
             let text = self.render(prompt, &self.seat_ctx(name, seats, None));
             let reply = self.turn(id, name, &text).await.text;
             if let Some(kind) = &phase.post
@@ -685,8 +699,8 @@ impl Episode<'_> {
                 );
                 lock(&self.vars).insert(var.clone(), value);
             }
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         Ok("ok")
     }
 
@@ -702,15 +716,15 @@ impl Episode<'_> {
             .map_err(|e| format!("room: {e}"))?;
         let prompt = phase.prompt.as_deref().unwrap_or_default();
         let peers = &seats;
-        self.each(peers, phase.width, |name| async move {
+        let turns = peers.iter().map(|name| async move {
             let text = self.render(prompt, &self.seat_ctx(name, peers, None));
             self.turn(id, name, &text).await;
             for follow in &phase.followups {
                 let text = self.render(follow, &self.seat_ctx(name, peers, None));
                 self.turn(id, name, &text).await;
             }
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         self.room.reveal().map_err(|e| format!("room: {e}"))?;
         let posted = self.room.posted_seats();
         let silent: Vec<&String> = seats.iter().filter(|s| !posted.contains(*s)).collect();
@@ -735,7 +749,7 @@ impl Episode<'_> {
             return Ok("skipped");
         }
         let peers = &seats;
-        self.each(peers, phase.width, |name| async move {
+        let turns = peers.iter().map(|name| async move {
             let role = &self.slot(name).seat.role;
             let prompt = phase
                 .role_prompts
@@ -745,8 +759,8 @@ impl Episode<'_> {
                 .unwrap_or_default();
             let text = self.render(prompt, &self.seat_ctx(name, peers, None));
             self.turn(id, name, &text).await;
-        })
-        .await;
+        });
+        self.each(turns.collect(), phase.width).await;
         self.tel.event(
             id,
             None,
@@ -1114,8 +1128,15 @@ impl Episode<'_> {
                 "report": report,
             },
         });
+        let mut doc = doc;
+        self.tel.redact_json(&mut doc);
         let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
-        let _ = std::fs::write(self.dir.join("run.json"), text);
+        static WRITES: AtomicU64 = AtomicU64::new(0);
+        let n = WRITES.fetch_add(1, Ordering::Relaxed);
+        let tmp = self.dir.join(format!(".run.json.{n}.tmp"));
+        if std::fs::write(&tmp, text).is_ok() {
+            let _ = std::fs::rename(&tmp, self.dir.join("run.json"));
+        }
     }
 }
 

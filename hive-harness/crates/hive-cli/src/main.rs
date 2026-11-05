@@ -1,15 +1,16 @@
-//! `hive`: validate, dry-run and run multi-agent playbooks.
+//! `hive`: validate, dry-run, run and serve multi-agent playbooks.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 use hive_core::{DryRunOptions, Playbook, RunOptions, StopReason, Validation};
+use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Parser)]
-#[command(name = "hive", version, about = "Run multi-agent playbooks over ACP")]
+#[command(name = "hive", about = "Run multi-agent playbooks over ACP")]
 struct Cli {
     #[command(subcommand)]
     command: Command,
@@ -18,7 +19,11 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Check a playbook: schema, seats, phase references and template variables.
-    Validate { playbook: PathBuf },
+    Validate {
+        playbook: PathBuf,
+        #[command(flatten)]
+        vars: VarArgs,
+    },
     /// Print the resolved seats and every prompt, without starting any agent.
     DryRun {
         playbook: PathBuf,
@@ -27,9 +32,8 @@ enum Command {
         /// Replaces the playbook's brief.
         #[arg(long)]
         brief: Option<String>,
-        /// Extra template variable, KEY=VALUE (repeatable).
-        #[arg(long = "var", value_parser = parse_var)]
-        vars: Vec<(String, String)>,
+        #[command(flatten)]
+        vars: VarArgs,
     },
     /// Run a playbook against a workspace.
     Run {
@@ -40,9 +44,8 @@ enum Command {
         /// Replaces the playbook's brief.
         #[arg(long)]
         brief: Option<String>,
-        /// Extra template variable, KEY=VALUE (repeatable).
-        #[arg(long = "var", value_parser = parse_var)]
-        vars: Vec<(String, String)>,
+        #[command(flatten)]
+        vars: VarArgs,
         /// Runs go to <out>/<UTC stamp>-<playbook name>.
         #[arg(long, default_value = "runs")]
         out: PathBuf,
@@ -53,6 +56,57 @@ enum Command {
         #[arg(long)]
         quiet: bool,
     },
+    /// Serve an MCP endpoint (streamable HTTP) that lists playbooks and
+    /// starts, watches and cancels runs.
+    ServeMcp {
+        /// Directory searched for playbooks (repeatable); only these can be run.
+        #[arg(long = "playbooks", required = true)]
+        playbooks: Vec<PathBuf>,
+        /// Run directories go here; existing ones are indexed at startup.
+        #[arg(long, default_value = "runs")]
+        out: PathBuf,
+        /// Refuse workspaces outside this directory; relative workspaces resolve under it.
+        #[arg(long)]
+        workspace_root: Option<PathBuf>,
+        /// Runs allowed at the same time.
+        #[arg(long, default_value_t = 1)]
+        max_concurrent: usize,
+        #[arg(long, default_value = "127.0.0.1")]
+        bind: std::net::IpAddr,
+        #[arg(long, default_value_t = hive_serve::DEFAULT_PORT)]
+        port: u16,
+        /// Bearer token clients must send (at least 16 characters).
+        #[arg(long, env = "HIVE_SERVE_TOKEN", hide_env_values = true)]
+        token: Option<String>,
+        /// Extra Host header value to accept besides loopback (repeatable).
+        #[arg(long = "allow-host")]
+        allowed_hosts: Vec<String>,
+        /// Browser Origin to accept, e.g. http://localhost:3000 (repeatable);
+        /// any other Origin is refused.
+        #[arg(long = "allow-origin")]
+        allowed_origins: Vec<String>,
+    },
+}
+
+#[derive(clap::Args)]
+struct VarArgs {
+    /// Template variable or flag, KEY=VALUE (repeatable); wins over --var-file.
+    #[arg(long = "var", value_parser = parse_var)]
+    vars: Vec<(String, String)>,
+    /// TOML or JSON table of variables (strings or tables), readable only by you.
+    #[arg(long = "var-file")]
+    var_file: Option<PathBuf>,
+}
+
+impl VarArgs {
+    fn collect(self) -> Result<BTreeMap<String, Value>, String> {
+        let mut vars = match &self.var_file {
+            Some(path) => hive_core::load_var_file(path)?,
+            None => BTreeMap::new(),
+        };
+        vars.extend(self.vars.into_iter().map(|(k, v)| (k, Value::String(v))));
+        Ok(vars)
+    }
 }
 
 fn parse_var(text: &str) -> Result<(String, String), String> {
@@ -62,11 +116,19 @@ fn parse_var(text: &str) -> Result<(String, String), String> {
     Ok((k.trim().to_string(), v.to_string()))
 }
 
-fn load(path: &Path) -> Result<(Playbook, Validation), ExitCode> {
-    let playbook = Playbook::load(path).map_err(|e| {
+/// Loads `path`, binds `vars` (dropping seats and phases whose `when` flag
+/// is off) and validates the result.
+fn load(path: &Path, vars: VarArgs) -> Result<(Playbook, Validation), ExitCode> {
+    let vars = vars.collect().map_err(|e| {
         eprintln!("error: {e}");
         ExitCode::from(2)
     })?;
+    let playbook = Playbook::load(path)
+        .map_err(|e| {
+            eprintln!("error: {e}");
+            ExitCode::from(2)
+        })?
+        .bind(vars);
     let report = hive_core::validate(&playbook);
     for warning in &report.warnings {
         eprintln!("warning: {warning}");
@@ -84,9 +146,18 @@ fn load(path: &Path) -> Result<(Playbook, Validation), ExitCode> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let version: &'static str = Box::leak(
+        format!(
+            "{} ({})",
+            env!("CARGO_PKG_VERSION"),
+            hive_core::telemetry::GIT_REV
+        )
+        .into_boxed_str(),
+    );
+    let matches = Cli::command().version(version).get_matches();
+    let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
     match cli.command {
-        Command::Validate { playbook } => match load(&playbook) {
+        Command::Validate { playbook, vars } => match load(&playbook, vars) {
             Ok((pb, _)) => {
                 println!(
                     "ok: {} ({} seats, {} phases)",
@@ -103,9 +174,8 @@ async fn main() -> ExitCode {
             workspace,
             brief,
             vars,
-        } => match load(&playbook) {
+        } => match load(&playbook, vars) {
             Ok((pb, _)) => {
-                let vars: BTreeMap<String, String> = vars.into_iter().collect();
                 print!(
                     "{}",
                     hive_core::dry_run(
@@ -113,7 +183,7 @@ async fn main() -> ExitCode {
                         &DryRunOptions {
                             workspace: workspace.as_deref(),
                             brief: brief.as_deref(),
-                            vars: &vars,
+                            vars: &BTreeMap::new(),
                         }
                     )
                 );
@@ -130,7 +200,7 @@ async fn main() -> ExitCode {
             run_dir,
             quiet,
         } => {
-            let (pb, _) = match load(&playbook) {
+            let (pb, _) = match load(&playbook, vars) {
                 Ok(loaded) => loaded,
                 Err(code) => return code,
             };
@@ -149,13 +219,66 @@ async fn main() -> ExitCode {
                 workspace,
                 run_dir,
                 brief,
-                vars: vars.into_iter().collect(),
+                vars: BTreeMap::new(),
                 echo: !quiet,
                 force: CancellationToken::new(),
             };
             run(&pb, options).await
         }
+        Command::ServeMcp {
+            playbooks,
+            out,
+            workspace_root,
+            max_concurrent,
+            bind,
+            port,
+            token,
+            allowed_hosts,
+            allowed_origins,
+        } => {
+            let config = hive_serve::ServeConfig {
+                playbooks,
+                out,
+                workspace_root,
+                max_concurrent,
+            };
+            let listen = hive_serve::ListenConfig {
+                bind,
+                port,
+                token: token.unwrap_or_default(),
+                allowed_hosts,
+                allowed_origins,
+            };
+            serve(config, listen).await
+        }
     }
+}
+
+/// Serves until the first signal, then stops every run cleanly; a second
+/// signal kills seats that are still closing.
+async fn serve(config: hive_serve::ServeConfig, listen: hive_serve::ListenConfig) -> ExitCode {
+    let stop = CancellationToken::new();
+    let force = CancellationToken::new();
+    watch_signals(stop.clone(), force.clone());
+    let server = match hive_serve::HiveServer::bind(config, listen).await {
+        Ok(server) => server,
+        Err(err) => {
+            eprintln!("error: {err}");
+            return ExitCode::from(2);
+        }
+    };
+    println!("hive serve-mcp: {}", server.url());
+    let indexed = server.runs().run_ids().len();
+    if indexed > 0 {
+        eprintln!("hive: indexed {indexed} earlier run(s)");
+    }
+    stop.cancelled().await;
+    let live = server.runs().running();
+    if live > 0 {
+        eprintln!("hive: stopping {live} run(s)");
+    }
+    server.shutdown(force).await;
+    ExitCode::SUCCESS
 }
 
 /// The first SIGINT, SIGTERM, SIGHUP or SIGQUIT stops the run cleanly; a

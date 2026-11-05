@@ -315,3 +315,335 @@ prompt = "work"
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["stop_reason"], "interrupted");
 }
+
+#[test]
+fn at_null_reaches_dry_run_and_session_new_as_null() {
+    let dir = tempfile::tempdir().unwrap();
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "nulls"
+[defaults]
+command = [{fake:?}]
+meta = {{ claudeCode = {{ options = {{ extraArgs = {{ strict-mcp-config = "@null", tag = "@@null" }} }} }} }}
+[[seats]]
+name = "solo"
+role = "worker"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "solo"
+prompt = "p"
+"#,
+            fake = fake_agent().display().to_string(),
+        ),
+    )
+    .unwrap();
+    let validate = Command::new(HIVE)
+        .arg("validate")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    assert!(
+        validate.status.success(),
+        "{}",
+        String::from_utf8_lossy(&validate.stderr)
+    );
+    let dry = Command::new(HIVE)
+        .arg("dry-run")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    let dry = String::from_utf8(dry.stdout).unwrap();
+    assert!(
+        dry.contains(r#""extraArgs":{"strict-mcp-config":null,"tag":"@null"}"#),
+        "{dry}"
+    );
+
+    let run_dir = dir.path().join("run");
+    let status = Command::new(HIVE)
+        .arg("run")
+        .arg(&playbook)
+        .arg("--workspace")
+        .arg(dir.path())
+        .arg("--run-dir")
+        .arg(&run_dir)
+        .arg("--quiet")
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let log = std::fs::read_to_string(run_dir.join("acp-solo.jsonl")).unwrap();
+    let session_new = log
+        .lines()
+        .find(|l| l.contains("session/new"))
+        .expect("session/new frame");
+    assert!(
+        session_new.contains(r#""strict-mcp-config":null"#),
+        "{session_new}"
+    );
+}
+
+#[test]
+fn serve_mcp_refuses_to_start_without_a_token() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = Command::new(HIVE)
+        .args(["serve-mcp", "--port", "0", "--playbooks"])
+        .arg(dir.path())
+        .arg("--out")
+        .arg(dir.path().join("runs"))
+        .env_remove("HIVE_SERVE_TOKEN")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("bearer token is required"), "{stderr}");
+}
+
+async fn call_tool(url: &str, token: &str, name: &str, args: Value) -> Value {
+    let reply: Value = reqwest::Client::new()
+        .post(url)
+        .header("Accept", "application/json, text/event-stream")
+        .header("Authorization", format!("Bearer {token}"))
+        .json(
+            &serde_json::json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                                  "params": {"name": name, "arguments": args}}),
+        )
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+    assert_ne!(reply["result"]["isError"], true, "{text}");
+    serde_json::from_str(text).unwrap()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ctrl_c_on_serve_mcp_stops_live_runs_and_their_seats() {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let books = dir.path().join("books");
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(work.join("ws")).unwrap();
+    let rules = books.join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"[{"match": "work", "script": {"op": "grandchild"}}]"#,
+    )
+    .unwrap();
+    std::fs::write(
+        books.join("busy.toml"),
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "busy"
+[defaults]
+command = [{fake:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?} }}
+kill_grace = 1
+[[seats]]
+name = "busy"
+role = "worker"
+[prompts]
+work = "work"
+[[phases]]
+kind = "prompt"
+seat = "busy"
+prompt = "work"
+"#,
+            fake = fake_agent().display().to_string(),
+            rules = rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let token = "cli-test-token-0123456789";
+    let mut child = Command::new(HIVE)
+        .args(["serve-mcp", "--port", "0", "--playbooks"])
+        .arg(&books)
+        .arg("--out")
+        .arg(dir.path().join("runs"))
+        .arg("--workspace-root")
+        .arg(&work)
+        .env("HIVE_SERVE_TOKEN", token)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line
+        .trim()
+        .strip_prefix("hive serve-mcp: ")
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_string();
+
+    let started = call_tool(
+        &url,
+        token,
+        "run_start",
+        serde_json::json!({"playbook": "busy", "workspace": "ws"}),
+    )
+    .await;
+    let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    let grandchild: i32 = wait_for(Duration::from_secs(20), || {
+        let log = std::fs::read_to_string(run_dir.join("acp-busy.jsonl")).ok()?;
+        let tail = log.split("pid=").nth(1)?;
+        tail.chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>()
+            .parse()
+            .ok()
+    })
+    .expect("seat started its grandchild");
+    let status = call_tool(
+        &url,
+        token,
+        "run_status",
+        serde_json::json!({"run_id": started["run_id"]}),
+    )
+    .await;
+    assert_eq!(status["running"], true);
+    let seat: i32 = std::fs::read_to_string(run_dir.join("events.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap())
+        .find(|e| e["event"] == "seat_open")
+        .map(|e| e["fields"]["pid"].as_i64().unwrap() as i32)
+        .unwrap();
+
+    // SAFETY: sends SIGINT to the hive process this test spawned.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let exit = wait_for(Duration::from_secs(15), || child.try_wait().unwrap())
+        .expect("serve-mcp exits after SIGINT");
+    assert!(exit.success(), "{exit:?}");
+    assert!(
+        wait_for(Duration::from_secs(5), || (!alive(seat)
+            && !alive(grandchild))
+        .then_some(()))
+        .is_some(),
+        "seat or grandchild left running"
+    );
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["stop_reason"], "interrupted");
+}
+
+#[test]
+fn version_prints_the_git_rev_it_was_built_from() {
+    let out = Command::new(HIVE).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    let text = String::from_utf8(out.stdout).unwrap();
+    let head = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(root())
+        .output()
+        .unwrap();
+    let head = String::from_utf8(head.stdout).unwrap();
+    let rev = text
+        .trim()
+        .strip_prefix(concat!("hive ", env!("CARGO_PKG_VERSION"), " ("))
+        .and_then(|rest| rest.strip_suffix(')'))
+        .unwrap_or_else(|| panic!("{text}"));
+    let rev = rev.strip_suffix("-dirty").unwrap_or(rev);
+    assert_eq!(rev, head.trim(), "{text}");
+}
+
+#[cfg(unix)]
+#[test]
+fn var_files_feed_tables_and_flags_and_must_be_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        r#"
+schema = "hive.playbook/1"
+name = "vf"
+[vars]
+skeptic = "false"
+[defaults]
+mcp = [{ name = "bridge", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
+[[seats]]
+name = "ada"
+role = "worker"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+look = "Look at {facet.$seat}."
+doubt = "Doubt."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "look"
+[[phases]]
+kind = "prompt"
+seat = "sk"
+prompt = "doubt"
+when = "skeptic"
+"#,
+    )
+    .unwrap();
+    let vars = dir.path().join("vars.toml");
+    std::fs::write(
+        &vars,
+        "bridge_url = \"http://127.0.0.1:9/mcp\"\nbridge_token = \"tok-0123456789\"\n[facet]\nada = \"the parser\"\n",
+    )
+    .unwrap();
+    let hive = |extra: &[&str]| {
+        Command::new(HIVE)
+            .arg("dry-run")
+            .arg(&playbook)
+            .arg("--var-file")
+            .arg(&vars)
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    std::fs::set_permissions(&vars, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let open = hive(&[]);
+    assert_eq!(open.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&open.stderr).contains("chmod 600"));
+
+    std::fs::set_permissions(&vars, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let off = hive(&[]);
+    assert!(
+        off.status.success(),
+        "{}",
+        String::from_utf8_lossy(&off.stderr)
+    );
+    let text = String::from_utf8(off.stdout).unwrap();
+    assert!(text.contains("Look at the parser."), "{text}");
+    assert!(text.contains("(sk disabled: when = \"skeptic\")"), "{text}");
+    assert!(text.contains("(disabled) prompt"), "{text}");
+    assert!(!text.contains("tok-0123456789"), "{text}");
+
+    let on = hive(&["--var", "skeptic=true"]);
+    let text = String::from_utf8(on.stdout).unwrap();
+    assert!(text.contains("  sk role=skeptic"), "{text}");
+    assert!(!text.contains("disabled"), "{text}");
+
+    let missing = Command::new(HIVE)
+        .arg("validate")
+        .arg(&playbook)
+        .output()
+        .unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        stderr.contains("mcp[0].url uses {bridge_url}, which is not defined"),
+        "{stderr}"
+    );
+}
