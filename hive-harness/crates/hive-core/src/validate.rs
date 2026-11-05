@@ -281,14 +281,30 @@ fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validati
                 .push(format!("{at}: seat {name:?} is not a seat")),
         }
     }
+    let mut off_roles: Vec<&str> = Vec::new();
     for role in &phase.roles {
-        if !pb.seats.iter().any(|s| &s.role == role) {
-            let off = pb.disabled_seats.iter().any(|s| &s.role == role);
-            let why = if off { " enabled" } else { "" };
-            out.errors
-                .push(format!("{at}: no{why} seat has role {role:?}"));
+        if pb.seats.iter().any(|s| &s.role == role) {
+            continue;
+        }
+        if disabled_role(pb, role) {
+            off_roles.push(role);
+        } else {
+            out.errors.push(format!("{at}: no seat has role {role:?}"));
         }
     }
+    if !off_roles.is_empty() && pb.select(phase).is_empty() {
+        let which = match off_roles.as_slice() {
+            [one] => format!("role {one} has none"),
+            many => format!("roles {} have none", many.join(", ")),
+        };
+        out.errors
+            .push(format!("{at}: selects no enabled seat ({which})"));
+    }
+}
+
+/// True when every seat of `role` was dropped by a `when` flag.
+fn disabled_role(pb: &Playbook, role: &str) -> bool {
+    !pb.seats.iter().any(|s| s.role == role) && pb.disabled_seats.iter().any(|s| s.role == role)
 }
 
 fn require(at: &str, field: &str, value: bool, out: &mut Validation) {
@@ -425,9 +441,11 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                         .cloned()
                         .collect();
                     if of_role.is_empty() {
-                        out.warnings.push(format!(
-                            "{at}: role_prompts.{role}: no selected seat has this role"
-                        ));
+                        if !disabled_role(pb, role) {
+                            out.warnings.push(format!(
+                                "{at}: role_prompts.{role}: no selected seat has this role"
+                            ));
+                        }
                     } else {
                         scope.check(out, &at, &format!("role_prompts.{role}"), p, &of_role, &[]);
                     }
@@ -468,7 +486,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     out.errors
                         .push(format!("{at}: max_ticks must be at least 1"));
                 }
-                if seats.is_empty() {
+                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
                     out.errors
                         .push(format!("{at}: select speakers with `seats` or `roles`"));
                 }
@@ -502,8 +520,10 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                         .cloned()
                         .collect();
                     if of_role.is_empty() {
-                        out.warnings
-                            .push(format!("{at}: role_extra.{role}: no speaker has this role"));
+                        if !disabled_role(pb, role) {
+                            out.warnings
+                                .push(format!("{at}: role_extra.{role}: no speaker has this role"));
+                        }
                     } else {
                         scope.check(
                             out,
