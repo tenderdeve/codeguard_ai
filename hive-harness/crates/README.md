@@ -54,23 +54,28 @@ result. Elsewhere (`env`, `vars`, prompts) `"@null"` stays a string.
     meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
 
 Variables come from `[vars]`, then `--var-file <file>` (TOML or JSON; values are
-strings or tables; refused on unix if group or others can read it, so secrets never
-need the command line), then `--var k=v`. A table var serves per-seat lookups such as
+strings, tables, or flags and numbers kept as strings; refused on unix if group or
+others can read it, so secrets never need the command line), then `--var k=v`. A table var serves per-seat lookups such as
 `{facet.$seat}`. String values in `mcp` entries and `env` values are templates too,
 rendered at seat launch from the globals, the seat's vars and `{name}`/`{role}`/`{model}`:
 
     mcp = [{ type = "http", name = "bridge", url = "{bridge_url}",
              headers = [{ name = "Authorization", value = "Bearer {bridge_token}" }] }]
 
-An unknown variable there is a validation error. Values substituted for non-built-in
-variables (6+ characters) are redacted from `acp-*.jsonl`, `events.jsonl` and
-`run.json`; dry-run prints only mcp names and env keys.
+An unknown variable there is a validation error. Values that run-time vars (var file,
+`--var`, a serve client) put into any seat's `mcp` or `env` are secrets at any length:
+all of them are registered before the first event and redacted inside string values
+(never keys or numbers, so every row stays valid JSON; longest first) in every
+`acp-*.jsonl`, `events.jsonl`, `run.json` and the run's error. Playbook `[vars]` are
+not secrets. Dry-run prints only mcp names and env keys.
 
 `when = "flag"` on a seat or phase (also `"{flag}"`, `"!flag"`) keeps it only when the
-variable is on (`true`, a non-zero number, or `true`/`yes`/`on`/`1`). Dropped seats and
-phases are listed by dry-run; a role whose seats are all off, and prompts only off
-phases use, do not fail or warn, but an enabled phase that needs an off seat is an
-error. `card_files = ["a.md", "b.md"]` joins files with a blank line in order; the
+variable is on (`true`, a non-zero number, or `true`/`yes`/`on`/`1`); a flag that names
+no variable is a warning and reads as off. Dropped seats and phases are listed by
+dry-run. A phase's `roles` may include roles whose seats are all off: they are skipped
+(as are their `role_prompts`/`role_extra`), and prompts only off phases use do not
+warn. It is an error when a phase ends up selecting no seat, names a seat that is
+off, or names a role no seat has. `card_files = ["a.md", "b.md"]` joins files with a blank line in order; the
 most specific layer that sets `card`, `card_files` or `card_file` wins, and `<!-- -->`
 comments are stripped from every card before it is sent.
 
@@ -106,7 +111,10 @@ turns, cost and the open phase while a run is going.
 A streamable HTTP MCP endpoint at `http://127.0.0.1:8930/mcp` (stateless, JSON
 responses). It will not start without a bearer token (`--token` or
 `HIVE_SERVE_TOKEN`, 16+ characters); a missing or wrong token gets 401. rmcp's Host
-check is on: loopback names plus each `--allow-host`. A desk connects with:
+check is on (loopback names plus each `--allow-host`) and so is the Origin check: a
+request with an `Origin` header gets 403 unless it is listed with `--allow-origin`;
+non-browser clients send none. `Bearer` matches in any case. Binding a non-loopback
+address needs `--workspace-root`. A desk connects with:
 
     [[mcp_server]]
     name = "hive"
@@ -120,18 +128,29 @@ or, as a `session/new.mcpServers` entry,
 | Tool | Arguments | Returns |
 |---|---|---|
 | `playbook_list` | — | JSON list: `name`, `path`, `description`, `seats`, `phases`, `valid` (or `error`) for every `*.toml` declaring `hive.playbook/1` under the roots, 3 levels deep |
-| `playbook_validate` | `playbook` (name, or path under a root) | `{name, path, ok, errors, warnings}` |
+| `playbook_validate` | `playbook` (name, or path under a root), `vars?` | `{name, path, ok, errors, warnings}` with the vars bound and client-var rules applied |
 | `run_start` | `playbook`, `workspace`, `brief?`, `vars?` (object: strings, flags, tables) | `{run_id, run_dir}`; the run goes on in the background |
 | `run_status` | `run_id` | `running`, `stop_reason`, `error`, `current_phase`, `phases_done`, per-seat `turns`/`cost_usd`/`alive`/..., `total_cost_usd`, `elapsed_secs`, `cancel` once asked; `stale` when a run.json was left `running` by a process that died |
 | `run_events` | `run_id`, `since?` (rows already read, 0), `max_chars?` (default 40000) | raw `events.jsonl` rows, then `MORE: ... since=N`, `END of events.` or, while running, `END of events so far` |
-| `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json` |
+| `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json`, with the run's secrets redacted |
 | `run_cancel` | `run_id` | first call `requested` (seats close cleanly, run ends `interrupted`); second call `forced` (seats still closing are killed) |
 
-Playbooks are only run from under `--playbooks` roots; a name is the playbook's
+Playbooks are only run from under `--playbooks` roots, and files or directories
+that resolve outside them through a symlink are ignored; a name is the playbook's
 `name` (ambiguous names must be given as paths). A workspace must be an existing
 directory; with `--workspace-root` relative paths resolve under it and anything
 that resolves outside it (symlinks included) is refused, without one it must be
-absolute. Any path with `..` is refused. `--max-concurrent` (default 1) bounds live
+absolute. A workspace may not equal, contain or sit inside a playbook root or
+`--out`. Any path with `..` is refused. Run files (report, ledger, events, run.json)
+are never read through a symlink.
+
+A client's `vars` may not set a var the playbook defines in `[vars]`, uses in any
+seat's `mcp`/`env`, or reads as a `when` flag, unless the playbook allows it:
+
+    [serve]
+    client_vars = ["desk_key", "skeptic"]
+
+The local `--var` and `--var-file` are not restricted. `--max-concurrent` (default 1) bounds live
 runs. The run list lives in memory, but on startup every directory under `--out`
 with a `run.json` is indexed as a finished run, so status, events and results
 survive a restart (run id = directory name). The first SIGINT/SIGTERM/SIGHUP/SIGQUIT
