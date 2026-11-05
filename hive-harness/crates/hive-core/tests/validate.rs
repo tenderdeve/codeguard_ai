@@ -394,7 +394,7 @@ fn an_enabled_phase_that_needs_a_disabled_seat_says_so() {
     let errors = hive_core::validate(&bound(&text, &[])).errors;
     assert_eq!(
         errors,
-        ["phases[1] (round): no enabled seat has role \"skeptic\""]
+        ["phases[1] (round): selects no enabled seat (role skeptic has none)"]
     );
     let text = format!("{OPTIONAL}[[phases]]\nkind = \"prompt\"\nseat = \"sk\"\nprompt = \"p\"\n");
     let errors = hive_core::validate(&bound(&text, &[])).errors;
@@ -439,4 +439,63 @@ prompt = "p"
         errors,
         ["seats[0] (a): env.PHASE uses {phase}, which is not defined"]
     );
+}
+
+const MIXED_ROLES: &str = r#"
+schema = "hive.playbook/1"
+name = "mixed"
+[vars]
+skeptic = "false"
+[[seats]]
+name = "r1"
+role = "reviewer"
+[[seats]]
+name = "r2"
+role = "reviewer"
+[[seats]]
+name = "sk"
+role = "skeptic"
+when = "skeptic"
+[prompts]
+review = "Review."
+doubt = "Doubt."
+[[phases]]
+kind = "round"
+roles = ["reviewer", "skeptic"]
+prompt = "review"
+role_prompts = { skeptic = "doubt" }
+"#;
+
+#[test]
+fn a_role_with_no_enabled_seat_is_skipped_in_a_mixed_role_phase() {
+    let off = bound(MIXED_ROLES, &[]);
+    let report = hive_core::validate(&off);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(off.select(&off.phases[0]), ["r1", "r2"]);
+
+    let on = bound(MIXED_ROLES, &[("skeptic", serde_json::json!("true"))]);
+    let report = hive_core::validate(&on);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+    assert_eq!(on.select(&on.phases[0]), ["r1", "r2", "sk"]);
+}
+
+#[test]
+fn a_phase_left_with_no_seats_or_naming_an_unknown_role_is_an_error() {
+    let only_off = MIXED_ROLES.replace(
+        "roles = [\"reviewer\", \"skeptic\"]",
+        "roles = [\"skeptic\"]",
+    );
+    let errors = hive_core::validate(&bound(&only_off, &[])).errors;
+    assert_eq!(
+        errors,
+        ["phases[0] (round): selects no enabled seat (role skeptic has none)"]
+    );
+    let unknown = MIXED_ROLES.replace(
+        "roles = [\"reviewer\", \"skeptic\"]",
+        "roles = [\"reviewer\", \"judge\"]",
+    );
+    let errors = hive_core::validate(&bound(&unknown, &[])).errors;
+    assert_eq!(errors, ["phases[0] (round): no seat has role \"judge\""]);
 }
