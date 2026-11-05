@@ -22,7 +22,7 @@ FIXTURE = HERE / "tests" / "fixtures" / "silo-20261119T092846Z-hivers-report.htm
 def test_silo_hivers_run_matches_hand_ruling():
     incident = tomllib.loads((HERE / "incidents" / "silo-vaults-2025.toml").read_text())
     blocks = grade.split_blocks(grade.report_text(FIXTURE))
-    results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in incident["vectors"])}
+    results = {r.id: r for r in grade.grade_all(incident["vectors"], blocks)}
     assert {k: r.verdict for k, r in results.items()} == {
         "M-01": "MISS",
         "M-02": "MISS",
@@ -52,7 +52,7 @@ def test_morpho_run2_matches_hand_ruling():
     incident = tomllib.loads((HERE / "incidents" / "morpho-bpa-2026.toml").read_text())
     report = HERE / "tests" / "fixtures" / "morpho-20261117T104117Z-acphive-report.html"
     blocks = grade.split_blocks(grade.report_text(report))
-    results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in incident["vectors"])}
+    results = {r.id: r for r in grade.grade_all(incident["vectors"], blocks)}
     assert {k: (r.verdict, r.finding_label) for k, r in results.items()} == {
         "H-1": ("MISS", None),
         "M-1": ("HIT", "F10"),
@@ -60,3 +60,15 @@ def test_morpho_run2_matches_hand_ruling():
         "M-3": ("HIT", "F4"),
         "M-4": ("MISS", None),
     }
+
+
+def test_morpho_two_per_slice_merged_finding_credits_one_vector():
+    """Morpho python hive 20261117T114006Z (2 per slice) — hand ruling 1/5. Its
+    F-4 merges the flat native penalty (M-1) and the untimelocked setters
+    (M-3) into one High finding, which credits one vector only."""
+    incident = tomllib.loads((HERE / "incidents" / "morpho-bpa-2026.toml").read_text())
+    report = HERE / "tests" / "fixtures" / "morpho-20261117T114006Z-acphive-report.html"
+    blocks = grade.split_blocks(grade.report_text(report))
+    results = grade.grade_all(incident["vectors"], blocks)
+    assert sum(r.verdict == "HIT" for r in results) == 1
+    assert [r.finding_label for r in results if r.verdict == "HIT"] == ["F4"]
