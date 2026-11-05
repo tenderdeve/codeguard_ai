@@ -271,6 +271,13 @@ SLIPPAGE = (
         (f"| ID | Title | |---|---| | M-1 | missing slippage {SLIPPAGE} |", "M-1", "medium"),
         (f"Findings M-1. Missing slippage {SLIPPAGE} M-2. Fee rounding", "M-1", "medium"),
         (f"F-3. Missing slippage — Medium {SLIPPAGE}", "F3", "medium"),
+        (
+            f"Findings M-01 missing slippage on deposit {SLIPPAGE} M-02 fee rounding",
+            "M-1",
+            "medium",
+        ),
+        (f"1. **Medium**: Missing slippage {SLIPPAGE} 2. **Low**: other", "N1", "medium"),
+        (f"1. Medium — Missing slippage {SLIPPAGE} 2. Low — other issue", "N1", "medium"),
     ],
 )
 def test_common_heading_shapes_open_a_finding(text, label, severity):
@@ -398,3 +405,10 @@ def test_unordered_phrase_words_within_one_sentence():
     assert grade.mechanism_offsets(vector, "a flat, native-token penalty") == [2]
     no_unordered = {k: v for k, v in vector.items() if k != "mechanism_unordered"}
     assert grade.grade_vector(no_unordered, grade.split_blocks(hit)).verdict == "MISS"
+
+
+def test_lowercase_after_an_id_mid_sentence_stays_a_reference():
+    assert labels(
+        "H-1 — SiloVault.setFee reentrancy is covered. F-2 there is no exit, "
+        "so the guardian H-2 controls it H-3 — next"
+    ) == {"H-1": "high", "H-3": "high"}

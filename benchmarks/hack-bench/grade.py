@@ -34,8 +34,8 @@ FINDING_ID = re.compile(r"(?<![A-Za-z0-9])([CHMLI])-\s?(\d{1,2})(?![\d])")
 NUMBERED_ITEM = re.compile(r"(?<=\s)(\d{1,2})\.\s+(?=src/|`?src/)")
 FINDING_WORD = re.compile(r"\bFinding\s+#?(\d{1,2})\b")
 NUMBERED_SEVERITY = re.compile(
-    rf"(?:(?<=\s)|^)(\d{{1,2}})\.\s+(?={SEV}\b(?:\s*(?:-|–|/|→|->|to)\s*{SEV}\b)?"
-    rf"\s*(?:\([^)]{{0,60}}\))?\s*:)",
+    rf"(?:(?<=\s)|^)(\d{{1,2}})\.\s+\**(?={SEV}\b\**(?:\s*(?:-|–|/|→|->|to)\s*{SEV}\b)?"
+    rf"\s*(?:\([^)]{{0,60}}\))?\s*\**\s*(?::|[—–]\s))",
     re.I,
 )
 F_LABEL = re.compile(r"(?<![A-Za-z0-9])F-\s?(\d{1,2})(?![\d])")
@@ -67,6 +67,10 @@ HEADING_AFTER = re.compile(
     rf"|\s*\(\s*(?={SEV}\b)|\s+[a-z]\w*?(?:[A-Z_]|\(|\.\w))"
 )
 HEADING_AFTER_PUNCT = re.compile(r"[\]\)*_`]*\s*[.,]\s+(?![CHMLIF]-\s?\d)[A-Z`\"'*]")
+HEADING_AFTER_LOWER = re.compile(
+    r"\s+(?!(?:there|is|was|are|were|and|or|but|the|a|an|this|that|which|also|has|had|does|"
+    r"did|can|could|would|will|shows?|proves?|covers?|applies|holds)\b)[a-z]"
+)
 SENTENCE_START = re.compile(
     r"(?:^|[.!?:;|)\]*#]|\bFindings?|\bIssues?|\b(?:Critical|High|Medium|Low|Informational))\s*$",
     re.I,
@@ -77,7 +81,7 @@ REF_AFTER = re.compile(
     r"e\.g\.|see)\b|'s\b|’s\b)"
 )
 PLAIN_ITEM = re.compile(r"(?:(?<=\s)|^)(\d{1,2})[.)]\s+(?=\S)")
-NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:]{{0,80}}:", re.I)
+NUMBERED_HEAD_END = re.compile(rf"{SEV}\b[^:—–]{{0,80}}[:—–]", re.I)
 GLUE = re.compile(r"[\s\W]*", re.I)
 HEADING_MARK = re.compile(r"(?:(?<=\s)|^)(#{1,6})\s")
 OPEN_HEADING = re.compile(r"(?:^|\s)(#{1,6})\s*[\[*_`]*\s*$")
@@ -152,16 +156,16 @@ def is_heading(text: str, start: int, end: int) -> bool:
     of one inside another finding's body (``see F-6``, ``unlike F-2``,
     ``F-2's``). Right after a heading mark, a table bar or an opening ``**``/``[``
     it is a heading unless a reference word rules it out; elsewhere the text
-    after it has to look like a title. ``M-1. Title`` and ``M-1, Title`` also
-    need a sentence boundary before the id, so ``which feeds H-1. Only`` stays
-    a reference."""
+    after it has to look like a title. ``M-1. Title``, ``M-1, Title`` and a
+    lowercase title need a sentence boundary before the id, so ``which feeds
+    H-1. Only`` stays a reference."""
     if REF_BEFORE.search(text, max(0, start - 24), start) or REF_AFTER.match(text, end):
         return False
     if HEADING_POSITION.search(text, max(0, start - 10), start):
         return True
     if HEADING_AFTER.match(text, end):
         return True
-    after = HEADING_AFTER_PUNCT.match(text, end)
+    after = HEADING_AFTER_PUNCT.match(text, end) or HEADING_AFTER_LOWER.match(text, end)
     return bool(after and SENTENCE_START.search(text, max(0, start - 16), start))
 
 
