@@ -26,5 +26,18 @@ fn main() {
         println!("cargo:rerun-if-changed={dir}/refs/heads");
         println!("cargo:rerun-if-changed={dir}/packed-refs");
     }
+    if let Some(top) = git(&["rev-parse", "--show-toplevel"])
+        && let Some(files) = git(&["ls-files"])
+    {
+        let mut tracked: Vec<&str> = files
+            .lines()
+            .filter_map(|f| f.split('/').next())
+            .collect();
+        tracked.sort_unstable();
+        tracked.dedup();
+        for entry in tracked {
+            println!("cargo:rerun-if-changed={top}/{entry}");
+        }
+    }
     println!("cargo:rerun-if-changed=build.rs");
 }
