@@ -63,7 +63,10 @@ summary, areas reviewed, rejected claims, appendix); `### Impact` under `### M-1
 in M-1. Its severity is the final stated one: `Low -> Medium` and `raised to High` give
 the target, `(raised from Low)` is ignored, a range like `Medium-High` counts as its
 upper end, and Info/Gas/Note read as informational. The mechanism may sit anywhere in a
-real finding's block. `mechanism_unordered` phrases (official finding wording only) match
+real finding's block, and one finding (or lead) credits at most one vector: the one it
+reports best (mechanism in its title or root cause, then a function named, then severity
+at the minimum, then answer-key order); the others fall back to their next block.
+`mechanism_unordered` phrases (official finding wording only) match
 their words in any order within six words of one sentence.
 
 An unproven lead counts only when no finding matches, at the severity stated in it (so
