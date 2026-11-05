@@ -27,12 +27,9 @@ fn main() {
         println!("cargo:rerun-if-changed={dir}/packed-refs");
     }
     if let Some(top) = git(&["rev-parse", "--show-toplevel"])
-        && let Some(files) = git(&["ls-files"])
+        && let Some(files) = git(&["-C", &top, "ls-files"])
     {
-        let mut tracked: Vec<&str> = files
-            .lines()
-            .filter_map(|f| f.split('/').next())
-            .collect();
+        let mut tracked: Vec<&str> = files.lines().filter_map(|f| f.split('/').next()).collect();
         tracked.sort_unstable();
         tracked.dedup();
         for entry in tracked {
