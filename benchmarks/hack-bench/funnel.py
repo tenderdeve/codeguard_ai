@@ -305,7 +305,7 @@ def build(
     vectors = incident["vectors"]
     text = grade.report_text(report) if report else ""
     blocks = grade.split_blocks(text)
-    results = {r.id: r for r in (grade.grade_vector(v, blocks) for v in vectors)}
+    results = {r.id: r for r in grade.grade_all(vectors, blocks)}
     mentions = collect_mentions(run_dir, vectors)
     room = load_room(run_dir)
     stages_here = available_stages(run_dir, room, load_ledger(run_dir), report)

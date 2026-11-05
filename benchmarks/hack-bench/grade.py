@@ -543,13 +543,29 @@ def _lead_match(vector: dict, body: str) -> tuple[int, str | None] | None:
     return None
 
 
-def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
-    """A finding block naming file + mechanism (+ function) grades HIT at
-    ``min_severity`` or above; among equals, the one naming the mechanism
-    earliest (in its title) is credited. An unproven lead counts only when no
-    finding matches, at the severity stated in it; leads cite lines rather
-    than files, so a function of the file near the mechanism stands in."""
-    candidates = []
+ROOT_CAUSE = re.compile(r"\broot cause\b", re.I)
+TITLE_CHARS = 200
+
+
+@dataclass
+class Candidate:
+    block: Block
+    finding: bool
+    severity: str | None
+    function_named: bool
+    at: int
+    excerpt: str
+    key: tuple
+    in_title: bool
+
+    def order(self) -> tuple:
+        """How well this block reports the vector, for picking among its blocks."""
+        return (self.finding, SEVERITY_RANK.get(self.severity or "", -1), self.function_named, -self.at)
+
+
+def candidates(vector: dict, blocks: list[Block]) -> list[Candidate]:
+    """Blocks that report ``vector``, best first."""
+    out = []
     for b in blocks:
         body = match_text(b)
         if b.lead:
@@ -559,6 +575,10 @@ def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
             at, sev = lead
             fn = True
             excerpt = f"{body[:40]} … {body[max(0, at - 160) : at + 240]}"
+            start = _lead_item(body, at)[0]
+            key = ("lead", b.start, start)
+            hits = [at - start]
+            body = body[start:]
         else:
             if vector["file"].lower() not in body.lower():
                 continue
@@ -571,22 +591,78 @@ def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
             sev = b.severity
             excerpt = _excerpt(b, vector)
             at = hits[0]
-        candidates.append((not b.lead, SEVERITY_RANK.get(sev or "", -1), fn, -at, b, sev, excerpt))
-    if not candidates:
+            key = ("finding", b.label)
+        cause = ROOT_CAUSE.search(body)
+        in_title = hits[0] < TITLE_CHARS or bool(
+            cause and any(cause.start() <= h <= cause.end() + 400 for h in hits)
+        )
+        out.append(Candidate(b, not b.lead, sev, fn, at, excerpt, key, in_title))
+    return sorted(out, key=Candidate.order, reverse=True)
+
+
+def _result(vector: dict, ranked: list[Candidate]) -> VectorResult:
+    if not ranked:
         return VectorResult(vector["id"], vector["title"], "MISS")
-    finding, rank, fn, _, best, sev, excerpt = max(candidates, key=lambda c: c[:4])
+    best = ranked[0]
     need = SEVERITY_RANK[vector["min_severity"]]
-    proofs = sorted({p for c in candidates for p in PROOF_FILE.findall(c[4].text)})
+    rank = SEVERITY_RANK.get(best.severity or "", -1)
+    proofs = sorted({p for c in ranked for p in PROOF_FILE.findall(c.block.text)})
     return VectorResult(
         id=vector["id"],
         title=vector["title"],
         verdict="HIT" if rank >= need else "BELOW_SEVERITY",
-        reported_severity=sev,
-        finding_label=best.label,
-        function_named=fn,
-        proofs=proofs if finding else [],
-        excerpt=excerpt,
+        reported_severity=best.severity,
+        finding_label=best.block.label,
+        function_named=best.function_named,
+        proofs=proofs if best.finding else [],
+        excerpt=best.excerpt,
     )
+
+
+def grade_vector(vector: dict, blocks: list[Block]) -> VectorResult:
+    """A finding block naming file + mechanism (+ function) grades HIT at
+    ``min_severity`` or above; among equals, the one naming the mechanism
+    earliest (in its title) is credited. An unproven lead counts only when no
+    finding matches, at the severity stated in it; leads cite lines rather
+    than files, so a function of the file near the mechanism stands in."""
+    return _result(vector, candidates(vector, blocks))
+
+
+def grade_all(vectors: list[dict], blocks: list[Block]) -> list[VectorResult]:
+    """Grade every vector with one finding (or lead) crediting at most one.
+
+    A finding several vectors would take goes to the vector it reports best:
+    mechanism in its title or root cause, then a function named, then
+    severity at the vector's minimum, then answer-key order. The others fall
+    back to their next block, or to MISS."""
+    ranked = [candidates(v, blocks) for v in vectors]
+    pos = [0] * len(vectors)
+
+    def fit(i: int) -> tuple:
+        c = ranked[i][pos[i]]
+        meets = SEVERITY_RANK.get(c.severity or "", -1) >= SEVERITY_RANK[vectors[i]["min_severity"]]
+        return (c.in_title, c.function_named, meets, -i)
+
+    while True:
+        claims: dict[tuple, list[int]] = {}
+        for i in range(len(vectors)):
+            if pos[i] < len(ranked[i]):
+                claims.setdefault(ranked[i][pos[i]].key, []).append(i)
+        contested = [ids for ids in claims.values() if len(ids) > 1]
+        if not contested:
+            break
+        for ids in contested:
+            winner = max(ids, key=fit)
+            for i in ids:
+                if i != winner:
+                    pos[i] += 1
+    taken = {ranked[i][pos[i]].key for i in range(len(vectors)) if pos[i] < len(ranked[i])}
+    out = []
+    for i, v in enumerate(vectors):
+        rest = ranked[i][pos[i] :]
+        mine = rest[:1] + [c for c in rest[1:] if c.key not in taken]
+        out.append(_result(v, mine))
+    return out
 
 
 def forge_suites(path: Path | None) -> dict[str, str]:
@@ -668,7 +744,7 @@ def main() -> int:
     vectors = incident["vectors"]
     text = report_text(args.report)
     blocks = split_blocks(text)
-    results = [grade_vector(v, blocks) for v in vectors]
+    results = grade_all(vectors, blocks)
 
     noticed, noticed_error = {}, None
     if args.run_dir:

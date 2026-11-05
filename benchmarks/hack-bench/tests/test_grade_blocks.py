@@ -412,3 +412,56 @@ def test_lowercase_after_an_id_mid_sentence_stays_a_reference():
         "H-1 — SiloVault.setFee reentrancy is covered. F-2 there is no exit, "
         "so the guardian H-2 controls it H-3 — next"
     ) == {"H-1": "high", "H-3": "high"}
+
+
+ASSIGN_VECTORS = [
+    {
+        "id": "M-1",
+        "title": "flat penalty",
+        "file": "Alloc",
+        "functions": ["reallocate"],
+        "mechanism_any": ["flat penalty"],
+        "min_severity": "medium",
+    },
+    {
+        "id": "M-3",
+        "title": "no timelock",
+        "file": "Alloc",
+        "functions": ["setCap"],
+        "mechanism_any": ["timelock"],
+        "min_severity": "medium",
+    },
+]
+
+
+def test_merged_finding_credits_only_its_best_vector():
+    merged = (
+        "F-4 — High — Alloc.reallocate is guarded only by a flat penalty. Root cause: the "
+        "penalty does not scale. Also, setCap has no timelock."
+    )
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(merged))}
+    assert (results["M-1"].verdict, results["M-1"].finding_label) == ("HIT", "F4")
+    assert results["M-3"].verdict == "MISS"
+    with_own = merged + " F-7 — Low — Alloc.setCap applies without a timelock"
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(with_own))}
+    assert (results["M-1"].finding_label, results["M-3"].finding_label) == ("F4", "F7")
+    assert results["M-3"].verdict == "BELOW_SEVERITY"
+
+
+def test_title_mechanism_beats_answer_key_order():
+    merged = (
+        "F-4 — High — Alloc.setCap has no timelock "
+        + "x " * 120
+        + "reallocate costs a flat penalty"
+    )
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(merged))}
+    assert (results["M-3"].verdict, results["M-1"].verdict) == ("HIT", "MISS")
+
+
+def test_one_lead_credits_one_vector():
+    text = (
+        "## Unproven leads - Alloc.reallocate has a flat penalty and setCap no timelock; "
+        "potential Medium."
+    )
+    results = {r.id: r for r in grade.grade_all(ASSIGN_VECTORS, grade.split_blocks(text))}
+    assert sorted(r.verdict for r in results.values()) == ["HIT", "MISS"]
