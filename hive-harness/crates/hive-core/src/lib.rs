@@ -11,6 +11,7 @@ pub mod telemetry;
 pub mod template;
 mod validate;
 mod varfile;
+pub mod verify;
 
 pub use dryrun::{DryRunOptions, dry_run};
 pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};

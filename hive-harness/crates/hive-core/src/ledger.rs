@@ -117,10 +117,7 @@ impl CheckSpec {
     }
 }
 
-/// What counts as evidence on an accounting line: a quote (backticks or
-/// double quotes), a `file:line` reference, or a room seq (`#12`, `seq 12`).
-pub const EVIDENCE: &str =
-    r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
+pub use crate::verify::EVIDENCE;
 
 fn word(text: &str) -> Regex {
     Regex::new(&format!(
