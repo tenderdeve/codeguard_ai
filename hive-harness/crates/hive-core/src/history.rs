@@ -259,13 +259,14 @@ pub fn build(
                 first.insert("by".into(), json!(author.as_deref().unwrap_or(ledger_seat)));
                 first.insert("phase".into(), json!(phase));
                 first.insert("value".into(), listed.clone());
-                if !listed_status.is_null() {
+                if !listed_status.is_null() && !rejected_status(&listed_status, spec) {
                     first.insert("status".into(), listed_status.clone());
                 }
                 first.insert("source".into(), json!("ledger"));
             }
         }
         let start = first["value"].clone();
+        let start_status = first.get("status").cloned().unwrap_or(Value::Null);
         if let Some(map) = entry.as_object_mut() {
             map.insert(HISTORY.into(), json!([Value::Object(first)]));
             map.entry(MARKS).or_insert_with(|| json!([]));
@@ -314,9 +315,9 @@ pub fn build(
                        "to": to, "evidenced": evidenced}),
             );
         }
-        let changed = listed != start
-            || (claim.is_some() && spec.status_field.is_some() && !listed_status.is_null());
-        if claim.is_some() && changed {
+        let changed =
+            listed != start || (spec.status_field.is_some() && listed_status != start_status);
+        if changed {
             let mut step = json!({"event": "ledger", "by": ledger_seat, "phase": phase,
                                   "from": start, "to": listed, "evidence_ok": evidenced_objection});
             if !listed_status.is_null() {
@@ -628,6 +629,27 @@ mod tests {
         assert!(!is_disputed(&entries[0], &spec()));
         let v = view(&entries, &spec());
         assert_eq!(v, json!([{"id": "P9", "author": "z", "rank": "medium"}]));
+    }
+
+    #[test]
+    fn a_ledger_rejection_is_a_change_not_the_initial_status() {
+        let mut entries =
+            vec![json!({"id": "P7", "author": "z", "rank": "low", "status": "Dropped"})];
+        build(
+            &mut entries,
+            &spec(),
+            &[],
+            "host",
+            "list",
+            &Rules::default(),
+        );
+        let h = steps(&entries[0]);
+        assert!(h[0].get("status").is_none(), "{h:?}");
+        assert_eq!(h[1]["event"], "ledger");
+        assert_eq!(h[1]["status"], "Dropped");
+        assert!(is_rejected(&entries[0], &spec()));
+        assert!(is_lowered(&entries[0], &spec()));
+        assert!(is_disputed(&entries[0], &spec()));
     }
 
     #[test]
