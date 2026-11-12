@@ -2,12 +2,13 @@
 """Run a hack-bench incident through the Rust hive harness (`hive run`).
 
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
-    hive_rs.py <incident.toml> --dry-run        # hive validate + dry-run, no agents
+    hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [...]
+    hive_rs.py <incident.toml> [--judged ...] --dry-run   # hive validate + dry-run, no agents
 
-The playbook is hive_pack/audit.toml, run as committed. Run-time values (bridge
-URL and a per-run bearer, the facet briefs and cross-review peers per seat, the
-refuter rules, the skeptic/coverage flags) go to the harness in a 0600 var file in
-the run directory, deleted when the run ends. The harness writes its own run into
+The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
+--judged, run as committed. Run-time values (bridge URL and a per-run bearer, the
+facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
+the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
 
 Environment: as run.py (PRECEDENT_SERVICE_SECRET, ...), plus HIVE_HARNESS
@@ -38,8 +39,10 @@ sys.path.insert(0, str(HERE))
 import run as hb  # noqa: E402
 
 PACK = HERE / "hive_pack"
-PLAYBOOK = PACK / "audit.toml"
+PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml"}
+PLAYBOOK = PLAYBOOKS["base"]
 FLAGS = ("skeptic", "coverage")
+JUDGED_FLAGS = ("falsify", "appeal", "judge")
 ATTRIBUTION = re.compile(r"<!--.*?-->", re.DOTALL)
 VERSION = re.compile(r"^hive \S+ \(([0-9a-f]{7,40})(-dirty)?\)\s*$")
 ROOM_NOTES = "(the notes, cross-review and proofs are in the room)"
@@ -78,18 +81,28 @@ def hive_bin() -> Path:
     return harness / "target" / "release" / "hive"
 
 
+def playbook_flags(judged: bool) -> tuple[str, ...]:
+    return FLAGS + JUDGED_FLAGS + ("arbiter",) if judged else FLAGS
+
+
+def with_arbiter(enabled: set[str] | frozenset[str]) -> set[str]:
+    """`enabled` plus arbiter (the judge seat) when appeal or judge needs it."""
+    return set(enabled) | ({"arbiter"} if {"appeal", "judge"} & set(enabled) else set())
+
+
 def run_vars(incident: dict, bridge_url: str, bearer: str,
-             enabled: set[str] | frozenset[str] = frozenset()) -> dict:
+             enabled: set[str] | frozenset[str] = frozenset(), judged: bool = False) -> dict:
     """Everything the playbook takes at run time, as the var file holds it."""
     facets = hb.facets()
     ids = [f["id"] for f in facets]
+    enabled = with_arbiter(enabled) if judged else set(enabled)
     return {
         "bridge_url": bridge_url,
         "bridge_bearer": bearer,
         "refute": hb.refute_text(incident, ROOM_NOTES),
         "facet": {f["id"]: hb.facet_text(incident, f) for f in facets},
         "peers": {i: ", ".join(o for o in ids if o != i) for i in ids},
-        **{flag: "on" if flag in enabled else "off" for flag in FLAGS},
+        **{flag: "on" if flag in enabled else "off" for flag in playbook_flags(judged)},
     }
 
 
@@ -243,18 +256,19 @@ def pin_check(harness: dict) -> tuple[bool, str]:
 # --------------------------------------------------------------------------
 
 
-def dry_run_text(var_file: Path, brief: str, binary: Path | None = None) -> tuple[int, str]:
+def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
+                 playbook: Path = PLAYBOOK) -> tuple[int, str]:
     """`hive dry-run` of the committed playbook with this run's var file."""
     done = subprocess.run(
-        [str(binary or hive_bin()), "dry-run", str(PLAYBOOK), "--var-file", str(var_file),
+        [str(binary or hive_bin()), "dry-run", str(playbook), "--var-file", str(var_file),
          "--brief", brief],
         capture_output=True, text=True, check=False, env=scrubbed_env(),
     )
     return done.returncode, done.stdout + done.stderr
 
 
-def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = ()
-                ) -> list[tuple[str, bool, str]]:
+def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
+                playbook: Path = PLAYBOOK) -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
     the binary, its pin and the null meta it sends."""
     incidents = hb.all_incidents()
@@ -262,7 +276,7 @@ def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: lis
         if value:
             rendered = rendered.replace(value, REDACTED)
     texts = {
-        "playbook and brief": (PLAYBOOK.read_text() + "\n" + brief_text(incident), frozenset()),
+        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident), frozenset()),
         "rendered prompts": (rendered, frozenset()),
         "cards": (cards_text(), card_allowlist(incidents)),
     }
@@ -308,6 +322,77 @@ def tool_calls(acp_log: Path) -> dict[str, int]:
     return calls
 
 
+def _quote_failed(evidence: dict) -> bool:
+    return any(str(n).startswith("quote_exists:") for n in evidence.get("notes") or [])
+
+
+def judging_summary(ledger: list, room: list[dict]) -> dict | None:
+    """What the judging rules did in one run, from the ledger's history/marks and
+    the room's checked objections; None when the run carries no judging records."""
+    entries = [e for e in ledger if isinstance(e, dict)] if isinstance(ledger, list) else []
+    objections = [r for r in room if r.get("kind") == "object"]
+    if not any("history" in e or "marks" in e for e in entries) and not any(
+            "evidence" in r for r in objections):
+        return None
+    steps = [s for e in entries for s in e.get("history") or [] if isinstance(s, dict)]
+    marks = [m for e in entries for m in e.get("marks") or []]
+    concessions = [r["concession"] for r in room
+                   if r.get("kind") == "answer" and isinstance(r.get("concession"), dict)]
+    rulings = [s for s in steps if s.get("event") == "ruling"]
+    appeal_phases = {s.get("phase") for s in steps if s.get("event") == "appeal"}
+    appeal_rulings = [s for s in rulings if s.get("phase") in appeal_phases]
+    judge_rulings = [s for s in rulings if s.get("phase") not in appeal_phases]
+    falsified = [s.get("outcome") for s in steps if s.get("event") == "falsified"]
+    checked = [r["evidence"] for r in objections if isinstance(r.get("evidence"), dict)]
+    checked += [s for s in steps if s.get("event") in ("appeal", "falsify", "ruling")]
+    failed = sum(_quote_failed(c) for c in checked)
+    summary = {
+        "objections": {
+            "total": len(objections),
+            "evidence_ok": sum(bool((r.get("evidence") or {}).get("ok")) for r in objections),
+            "pile_on": sum(bool(r.get("pile_on")) for r in objections),
+        },
+        "concessions": {
+            "evidenced": sum(bool(c.get("evidenced")) for c in concessions),
+            "unevidenced": sum(not c.get("evidenced") for c in concessions),
+        },
+        "conceded_without_evidence": marks.count("conceded_without_evidence"),
+        "rank_restored": sum(s.get("event") == "restored" for s in steps),
+        "appeals": {
+            "filed": sum(s.get("event") == "appeal" for s in steps),
+            "rulings": len(appeal_rulings),
+            "applied": sum(bool(s.get("applied")) for s in appeal_rulings),
+        },
+        "rulings": {
+            "total": len(judge_rulings),
+            "applied": sum(bool(s.get("applied")) for s in judge_rulings),
+            "advisory": sum(bool(s.get("advisory")) for s in judge_rulings),
+        },
+        "falsify": {k: falsified.count(k) for k in ("held", "broken", "unclear")},
+        "evidence": {
+            "checked": len(checked),
+            "quote_exists_failures": failed,
+            "pass_rate": round(1 - failed / len(checked), 2) if checked else None,
+        },
+    }
+    summary["line"] = judging_line(summary)
+    return summary
+
+
+def judging_line(s: dict) -> str:
+    o, c, a, r, f, e = (s[k] for k in ("objections", "concessions", "appeals", "rulings",
+                                       "falsify", "evidence"))
+    rate = f"{e['pass_rate']:.0%} pass" if e["pass_rate"] is not None else "nothing checked"
+    return (
+        f"objections {o['total']} ({o['evidence_ok']} evidenced, {o['pile_on']} pile-on); "
+        f"concessions {c['evidenced']} evidenced / {c['unevidenced']} not; "
+        f"rank restored {s['rank_restored']}; appeals {a['filed']} ({a['applied']} applied); "
+        f"rulings {r['total']} ({r['applied']} applied); falsify held {f['held']} "
+        f"broken {f['broken']} unclear {f['unclear']}; quote_exists failed "
+        f"{e['quote_exists_failures']} of {e['checked']} ({rate})"
+    )
+
+
 def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     """Lay a Rust run directory (<run_dir>/hive) out the way `run.py collect` and
     grade.py read a Python hive run, and fold its run.json into `meta`."""
@@ -321,6 +406,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
             calls[k] = calls.get(k, 0) + v
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
     room = hive_dir / "room.jsonl"
+    rows: list[dict] = []
     if room.exists():
         shutil.copy(room, run_dir / "room.jsonl")
         rows = [json.loads(line) for line in room.read_text().splitlines() if line.strip()]
@@ -360,6 +446,16 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         tool_calls=calls,
         finished_at=rs.get("ended_at"),
     )
+    ledger_path = hive_dir / "ledger.json"
+    try:
+        ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else []
+    except ValueError:
+        ledger = []
+    if isinstance(ledger, dict):
+        ledger = next((v for v in ledger.values() if isinstance(v, list)), [])
+    judging = judging_summary(ledger, rows)
+    if judging is not None:
+        meta["judging"] = judging
     return meta
 
 
@@ -407,29 +503,45 @@ def cleanup(proc: subprocess.Popen | None, bridge, var_file: Path) -> None:
             bridge.wait()
 
 
-def dry_run(incident: dict, enabled: set[str]) -> int:
+def dry_run(incident: dict, enabled: set[str], judged: bool = False) -> int:
+    playbook = PLAYBOOKS["judged" if judged else "base"]
     with tempfile.TemporaryDirectory() as tmp:
         var_file = Path(tmp) / "vars.json"
         write_private(var_file, json.dumps(run_vars(incident, "http://127.0.0.1:1/mcp",
-                                                    REDACTED, enabled)))
+                                                    REDACTED, enabled, judged)))
         hive = str(hive_bin())
-        code = subprocess.run([hive, "validate", str(PLAYBOOK), "--var-file", str(var_file)],
+        code = subprocess.run([hive, "validate", str(playbook), "--var-file", str(var_file)],
                               check=False).returncode
         return code or subprocess.run(
-            [hive, "dry-run", str(PLAYBOOK), "--var-file", str(var_file),
+            [hive, "dry-run", str(playbook), "--var-file", str(var_file),
              "--brief", brief_text(incident)], check=False).returncode
 
 
+def flag_error(args) -> str | None:
+    """Judging flags given without --judged."""
+    misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f, False)]
+    if misused and not getattr(args, "judged", False):
+        return f"{', '.join(misused)} need --judged (the judged playbook)"
+    return None
+
+
 def main_run(args) -> int:
+    error = flag_error(args)
+    if error:
+        print(error, file=sys.stderr)
+        return 2
+    judged = bool(getattr(args, "judged", False))
+    name = "judged" if judged else "base"
+    playbook = PLAYBOOKS[name]
     incident = tomllib.loads(args.incident.read_text())
-    enabled = {f for f in FLAGS if getattr(args, f)}
+    enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f, False)}
     if args.dry_run:
-        return dry_run(incident, enabled)
+        return dry_run(incident, enabled, judged)
     harness = harness_info()
     export(args.incident)
     target = hb.export_dest(incident)
     stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    run_dir = hb.RUNS / incident["id"] / f"{stamp}-hivers"
+    run_dir = hb.RUNS / incident["id"] / f"{stamp}-hivers{'-judged' if judged else ''}"
     run_dir.mkdir(parents=True)
     shutil.copy(args.incident, run_dir / "incident.toml")
     var_file = run_dir / "vars.json"
@@ -443,15 +555,15 @@ def main_run(args) -> int:
         try:
             bridge, env = hb.start_bridge(incident, target, args.port, run_dir / "bridge.log")
             bearer = env["AUDIT_MCP_BEARER"]
-            values = run_vars(incident, os.environ["BRIDGE_URL"], bearer, enabled)
+            values = run_vars(incident, os.environ["BRIDGE_URL"], bearer, enabled, judged)
             write_private(var_file, json.dumps(values))
             redacted = json.dumps({**values, "bridge_bearer": REDACTED}, indent=2)
             (run_dir / "vars.redacted.json").write_text(redacted)
-            code, rendered = dry_run_text(var_file, brief_text(incident))
+            code, rendered = dry_run_text(var_file, brief_text(incident), playbook=playbook)
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer])
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook)
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
@@ -459,11 +571,12 @@ def main_run(args) -> int:
                 "mode": "hive-rs",
                 "harness": harness,
                 "playbook": {
-                    "path": str(PLAYBOOK.relative_to(HERE)),
-                    "sha256": sha256(PLAYBOOK.read_bytes()),
+                    "name": name,
+                    "path": str(playbook.relative_to(HERE)),
+                    "sha256": sha256(playbook.read_bytes()),
                     "pack_sha256": pack_sha256(),
                     "vars_redacted_sha256": sha256(redacted.encode()),
-                    "flags": sorted(enabled),
+                    "flags": sorted(f for f in playbook_flags(judged) if values[f] == "on"),
                 },
                 "incident": incident["id"],
                 "target": str(target),
@@ -481,7 +594,7 @@ def main_run(args) -> int:
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
             print(run_dir, flush=True)
             proc = subprocess.Popen(
-                [harness["bin"], "run", str(PLAYBOOK), "--workspace", str(target),
+                [harness["bin"], "run", str(playbook), "--workspace", str(target),
                  "--run-dir", str(run_dir / "hive"), "--var-file", str(var_file),
                  "--brief", brief_text(incident)],
                 env=scrubbed_env(),
@@ -528,7 +641,19 @@ def main() -> int:
     p.add_argument("--grade-partial", action="store_true",
                    help="grade a run that did not complete (interrupted or error)")
     p.add_argument("--dry-run", action="store_true", help="validate and dry-run the playbook only")
-    return main_run(p.parse_args())
+    p.add_argument("--judged", action="store_true",
+                   help="run hive_pack/audit-judged.toml (evidence-checked judging rules)")
+    p.add_argument("--falsify", action="store_true",
+                   help="judged: other seats try to break the CHECKED-SOUND claims in the ledger")
+    p.add_argument("--appeal", action="store_true",
+                   help="judged: authors appeal lowered or rejected claims to the judge seat")
+    p.add_argument("--judge", action="store_true",
+                   help="judged: the judge seat rules on every disputed claim before the report")
+    args = p.parse_args()
+    error = flag_error(args)
+    if error:
+        p.error(error)
+    return main_run(args)
 
 
 if __name__ == "__main__":
