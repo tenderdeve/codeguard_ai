@@ -42,7 +42,7 @@ What a seat can reach (be precise, it is not a sandbox):
   operator's account can read**, not just the workspace. The playbook passes inline settings
   (`claudeCode.options.settings.permissions.deny`) that block the desk env file,
   `~/.claude.json`, `~/.claude/**`, `~/.ssh/**`, `**/.env*`, the hack-bench archive, the
-  held-out Resupply target, `~/Work/hive-runs/**` and `**/audit-report/**`. Claude Code applies
+  held-out quarantine `~/Work/held-out-quarantine/**`, `~/Work/hive-runs/**` and `**/audit-report/**`. Claude Code applies
   `Read(...)` rules to Grep and Glob best-effort. There is no "workspace only" allow rule (deny
   beats allow, and the ACP permission mode is set by the adapter), so anything not on the deny
   list is readable.

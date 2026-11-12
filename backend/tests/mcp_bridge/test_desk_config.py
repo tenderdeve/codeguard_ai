@@ -123,7 +123,7 @@ def test_desk_review_denies_secret_and_held_out_paths():
         "Read(~/.ssh/**)",
         "Read(**/.env*)",
         "Read(//Users/you/Work/hack-bench-archive-2026-11/**)",
-        "Read(//Users/you/Work/targets/resupply-held-out/**)",
+        "Read(//Users/you/Work/held-out-quarantine/**)",
         "Read(**/audit-report/**)",
     } <= deny
 
