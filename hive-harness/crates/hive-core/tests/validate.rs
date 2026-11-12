@@ -46,7 +46,7 @@ fn both_examples_are_valid() {
 fn unknown_phase_kind() {
     assert_eq!(
         one("[[phases]]\nkind = \"vote\"\n"),
-        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, appeal, report, check"
+        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, appeal, falsify, report, check"
     );
 }
 
@@ -620,5 +620,36 @@ fn appeal_prompts_see_entries_and_appeals_and_later_phases_see_appeals() {
     assert_eq!(
         hive_core::validate(&pb).errors,
         ["phases[1] (appeal): judge_prompt \"j\" uses {entries}, which is not defined"]
+    );
+}
+
+#[test]
+fn falsify_needs_seats_a_select_and_a_known_broken_rank() {
+    let errs = errors(&format!(
+        "{LEDGER}rank_field = \"r\"\nrank_order = [\"hi\", \"lo\"]\n\
+         [[phases]]\nkind = \"falsify\"\nprompt = \"p\"\non_broken = \"drop\"\nbroken_rank = \"mid\"\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[1] (falsify): `select` is required",
+            "phases[1] (falsify): on_broken must be \"flag\" or \"lower\", got \"drop\"",
+            "phases[1] (falsify): broken_rank \"mid\" is not in the ledger's rank_order (hi, lo)",
+        ]
+    );
+    let errs = errors(&format!(
+        "{LEDGER}[[phases]]\nkind = \"falsify\"\nroles = [\"worker\"]\nprompt = \"p\"\n\
+         on_broken = \"lower\"\nselect = {{ field = \"state\", values = [\"clear\"] }}\n"
+    ));
+    assert_eq!(
+        errs,
+        ["phases[1] (falsify): on_broken = \"lower\" needs a ledger rank_field"]
+    );
+    let errs = errors(
+        "[[phases]]\nkind = \"falsify\"\nroles = [\"worker\"]\nprompt = \"p\"\nselect = { disputed = true }\n",
+    );
+    assert_eq!(
+        errs,
+        ["phases[0] (falsify): falsify needs an earlier ledger phase"]
     );
 }

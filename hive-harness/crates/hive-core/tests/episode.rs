@@ -1898,3 +1898,157 @@ async fn a_keep_ruling_leaves_the_lowered_rank() {
         "no ruling"
     );
 }
+
+#[tokio::test]
+async fn falsify_breaks_only_with_verified_evidence_and_marks_what_held() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(
+        dir.path().join("workspace/notes.md"),
+        "one\ntimeouts are retried\n",
+    )
+    .unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "falsify"
+[rules]
+verifiers = ["form", "quote_exists"]
+[[seats]]
+name = "b"
+role = "critic"
+[[seats]]
+name = "c"
+role = "critic"
+[[seats]]
+name = "d"
+role = "critic"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+list = "LIST"
+break = "FALSIFY {name}: {entries}"
+[[phases]]
+kind = "ledger"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "medium", "low"]
+[[phases]]
+kind = "falsify"
+id = "try"
+roles = ["critic"]
+prompt = "break"
+select = { ranks = ["high"], field = "state", values = ["clear"] }
+on_broken = "lower"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(
+                    r#"{"items": [
+                {"id": "P1", "author": "a", "rank": "medium", "state": "clear"},
+                {"id": "P2", "author": "b", "rank": "high"},
+                {"id": "P3", "author": "a", "rank": "low"}]}"#
+                )
+            )]),
+        ),
+        (
+            "b",
+            json!([rule(
+                "FALSIFY b",
+                echo(
+                    r#"{"results": [{"id": "P1", "outcome": "held"}, {"id": "P2", "outcome": "broken", "evidence": "notes.md:2 `timeouts are retried`"}]}"#
+                )
+            )]),
+        ),
+        (
+            "c",
+            json!([rule(
+                "FALSIFY c",
+                echo(
+                    r#"{"results": [
+                {"id": "P1", "outcome": "broken", "evidence": "notes.md:2 `timeouts are retried`"},
+                {"id": "P2", "outcome": "held", "evidence": "could not break it"}]}"#
+                )
+            )]),
+        ),
+        (
+            "d",
+            json!([
+                once("FALSIFY d", echo("I tried hard.")),
+                rule(
+                    "ONLY the JSON",
+                    echo(
+                        r#"{"results": [{"id": "P2", "outcome": "broken", "evidence": "notes.md:2 `timeouts are never retried`"}]}"#
+                    )
+                ),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger = ledger_of(&run_dir);
+    let get = |id: &str| ledger.iter().find(|e| e["id"] == id).unwrap().clone();
+    let p1 = get("P1");
+    assert_eq!(
+        p1["rank"], "low",
+        "broken with verified evidence: one rank lower"
+    );
+    assert_eq!(p1["marks"], json!(["broken"]));
+    let p2 = get("P2");
+    assert_eq!(p2["rank"], "high");
+    assert_eq!(p2["marks"], json!(["survived_falsification"]));
+    let tries: Vec<(String, String)> = p2["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["event"] == "falsify")
+        .map(|s| {
+            (
+                s["by"].as_str().unwrap().into(),
+                s["counted"].as_str().unwrap().into(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        tries,
+        [
+            ("c".to_string(), "held".to_string()),
+            ("d".into(), "unclear".into())
+        ],
+        "b wrote P2, so b never sees it; d's quote is not in the file"
+    );
+    assert_eq!(step_kinds(&get("P3")), ["initial", "final"]);
+    let acp_b = std::fs::read_to_string(run_dir.join("acp-b.jsonl")).unwrap();
+    let prompt = acp_b
+        .lines()
+        .find(|l| l.contains("session/prompt") && l.contains("FALSIFY b"))
+        .unwrap();
+    assert!(prompt.contains("P1") && !prompt.contains("P2"), "{prompt}");
+    let events = events(&run_dir);
+    assert_eq!(
+        find(&events, "falsify")[0]["fields"],
+        json!({"broken": ["P1"], "held": ["P2"]})
+    );
+    assert_eq!(
+        find(&events, "reply_unparsed").len(),
+        1,
+        "d got one repair turn"
+    );
+}

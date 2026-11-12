@@ -314,6 +314,7 @@ impl Episode<'_> {
                 "report" => self.report_phase(&id, phase).await,
                 "check" => self.check_phase(&id, phase).await,
                 "appeal" => self.appeal_phase(&id, phase).await,
+                "falsify" => self.falsify_phase(&id, phase).await,
                 other => Err(format!("unknown phase kind {other:?}")),
             };
             match outcome {
@@ -1297,6 +1298,84 @@ impl Episode<'_> {
         lock(&self.vars).insert("appeals".into(), Value::Array(outcome));
         self.store_ledger(entries)?;
         Ok("ok")
+    }
+
+    async fn falsify_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("falsify")?;
+        let spec = &state.spec;
+        let picked = Self::picked(&state, &phase.select.clone().unwrap_or_default());
+        let ids: Vec<String> = picked
+            .iter()
+            .filter_map(|e| ledger::id_of(e, spec))
+            .collect();
+        let prompt = phase.prompt.as_deref().unwrap_or_default();
+        let falsifiers = self.pb.select(phase);
+        let tries: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+        let (tries_ref, picked_ref) = (&tries, &picked);
+        let turns = falsifiers.iter().map(|seat| async move {
+            let own = |e: &&Value| e.get(&spec.author_field).and_then(Value::as_str) == Some(seat);
+            let mine: Vec<Value> = picked_ref.iter().filter(|e| !own(e)).cloned().collect();
+            if mine.is_empty() {
+                return;
+            }
+            let mut extra = Map::new();
+            extra.insert("entries".into(), history::view(&mine, spec));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra)));
+            let items = self
+                .list_turn(id, seat, &text, "results", phase.repair_prompt.as_ref())
+                .await
+                .unwrap_or_default();
+            let allowed: Vec<String> = mine.iter().filter_map(|e| ledger::id_of(e, spec)).collect();
+            for item in items {
+                if ledger::id_of(&item, spec).is_some_and(|i| allowed.contains(&i)) {
+                    lock(tries_ref).push((seat.clone(), item));
+                }
+            }
+        });
+        self.each(turns.collect(), phase.width).await;
+        let mut tries = tries.into_inner().unwrap_or_else(|e| e.into_inner());
+        tries.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let mut entries = state.entries.clone();
+        let on_broken = phase.on_broken.as_deref().unwrap_or("flag");
+        let mut outcome: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+        for entry_id in &ids {
+            let attempts: Vec<history::Attempt> = tries
+                .iter()
+                .filter(|(_, item)| ledger::id_of(item, spec).as_deref() == Some(entry_id))
+                .map(|(seat, item)| {
+                    let evidence = text_field(item, "evidence");
+                    history::Attempt {
+                        by: seat.clone(),
+                        outcome: text_field(item, "outcome"),
+                        verdict: self.verifiers.check(&evidence),
+                        evidence,
+                    }
+                })
+                .collect();
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(entry_id))
+            else {
+                continue;
+            };
+            let result = if attempts.is_empty() {
+                "untested"
+            } else {
+                history::apply_falsify(
+                    entry,
+                    spec,
+                    &attempts,
+                    id,
+                    on_broken,
+                    phase.broken_rank.as_deref(),
+                )
+            };
+            outcome.entry(result).or_default().push(entry_id.clone());
+        }
+        self.tel.event(id, None, "falsify", json!(outcome));
+        self.store_ledger(entries)?;
+        Ok(if ids.is_empty() { "none" } else { "ok" })
     }
 
     async fn report_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {

@@ -754,6 +754,60 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                 }
                 scope.globals.insert("appeals".into());
             }
+            "falsify" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                require(&at, "select", phase.select.is_some(), out);
+                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
+                    out.errors.push(format!(
+                        "{at}: select falsifiers with `seat`, `seats` or `roles`"
+                    ));
+                }
+                let ledger = needs_ledger(&at, last_ledger, out);
+                if let Some(select) = &phase.select {
+                    check_select(&at, select, ledger, out);
+                }
+                let on_broken = phase.on_broken.as_deref().unwrap_or("flag");
+                if !["flag", "lower"].contains(&on_broken) {
+                    out.errors.push(format!(
+                        "{at}: on_broken must be \"flag\" or \"lower\", got {on_broken:?}"
+                    ));
+                }
+                if let Some(ledger) = ledger {
+                    let ranked = ledger.rank_field.is_some();
+                    if on_broken == "lower" && !ranked {
+                        out.errors.push(format!(
+                            "{at}: on_broken = \"lower\" needs a ledger rank_field"
+                        ));
+                    }
+                    if let Some(rank) = &phase.broken_rank
+                        && ranked
+                        && !ledger
+                            .rank_order
+                            .iter()
+                            .any(|r| r.eq_ignore_ascii_case(rank))
+                    {
+                        out.errors.push(format!(
+                            "{at}: broken_rank {rank:?} is not in the ledger's rank_order ({})",
+                            ledger.rank_order.join(", ")
+                        ));
+                    }
+                }
+                if phase.broken_rank.is_some() && on_broken != "lower" {
+                    out.warnings.push(format!(
+                        "{at}: broken_rank only applies with on_broken = \"lower\""
+                    ));
+                }
+                for (field, p) in [
+                    ("prompt", &phase.prompt),
+                    ("repair_prompt", &phase.repair_prompt),
+                ] {
+                    if let Some(p) = p
+                        && !seats.is_empty()
+                    {
+                        scope.check(out, &at, field, p, &seats, ENTRY_VARS);
+                    }
+                }
+            }
             "report" => {
                 require(&at, "prompt", phase.prompt.is_some(), out);
                 if let Some(seat) = single(out) {

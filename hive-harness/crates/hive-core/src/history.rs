@@ -156,6 +156,12 @@ pub fn mark(entry: &mut Value, name: &str) {
     }
 }
 
+fn unmark(entry: &mut Value, name: &str) {
+    if let Some(Value::Array(items)) = entry.get_mut(MARKS) {
+        items.retain(|m| m != name);
+    }
+}
+
 fn set(entry: &mut Value, spec: &LedgerSpec, rank: &Value, status: Option<&Value>) {
     let Some(map) = entry.as_object_mut() else {
         return;
@@ -463,6 +469,75 @@ pub fn apply_ruling(
     });
     push(entry, step.clone());
     Applied { step, applied }
+}
+
+/// One seat's attempt to break an entry.
+#[derive(Debug, Clone)]
+pub struct Attempt {
+    pub by: String,
+    /// `broken`, `held` or `unclear` as the seat reported it.
+    pub outcome: String,
+    pub evidence: String,
+    pub verdict: crate::verify::Verdict,
+}
+
+/// Records every attempt and settles the entry: `broken` when any attempt
+/// broke it with evidence that passed the verifiers (an unverified break
+/// counts as `unclear`), else `held` when any attempt held, else
+/// `unclear`. A held entry is marked `survived_falsification`; a broken
+/// one is marked `broken` and, with `on_broken = "lower"`, re-ranked to
+/// `broken_rank` or one rank lower.
+pub fn apply_falsify(
+    entry: &mut Value,
+    spec: &LedgerSpec,
+    attempts: &[Attempt],
+    phase: &str,
+    on_broken: &str,
+    broken_rank: Option<&str>,
+) -> &'static str {
+    let mut result = "unclear";
+    for a in attempts {
+        let outcome = a.outcome.trim().to_lowercase();
+        let counted = match outcome.as_str() {
+            "broken" if a.verdict.ok => "broken",
+            "held" => "held",
+            _ => "unclear",
+        };
+        result = match (result, counted) {
+            (_, "broken") | ("broken", _) => "broken",
+            (_, "held") | ("held", _) => "held",
+            _ => "unclear",
+        };
+        push(
+            entry,
+            json!({"event": "falsify", "by": a.by, "phase": phase, "outcome": outcome,
+                   "counted": counted, "evidence": excerpt(&a.evidence),
+                   "evidence_ok": a.verdict.ok, "notes": a.verdict.notes}),
+        );
+    }
+    let from = value(entry, spec);
+    let mut step = json!({"event": "falsified", "by": "harness", "phase": phase,
+                          "outcome": result});
+    match result {
+        "broken" => {
+            unmark(entry, SURVIVED_FALSIFICATION);
+            mark(entry, BROKEN);
+            if on_broken == "lower" {
+                let to = broken_rank
+                    .map(str::to_string)
+                    .or_else(|| lower_one(spec, &from));
+                if let Some(to) = to {
+                    set(entry, spec, &json!(to), None);
+                    step["from"] = from;
+                    step["to"] = json!(to);
+                }
+            }
+        }
+        "held" => mark(entry, SURVIVED_FALSIFICATION),
+        _ => {}
+    }
+    push(entry, step);
+    result
 }
 
 #[cfg(test)]
@@ -782,5 +857,90 @@ mod tests {
         assert_eq!(bad.step["problem"], "unknown rank \"huge\"");
         let rulings = steps(e).iter().filter(|s| s["event"] == "ruling").count();
         assert_eq!(rulings, 6);
+    }
+
+    fn attempt(by: &str, outcome: &str, ok: bool) -> Attempt {
+        Attempt {
+            by: by.into(),
+            outcome: outcome.into(),
+            evidence: "x".into(),
+            verdict: Evidence {
+                ok,
+                ..Default::default()
+            },
+        }
+    }
+
+    #[test]
+    fn falsify_needs_a_verified_break_and_marks_what_held() {
+        let mut held = json!({"id": "P1", "rank": "high"});
+        let r = apply_falsify(
+            &mut held,
+            &spec(),
+            &[attempt("b", "held", true), attempt("c", "broken", false)],
+            "f",
+            "lower",
+            None,
+        );
+        assert_eq!(r, "held", "an unverified break does not count");
+        assert_eq!(marks(&held), [SURVIVED_FALSIFICATION]);
+        assert_eq!(held["rank"], "high");
+        assert_eq!(steps(&held)[1]["counted"], "unclear");
+
+        let r = apply_falsify(
+            &mut held,
+            &spec(),
+            &[attempt("c", "BROKEN", true)],
+            "f2",
+            "lower",
+            None,
+        );
+        assert_eq!(r, "broken");
+        assert_eq!(
+            marks(&held),
+            [BROKEN],
+            "a later break removes the survived mark"
+        );
+        assert_eq!(held["rank"], "medium");
+        let last = steps(&held).last().unwrap();
+        assert_eq!(
+            (last["from"].as_str(), last["to"].as_str()),
+            (Some("high"), Some("medium"))
+        );
+
+        let mut flagged = json!({"id": "P2", "rank": "high"});
+        apply_falsify(
+            &mut flagged,
+            &spec(),
+            &[attempt("c", "broken", true)],
+            "f",
+            "flag",
+            None,
+        );
+        assert_eq!(flagged["rank"], "high");
+        assert_eq!(marks(&flagged), [BROKEN]);
+        let mut pinned = json!({"id": "P3", "rank": "high"});
+        apply_falsify(
+            &mut pinned,
+            &spec(),
+            &[attempt("c", "broken", true)],
+            "f",
+            "lower",
+            Some("low"),
+        );
+        assert_eq!(pinned["rank"], "low");
+        let mut vague = json!({"id": "P4", "rank": "high"});
+        assert_eq!(
+            apply_falsify(
+                &mut vague,
+                &spec(),
+                &[attempt("c", "maybe", true)],
+                "f",
+                "flag",
+                None
+            ),
+            "unclear"
+        );
+        assert!(marks(&vague).is_empty());
     }
 }
