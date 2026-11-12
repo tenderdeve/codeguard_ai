@@ -65,6 +65,13 @@ text (MIT only); "ideas" means rewritten in our own words.
 | lead.md | Report accounting, LEDGER ACCOUNTING | F2 | own (LEDGER_RULE in conductor.py) |
 | host.md | Speaker choice: settle disputes, unreached cells, thin agreement | F2, F3 | Archethect_sc-auditor / hunt-adversarial-deep.md Phase A / no license / ideas only |
 | host.md | Instructions ask to test, never to confirm; ledger floor | F3, F4 | own |
+| evidence.md | Cite `path:line` as the bridge gives it, quoted line in backticks next to it; unchecked citations count for nothing | F3, F4 | own; the citation shape the harness's `quote_exists` verifier resolves (judged arm only) |
+| evidence.md | Room labels `<seat>-F<n>` / `<seat>-S<n>` as `target`; repeats without a new cited line do not count | F2, F3 | own; matches the harness's `pile_on` / `max_objections_per_target` rules (judged arm only) |
+| judge.md | Rule on checked lines, never on objection count; `pile_on` and `evidence_ok: false` objections count for nothing; conceded-without-evidence keeps its severity | F3, F4 | own; mirrors lead.md calibration and the harness's appeal/judge phases (judged arm only) |
+
+`evidence.md` and `judge.md` exist only here (no `hive/cards` counterpart) and are used
+only by `audit-judged.toml`: every judged seat that cites code (reviewers, prover,
+skeptic, lead, judge) gets `evidence.md` appended to its cards; the host does not.
 
 Not imported anywhere: pashov shared-rules "do not report admin-only / rounding dust",
 pashov judging "Do Not Report" and "when torn choose lower", ultrafuzz severity caps,

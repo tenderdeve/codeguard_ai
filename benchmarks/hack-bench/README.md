@@ -126,13 +126,14 @@ Role cards live in `hive_pack/cards/` (copied from `hive/cards/`; reviewer seats
 The harness strips the attribution comments before a seat sees a card.
 
 It needs a harness with var files, templated `mcp`, `card_files`, `when` flags, `"@null"`
-and `hive --version` (branch `feat/serve-mcp` until merged):
+and `hive --version`; the pinned harness is hive-harness `main` at
+`2a836e91282ff11fa0682fbcf688e2d3338436b9` (judging merged), which both arms use:
 
 ```bash
 cargo build -p hive-cli --manifest-path $HIVE_HARNESS/Cargo.toml
 python3 hive_rs.py incidents/<id>.toml --dry-run       # hive validate + dry-run, no agents
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=<harness commit> python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
+HIVE_REV=2a836e91282ff11fa0682fbcf688e2d3338436b9 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
 ```
 
 `hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
@@ -178,3 +179,57 @@ checkout). With `HIVE_REV=<7-40 hex>` preflight resolves the pin to a full commi
 refuses unless the binary was built clean from it. `run.json.playbook` holds the
 sha256 of `audit.toml`, of the whole pack (playbook + cards), of the redacted vars,
 and the harness's own `run_sha256` of the playbook it ran.
+
+### Judged arm (B): `--judged`
+
+`hive_pack/audit.toml` stays byte-identical as the control arm (A; a test pins its
+sha256). `hive_pack/audit-judged.toml` is the same team with the harness's judging
+knobs; a drift test keeps every shared section equal to arm A except the prompts it
+lists as changed (`blind`, `coverage`, `cross`, `skeptic`, `turn`, `pending`,
+`ledger`, `report`, `report_ledger`, `fix`), the ledger's history fields and
+`cards/evidence.md` appended to the card lists.
+
+```bash
+python3 hive_rs.py incidents/<id>.toml --judged --falsify --appeal --judge --dry-run
+HIVE_REV=2a836e91282ff11fa0682fbcf688e2d3338436b9 \
+  python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
+```
+
+`--falsify`, `--appeal` and `--judge` are refused without `--judged`. `arbiter` (the
+opus `judge` seat) is set when `--appeal` or `--judge` is. Phase order: blind ->
+cross -> discuss -> ledger -> appeal -> falsify -> judge -> report -> check. The run
+dir ends in `-hivers-judged`; `run.json.playbook` records `name` (`base`/`judged`)
+and the flags that were on; preflight and the leak guards scan the selected playbook,
+and the cards scan covers `evidence.md` and `judge.md`.
+
+| Knob | Setting | Effect here |
+|---|---|---|
+| `rules.verifiers` | `form`, `quote_exists` | evidence needs a quote, `path:line` or `#seq`, and every quote of 12+ characters must sit next to a `path:line` whose file holds it |
+| `rules.quote_window` | 3 | the quote may be up to 3 lines from the cited line (seats count lines; read_file does not number them) |
+| `rules.pile_on`, `max_objections_per_target` | on, 2 | repeated objections to one claim without new checked evidence are marked `pile_on` and never pending; objections must name a `target` |
+| `rules.concession_needs_evidence` | on | a claim conceded only to unchecked objections keeps its initial severity (`conceded_without_evidence`, `rank_restored`) |
+| `rules.rank_floor` | on | the report may rank a claim below the ledger, or reject it, only with checked evidence; otherwise the fix prompt |
+| ledger `source_field`/`status_field`/`reject_values` | `source`, `status`, `rejected` | entries carry room labels, a status `finding`/`sound`/`rejected`, `history` and `marks`; `initial_severity` is the fallback start |
+| `appeal` (`--appeal`) | authors (reviewers, prover, skeptic), judge `judge` | lowered or rejected claims go back to their author; the judge rules with `appeal_ruling` |
+| `falsify` (`--falsify`) | reviewers + skeptic, `status = sound` | up to 12 kept CHECKED-SOUND claims are attacked by every other seat; a checked break sets status `finding`, severity Medium (then floored); findings are not falsified |
+| `judge` (`--judge`) | seat `judge`, `apply = true` | the judge rules on every disputed claim before the report; it never rules on its own entries and is not the report writer |
+
+Room labels: each FOUND/LEAD is its own post with `target` `<seat>-F<n>` and `rank` =
+severity; one `<seat>-notes` post holds FUNCTIONS, CHECKED-SOUND (each line
+`<seat>-S<n>`) and NOT REACHED. The lead accounts for sound entries as
+`C<n> -> SOUND (survived falsification)` and for rejections as
+`C<n> -> REJECTED: path/File.sol:N` plus the quoted line. After the run `map_run`
+adds `run.json.judging` (objections evidenced / pile-on, evidenced vs unevidenced
+concessions, rank restorations, appeals and rulings applied, falsification
+held/broken/unclear, `quote_exists` failures and pass rate) and `SCORE.md` gets one
+`judging:` line. `funnel.py` counts a ledger entry with status `sound` and no `broken`
+mark as a CHECKED-SOUND mention (`JUDGED_SOUND`).
+
+What can be compared with what:
+
+| Comparison | Fair? | Why |
+|---|---|---|
+| Python hive episode vs arm A | yes, within harness differences listed above | arm A is the port of the Python episode, same prompts and cards |
+| Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
+| arm A vs arm B, same harness rev and incident | yes | same seats, models, cards (plus `evidence.md`), shared prompts pinned by the drift test |
+| arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
