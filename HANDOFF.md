@@ -47,8 +47,10 @@ corpus up at the same time.
 4. Docker stack (backend-dev, Mongo, Qdrant) → precedent endpoint `POST /internal/precedents/match`.
    Corpus must be re-ingested on a new machine (DB doesn't travel) — see "Precedent corpus" below.
 5. MCP bridge on :8900 with `AUDIT_MCP_ROOT=<target repo>` → `claude mcp add --scope user ...`.
-   Hive serve on :8930 (`desk/start-hive-serve.sh`, token `HIVE_SERVE_TOKEN` in the desk env
-   file) → `claude mcp add --scope user ... hive` (`desk/SETUP.md` §2b). Both before the app.
+   Hive serve on :8930 (`bash desk/start-hive-serve.sh`, token `HIVE_SERVE_TOKEN` in the desk
+   env file; workspaces only under the sanitized `~/Work/hive-targets`) → register it for the
+   lead (`desk/SETUP.md` §2b). Both before the app. Hive seats can read any file not on the
+   playbook's deny list; never put held-out material under `~/Work/hive-targets`.
 6. OpenCompany desktop app with `OPENCOMPANY_DATA_DIR` set (see `desk/SETUP.md` §3), fresh data
    dir after a manifest change; seed `mcp/codeguard/auth` and `mcp/hive/auth`.
 7. Dispatch via `POST /api/v1/company/chat`. Re-run every proof yourself with `forge test`.
