@@ -6,7 +6,7 @@ run on a toy target and cancels it right away; that spawns Claude Code seats.
 
     HIVE_SERVE_TOKEN=... python3 desk/smoke_hive_mcp.py [--url URL]
     python3 desk/smoke_hive_mcp.py --env-file ~/Work/.codeguard-desk.env
-    python3 desk/smoke_hive_mcp.py --env-file ... --live --workspace ~/Work/targets/toy
+    python3 desk/smoke_hive_mcp.py --env-file ... --live --workspace ~/Work/hive-targets/toy
 """
 
 from __future__ import annotations
