@@ -25,7 +25,8 @@ import run  # noqa: E402
 
 FACET_IDS = [f["id"] for f in run.facets()]
 RUNTIME_VARS = {"since", "pending", "pending_note", "instruction", "tick", "max_ticks",
-                "width", "ledger", "gaps", "workspace"}
+                "width", "ledger", "gaps", "workspace", "entries", "appeals", "rulings"}
+JUDGED = hive_rs.PLAYBOOKS["judged"]
 SENTINEL_BEARER = "sentinel-bearer-0000"
 MORPHO = HERE / "incidents" / "morpho-bpa-2026.toml"
 
@@ -34,16 +35,17 @@ def incident(name: str = "morpho-bpa-2026") -> dict:
     return next(i for i in run.all_incidents() if i["id"] == name)
 
 
-def sentinel_vars(flags=()) -> dict:
-    values = hive_rs.run_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(flags))
+def sentinel_vars(flags=(), judged: bool = False) -> dict:
+    values = hive_rs.run_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(flags),
+                              judged)
     values["refute"] = "REFUTE-SENTINEL"
     values["facet"] = {f: f"FACET-{f}-SENTINEL" for f in FACET_IDS}
     return values
 
 
-def var_file(tmp_path: Path, flags=()) -> Path:
-    path = tmp_path / f"vars-{'-'.join(flags) or 'base'}.json"
-    hive_rs.write_private(path, json.dumps(sentinel_vars(flags)))
+def var_file(tmp_path: Path, flags=(), judged: bool = False) -> Path:
+    path = tmp_path / f"vars-{'judged-' if judged else ''}{'-'.join(flags) or 'base'}.json"
+    hive_rs.write_private(path, json.dumps(sentinel_vars(flags, judged)))
     return path
 
 
@@ -74,16 +76,20 @@ def test_playbook_validates_with_real_hive(tmp_path, flags):
     assert f"({seats} seats, 6 phases)" in done.stdout
 
 
-def dry_run(tmp_path: Path, flags=()) -> str:
-    done = subprocess.run([hive(), "dry-run", str(hive_rs.PLAYBOOK), "--var-file",
-                           str(var_file(tmp_path, flags)), "--brief", hive_rs.brief_text(incident())],
+def dry_run(tmp_path: Path, flags=(), judged: bool = False) -> str:
+    playbook = JUDGED if judged else hive_rs.PLAYBOOK
+    done = subprocess.run([hive(), "dry-run", str(playbook), "--var-file",
+                           str(var_file(tmp_path, flags, judged)), "--brief",
+                           hive_rs.brief_text(incident())],
                           capture_output=True, text=True, check=False)
     assert done.returncode == 0, done.stderr
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert not errors and not warnings, done.stderr
     return done.stdout
 
 
-def template_vars() -> set[str]:
-    prompts = tomllib.loads(hive_rs.PLAYBOOK.read_text())["prompts"]
+def template_vars(playbook: Path = hive_rs.PLAYBOOK) -> set[str]:
+    prompts = tomllib.loads(playbook.read_text())["prompts"]
     return {m.group(1).split(".")[0] for body in prompts.values()
             for m in re.finditer(r"\{([A-Za-z_][\w$.-]*)(?:\|[^}\n]*)?\}", body)}
 
@@ -160,6 +166,7 @@ def test_seat_meta_matches_python_locked_sessions():
 
 
 REWORDED = {"reviewer-math.md"}
+LOCAL_DOCS = {"README.md"}
 
 
 def test_reviewer_cards_join_like_the_python_bench():
@@ -180,7 +187,7 @@ def test_reviewer_cards_join_like_the_python_bench():
     if not upstream.is_dir():
         pytest.skip(f"no Python prototype at {upstream} to compare cards with")
     for src in upstream.glob("*.md"):
-        if src.name not in REWORDED:
+        if src.name not in REWORDED | LOCAL_DOCS:
             assert (cards / src.name).read_text() == src.read_text(), src.name
 
 
@@ -612,3 +619,270 @@ def test_exception_after_the_var_file_still_cleans_up(tmp_path):
     assert (run_dir / "vars.redacted.json").exists()
     assert not (run_dir / "vars.json").exists() and (tmp_path / "bridge-terminated").exists()
     assert not (run_dir / "hive").exists()
+
+
+# ---- judged playbook (arm B) ----------------------------------------------
+
+ARM_A_SHA256 = "391550b8a54dc35709e6b76ef85329bc81e216250adaf518ac7b17bbfa3e205e"
+EVIDENCE_CARD = "cards/evidence.md"
+CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "turn", "pending", "ledger",
+                   "report", "report_ledger", "fix"}
+NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge"}
+JUDGING_KINDS = ("appeal", "falsify", "judge")
+JUDGED_COMBOS = [(), ("falsify",), ("appeal",), ("judge",), JUDGING_KINDS]
+
+
+def test_arm_a_playbook_is_unchanged():
+    assert hive_rs.sha256(hive_rs.PLAYBOOK.read_bytes()) == ARM_A_SHA256, (
+        "audit.toml is the control arm; change audit-judged.toml instead")
+
+
+def test_judged_playbook_drifts_from_arm_a_only_where_intended():
+    base = tomllib.loads(hive_rs.PLAYBOOK.read_text())
+    judged = tomllib.loads(JUDGED.read_text())
+    assert set(judged) - set(base) == {"rules"}
+    assert judged["defaults"] == base["defaults"] and judged["brief"] == base["brief"]
+    assert base["vars"].items() <= judged["vars"].items()
+    assert set(judged["vars"]) - set(base["vars"]) == {*JUDGING_KINDS, "arbiter", "appeals",
+                                                       "rulings"}
+    assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
+    for name, role in base["roles"].items():
+        mine = dict(judged["roles"][name])
+        if "card_file" in role and name != "host":
+            assert mine.pop("card_files") == [role["card_file"], EVIDENCE_CARD], name
+            role = {k: v for k, v in role.items() if k != "card_file"}
+        assert mine == role, name
+    seats = [s for s in judged["seats"] if s["name"] != "judge"]
+    for mine, seat in zip(seats, base["seats"], strict=True):
+        if "card_files" in seat:
+            assert mine["card_files"] == [*seat["card_files"], EVIDENCE_CARD]
+            mine = {k: v for k, v in mine.items() if k != "card_files"}
+            seat = {k: v for k, v in seat.items() if k != "card_files"}
+        assert mine == seat
+    assert {"name": "judge", "role": "judge", "when": "arbiter"} in judged["seats"]
+    assert set(judged["prompts"]) == set(base["prompts"]) | NEW_PROMPTS
+    for name, body in base["prompts"].items():
+        if name in CHANGED_PROMPTS:
+            assert judged["prompts"][name] != body, f"{name} is listed as changed but is not"
+        else:
+            assert judged["prompts"][name] == body, f"{name} drifted from arm A"
+    shared = [p for p in judged["phases"] if p["kind"] not in JUDGING_KINDS]
+    extra = {"author_field": "author", "source_field": "source", "status_field": "status",
+             "reject_values": ["rejected"]}
+    for mine, phase in zip(shared, base["phases"], strict=True):
+        if phase["kind"] == "ledger":
+            assert {k: mine.pop(k) for k in extra} == extra
+        assert mine == phase
+    kinds = [p["kind"] for p in judged["phases"]]
+    assert kinds.index("ledger") < kinds.index("appeal") < kinds.index("falsify") \
+        < kinds.index("judge") < kinds.index("report") < kinds.index("check")
+
+
+def test_judged_rules_and_phases_use_the_final_harness_knobs():
+    judged = tomllib.loads(JUDGED.read_text())
+    assert judged["rules"] == {
+        "verifiers": ["form", "quote_exists"], "quote_window": 3, "pile_on": True,
+        "max_objections_per_target": 2, "concession_needs_evidence": True, "rank_floor": True}
+    phases = {p["kind"]: p for p in judged["phases"]}
+    assert phases["appeal"] | {} == {
+        "kind": "appeal", "id": "appeal", "when": "appeal",
+        "roles": ["reviewer", "prover", "skeptic"], "prompt": "appeal", "judge": "judge",
+        "judge_prompt": "appeal_ruling"}
+    falsify = phases["falsify"]
+    assert falsify["roles"] == ["reviewer", "skeptic"] and falsify["when"] == "falsify"
+    assert falsify["select"] == {"field": "status", "values": ["sound"]}
+    assert (falsify["on_broken"], falsify["broken_rank"], falsify["broken_status"]) == (
+        "set", "Medium", "finding")
+    assert phases["judge"]["seat"] == "judge" and phases["judge"]["apply"] is True
+    role = judged["roles"]["judge"]
+    assert role["mcp"] == judged["roles"]["reviewer"]["mcp"]
+    assert role["meta"] == judged["roles"]["reviewer"]["meta"]
+    assert role["card_files"] == ["cards/judge.md", EVIDENCE_CARD]
+
+
+@pytest.mark.parametrize("skeptic", [False, True], ids=["noskeptic", "skeptic"])
+@pytest.mark.parametrize("combo", JUDGED_COMBOS, ids=lambda c: "-".join(c) or "none")
+def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
+    flags = (*combo, *(("skeptic",) if skeptic else ()))
+    path = var_file(tmp_path, flags, judged=True)
+    done = subprocess.run([hive(), "validate", str(JUDGED), "--var-file", str(path)],
+                          capture_output=True, text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    arbiter = bool({"appeal", "judge"} & set(combo))
+    seats = 7 + skeptic + arbiter
+    assert f"({seats} seats, {6 + len(combo)} phases)" in done.stdout
+
+    done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident())], capture_output=True, text=True,
+                          check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    out = done.stdout
+    assert ("rules: verifiers=form,quote_exists quote_window=3 quote_max_bytes=1048576 pile_on "
+            "max_objections_per_target=2 concession_needs_evidence rank_floor") in out
+    seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
+    assert bool(re.search(r"^  judge role=judge ", seat_block, re.MULTILINE)) is arbiter
+    assert bool(re.search(r"^  skeptic role=skeptic ", seat_block, re.MULTILINE)) is skeptic
+    for facet in FACET_IDS:
+        assert re.search(rf"^  {facet} role=reviewer .*\+cards/evidence\.md ", seat_block,
+                         re.MULTILINE), facet
+    kinds = re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE)
+    assert kinds == ["blind", "round", "discuss", "ledger",
+                     *[k for k in JUDGING_KINDS if k in combo], "report", "check"]
+    for facet in FACET_IDS:
+        assert out.count(f"FACET-{facet}-SENTINEL") == 1
+    assert "REFUTE-SENTINEL" in out and SENTINEL_BEARER not in out
+    for name in template_vars(JUDGED) - RUNTIME_VARS:
+        assert f"<{name}" not in out, name
+    assert out.count(hive_rs.NULL_META) == seats
+    if "falsify" in combo:
+        falsify = out.split('] falsify "falsify"', 1)[1].split("\n[", 1)[0]
+        assert "skeptic" in falsify.splitlines()[0].split("seats=")[1] or not skeptic
+        assert "on_broken=set broken_rank=Medium broken_status=finding" in falsify
+
+
+def test_judged_run_vars_derive_the_arbiter_flag():
+    def flags(enabled):
+        values = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(enabled), judged=True)
+        return {f for f in hive_rs.playbook_flags(True) if values[f] == "on"}
+    assert flags(()) == set()
+    assert flags(("falsify",)) == {"falsify"}
+    assert flags(("appeal",)) == {"appeal", "arbiter"}
+    assert flags(("judge", "skeptic")) == {"judge", "arbiter", "skeptic"}
+    base = hive_rs.run_vars(incident(), "http://x/mcp", "tok", {"skeptic"})
+    assert not set(base) & {*JUDGING_KINDS, "arbiter"}
+
+
+@pytest.mark.parametrize("flag", ["--falsify", "--appeal", "--judge"])
+def test_judging_flags_need_judged(flag):
+    done = subprocess.run([sys.executable, str(HERE / "hive_rs.py"), str(MORPHO), flag,
+                           "--dry-run"], capture_output=True, text=True, check=False,
+                          env={**os.environ, "HIVE_BIN": "/nonexistent/hive"})
+    assert done.returncode == 2 and f"{flag} need --judged" in done.stderr
+    args = SimpleNamespace(incident=MORPHO, dry_run=True, judged=False,
+                           **{f: f"--{f}" == flag for f in JUDGING_KINDS})
+    assert hive_rs.main_run(args) == 2
+
+
+def test_judged_playbook_and_brief_are_clean_for_every_incident():
+    incidents = run.all_incidents()
+    for inc in incidents:
+        text = JUDGED.read_text() + "\n" + hive_rs.brief_text(inc)
+        assert hive_rs.held_out_leaks(incidents, text, "judged playbook") == [], inc["id"]
+        assert hive_rs.giveaways(inc, text) == [], inc["id"]
+
+
+def test_new_cards_are_scanned_with_the_rest():
+    text = hive_rs.cards_text()
+    assert "# Evidence rule" in text and "# Role card: judge" in text
+    assert "Own: judged arm" not in text
+
+
+@pytest.mark.parametrize("name", ["silo-vaults-2025", "morpho-bpa-2026", "superrare-2025",
+                                  "resupply-2025-prehack"])
+def test_judged_rendered_prompts_are_clean(tmp_path, name):
+    hive()
+    inc = incident(name)
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
+        inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER,
+        {"skeptic", "coverage", *JUDGING_KINDS}, judged=True)))
+    code, out = hive_rs.dry_run_text(path, hive_rs.brief_text(inc), playbook=JUDGED)
+    assert code == 0, out
+    assert '] judge "judge"' in out and '] falsify "falsify"' in out
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
+                                                         JUDGED)}
+    assert all(checks.values()), checks
+
+
+def test_pack_checks_scan_the_selected_playbook(tmp_path):
+    silo = incident("silo-vaults-2025")
+    planted = tmp_path / "planted.toml"
+    planted.write_text(JUDGED.read_text() + '\n# SiloVault\n')
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(silo, NO_PIN, hive_rs.NULL_META, [],
+                                                         planted)}
+    assert checks["playbook and brief name no graded file/function/marker"] is False
+
+
+def judged_rust_run(hive_dir: Path) -> None:
+    fake_rust_run(hive_dir)
+    quote_miss = ["quote_exists: src/A.sol:4: quoted text not found within 3 lines"]
+    rows = [
+        {"seq": 1, "seat": "conductor", "kind": "brief", "body": "Audit x", "at": 0.0, "to": []},
+        {"seq": 2, "seat": "math", "kind": "post", "body": "## FOUND\nx", "target": "math-F1",
+         "rank": "High", "at": 1.0, "to": []},
+        {"seq": 3, "seat": "users", "kind": "object", "body": "a", "target": "math-F1",
+         "evidence": {"ok": True, "cites": ["src/A.sol:3"]}, "at": 2.0, "to": ["math"]},
+        {"seq": 4, "seat": "ordering", "kind": "object", "body": "b", "target": "math-F1",
+         "evidence": {"ok": False, "notes": quote_miss}, "at": 3.0, "to": ["math"]},
+        {"seq": 5, "seat": "ordering", "kind": "object", "body": "c", "target": "math-F1",
+         "evidence": {"ok": False, "notes": ["form: no quote, file:line or room seq"]},
+         "pile_on": "no new evidence", "at": 4.0, "to": ["math"]},
+        {"seq": 6, "seat": "math", "kind": "answer", "body": "ok", "re": [4, 5], "concede": True,
+         "concession": {"to": [4, 5], "evidenced": False}, "at": 5.0, "to": ["ordering"]},
+        {"seq": 7, "seat": "math", "kind": "answer", "body": "ok", "re": [3], "concede": True,
+         "concession": {"to": [3], "evidenced": True}, "at": 6.0, "to": ["users"]},
+    ]
+    (hive_dir / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    ledger = [
+        {"id": "C1", "title": "x", "author": "math", "status": "finding", "severity": "High",
+         "marks": ["conceded_without_evidence"], "history": [
+             {"event": "initial", "by": "math", "value": "High", "source": "room"},
+             {"event": "objection", "by": "users", "evidence_ok": True, "pile_on": None},
+             {"event": "objection", "by": "ordering", "evidence_ok": False, "notes": quote_miss},
+             {"event": "restored", "by": "harness", "from": "Low", "to": "High"},
+             {"event": "appeal", "by": "math", "phase": "appeal", "evidence_ok": True, "notes": []},
+             {"event": "ruling", "by": "judge", "phase": "appeal", "applied": True, "notes": []},
+             {"event": "ruling", "by": "judge", "phase": "judge", "applied": False, "notes": []},
+             {"event": "final", "value": "High", "status": "finding"}]},
+        {"id": "C2", "title": "y", "author": "users", "status": "sound", "severity": None,
+         "marks": ["survived_falsification"], "history": [
+             {"event": "falsify", "by": "math", "phase": "falsify", "outcome": "held",
+              "evidence_ok": False, "notes": quote_miss},
+             {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "held"}]},
+        {"id": "C3", "title": "z", "author": "users", "status": "finding", "severity": "Medium",
+         "marks": ["broken"], "history": [
+             {"event": "falsify", "by": "math", "phase": "falsify", "outcome": "broken",
+              "evidence_ok": True, "notes": []},
+             {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "broken"}]},
+        {"id": "C4", "title": "w", "author": "math", "status": "sound", "severity": None,
+         "marks": [], "history": [
+             {"event": "falsify", "by": "users", "phase": "falsify", "outcome": "unclear",
+              "evidence_ok": False, "notes": []},
+             {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "unclear"}]},
+    ]
+    (hive_dir / "ledger.json").write_text(json.dumps(ledger))
+
+
+def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
+    run_dir = tmp_path / "20261119T000000Z-hivers-judged"
+    judged_rust_run(run_dir / "hive")
+    meta = hive_rs.map_run(run_dir, {"harness": {}, "playbook": {"name": "judged"}})
+    j = meta["judging"]
+    assert j["objections"] == {"total": 3, "evidence_ok": 1, "pile_on": 1}
+    assert j["concessions"] == {"evidenced": 1, "unevidenced": 1}
+    assert (j["conceded_without_evidence"], j["rank_restored"]) == (1, 1)
+    assert j["appeals"] == {"filed": 1, "rulings": 1, "applied": 1}
+    assert j["rulings"] == {"total": 1, "applied": 0, "advisory": 0}
+    assert j["falsify"] == {"held": 1, "broken": 1, "unclear": 1}
+    assert j["evidence"] == {"checked": 9, "quote_exists_failures": 2, "pass_rate": 0.78}
+    assert j["line"] == (
+        "objections 3 (1 evidenced, 1 pile-on); concessions 1 evidenced / 1 not; "
+        "rank restored 1; appeals 1 (1 applied); rulings 1 (0 applied); falsify held 1 "
+        "broken 1 unclear 1; quote_exists failed 2 of 9 (78% pass)")
+
+    target = tmp_path / "target"
+    target.mkdir()
+    shutil.copy(MORPHO, run_dir / "incident.toml")
+    meta.update(mode="hive-rs", target=str(target), model="opus", exit_code=0)
+    (run_dir / "run.json").write_text(json.dumps(meta))
+    run.cmd_collect(SimpleNamespace(run_dir=run_dir))
+    assert f"judging: {j['line']}" in (run_dir / "SCORE.md").read_text()
+
+
+def test_map_run_without_judging_records_adds_no_summary(tmp_path):
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    assert "judging" not in hive_rs.map_run(run_dir, {})
+    assert hive_rs.judging_summary({"findings": []}, []) is None
