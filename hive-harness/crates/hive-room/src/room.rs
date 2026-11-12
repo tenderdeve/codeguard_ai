@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
@@ -28,6 +28,96 @@ pub struct Event {
     /// Seqs of the objections an `answer`/`pass` responds to.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub re: Vec<u64>,
+    /// The phase the event was posted in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// The item a post or objection is about: a label, or `#N` for the
+    /// item posted at seq N (resolved to that post's own target).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<String>,
+    /// The rank or value the post claims (post) or proposes (object).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rank: Option<String>,
+    /// An `answer` that gives in to the objections it responds to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub concede: bool,
+    /// What the room's evidence check made of an objection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Evidence>,
+    /// Why an objection was marked as piling on; such objections stay in
+    /// the room but are never pending and never count toward a concession.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pile_on: Option<String>,
+    /// For a conceding answer: the objections conceded to and whether any
+    /// of them carried verified evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub concession: Option<Concession>,
+}
+
+/// The result of checking the evidence in a text.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Evidence {
+    pub ok: bool,
+    /// Normalised citations (`path:N`, `#N`, quotes).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cites: Vec<String>,
+    /// Why a check failed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Concession {
+    pub to: Vec<u64>,
+    pub evidenced: bool,
+}
+
+pub type EvidenceCheck = Arc<dyn Fn(&str) -> Evidence + Send + Sync>;
+
+/// Discussion rules the room enforces on objections.
+#[derive(Clone, Default)]
+pub struct Rules {
+    /// Mark later objections to the same target that bring no new verified
+    /// evidence as `pile_on`.
+    pub pile_on: bool,
+    /// Objections one seat may make to one target before the rest are
+    /// marked `pile_on`.
+    pub max_objections_per_target: Option<usize>,
+    /// Checks the evidence in every objection.
+    pub check: Option<EvidenceCheck>,
+}
+
+/// Optional fields of a post.
+#[derive(Debug, Clone, Default)]
+pub struct PostExtra {
+    pub target: Option<String>,
+    pub rank: Option<String>,
+    pub concede: bool,
+}
+
+/// `#N` for a seq (`12`, `#12`, `seq 12`), else the trimmed text.
+pub fn normalize_target(text: &str) -> Option<String> {
+    let t = text.trim();
+    if t.is_empty() {
+        return None;
+    }
+    let digits = t
+        .strip_prefix('#')
+        .or_else(|| {
+            t.get(..3)
+                .filter(|p| p.eq_ignore_ascii_case("seq"))
+                .map(|_| t[3..].trim_start_matches([' ', '=']))
+        })
+        .unwrap_or(t)
+        .trim();
+    if !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()) {
+        return Some(format!("#{}", digits.trim_start_matches('0')));
+    }
+    Some(t.to_string())
+}
+
+pub fn same_target(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +135,7 @@ struct Inner {
     auto_open: bool,
     tokens: HashMap<String, String>,
     log: Box<dyn Write + Send>,
+    phase_label: Option<String>,
 }
 
 /// A shared, append-only room. Every read and write takes the one lock, so a
@@ -52,6 +143,7 @@ struct Inner {
 pub struct Room {
     log_path: PathBuf,
     inner: Mutex<Inner>,
+    rules: Mutex<Rules>,
 }
 
 impl Room {
@@ -75,8 +167,20 @@ impl Room {
                 auto_open: true,
                 tokens: HashMap::new(),
                 log,
+                phase_label: None,
             }),
+            rules: Mutex::new(Rules::default()),
         }
+    }
+
+    /// Replaces the discussion rules.
+    pub fn set_rules(&self, rules: Rules) {
+        *self.rules.lock().unwrap_or_else(|e| e.into_inner()) = rules;
+    }
+
+    /// Tags every later event with `phase`.
+    pub fn set_phase(&self, phase: Option<&str>) {
+        self.lock().phase_label = phase.map(str::to_string);
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -109,6 +213,26 @@ impl Room {
         to: &[String],
         re: &[u64],
     ) -> io::Result<Event> {
+        self.append_with(seat, kind, body, to, re, &PostExtra::default())
+    }
+
+    /// [`Room::append`] with a target, a rank and a concession flag. An
+    /// objection is checked for evidence and, under the room's [`Rules`],
+    /// marked `pile_on`; a conceding answer records what it concedes to.
+    pub fn append_with(
+        &self,
+        seat: &str,
+        kind: &str,
+        body: &str,
+        to: &[String],
+        re: &[u64],
+        extra: &PostExtra,
+    ) -> io::Result<Event> {
+        let rules = self.rules.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let evidence = match (&rules.check, kind) {
+            (Some(check), "object") => Some(check(body)),
+            _ => None,
+        };
         let mut inner = self.lock();
         let known: BTreeSet<&String> = inner.tokens.values().collect();
         let mut targets: Vec<String> = Vec::new();
@@ -121,6 +245,34 @@ impl Room {
         let mut refs: Vec<u64> = re.iter().copied().filter(|&q| q > 0 && q < seq).collect();
         refs.sort_unstable();
         refs.dedup();
+        let target = inner.resolve_target(
+            extra
+                .target
+                .as_deref()
+                .and_then(normalize_target)
+                .or_else(|| {
+                    (kind == "object")
+                        .then(|| refs.first().map(|q| format!("#{q}")))
+                        .flatten()
+                }),
+            seq,
+        );
+        let pile_on = match (&target, kind) {
+            (Some(t), "object") => inner.pile_on(seat, t, evidence.as_ref(), &rules),
+            _ => None,
+        };
+        let concession = (kind == "answer" && extra.concede).then(|| {
+            let to_seqs = inner.conceded(seat, &targets, &refs);
+            let evidenced = to_seqs.iter().any(|q| {
+                inner.events.get(*q as usize - 1).is_some_and(|e| {
+                    e.pile_on.is_none() && e.evidence.as_ref().is_some_and(|v| v.ok)
+                })
+            });
+            Concession {
+                to: to_seqs,
+                evidenced,
+            }
+        });
         let event = Event {
             seq,
             seat: seat.to_string(),
@@ -129,6 +281,18 @@ impl Room {
             at: now(),
             to: targets,
             re: refs,
+            phase: inner.phase_label.clone(),
+            target,
+            rank: extra
+                .rank
+                .as_deref()
+                .map(str::trim)
+                .filter(|r| !r.is_empty())
+                .map(str::to_string),
+            concede: kind == "answer" && extra.concede,
+            evidence,
+            pile_on,
+            concession,
         };
         inner.push(event.clone())?;
         if inner.phase == Phase::Blind && inner.auto_open && inner.blind_done() {
@@ -192,30 +356,8 @@ impl Room {
     /// `to`. A bare pass clears nothing.
     pub fn pending_objections(&self) -> BTreeMap<String, Vec<u64>> {
         let inner = self.lock();
-        let mut open: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
-        for e in &inner.events {
-            match e.kind.as_str() {
-                "object" => {
-                    for target in &e.to {
-                        open.entry(target.clone())
-                            .or_default()
-                            .push((e.seq, e.seat.clone()));
-                    }
-                }
-                "answer" | "pass" => {
-                    if let Some(list) = open.get_mut(&e.seat) {
-                        if !e.re.is_empty() {
-                            list.retain(|(seq, _)| !e.re.contains(seq));
-                        } else {
-                            list.retain(|(_, author)| !e.to.contains(author));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-        open.into_iter()
-            .filter(|(_, list)| !list.is_empty())
+        open_objections(&inner.events, false)
+            .into_iter()
             .map(|(seat, list)| (seat, list.into_iter().map(|(seq, _)| seq).collect()))
             .collect()
     }
@@ -322,7 +464,123 @@ impl Room {
     }
 }
 
+/// Seat -> unanswered objections addressed to it as `(seq, author)`;
+/// objections marked `pile_on` only when `with_pile_on`.
+fn open_objections(events: &[Event], with_pile_on: bool) -> BTreeMap<String, Vec<(u64, String)>> {
+    let mut open: BTreeMap<String, Vec<(u64, String)>> = BTreeMap::new();
+    for e in events {
+        match e.kind.as_str() {
+            "object" if with_pile_on || e.pile_on.is_none() => {
+                for target in &e.to {
+                    open.entry(target.clone())
+                        .or_default()
+                        .push((e.seq, e.seat.clone()));
+                }
+            }
+            "answer" | "pass" => {
+                if let Some(list) = open.get_mut(&e.seat) {
+                    if !e.re.is_empty() {
+                        list.retain(|(seq, _)| !e.re.contains(seq));
+                    } else {
+                        list.retain(|(_, author)| !e.to.contains(author));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    open.retain(|_, list| !list.is_empty());
+    open
+}
+
 impl Inner {
+    /// `#N` becomes the target of the post at seq N when it has one.
+    fn resolve_target(&self, target: Option<String>, seq: u64) -> Option<String> {
+        let target = target?;
+        let Some(n) = target.strip_prefix('#').and_then(|n| n.parse::<u64>().ok()) else {
+            return Some(target);
+        };
+        match self.events.get((n as usize).wrapping_sub(1)) {
+            Some(e) if n < seq => Some(e.target.clone().unwrap_or(target)),
+            _ => Some(target),
+        }
+    }
+
+    /// Why an objection by `seat` to `target` piles on, if it does.
+    fn pile_on(
+        &self,
+        seat: &str,
+        target: &str,
+        evidence: Option<&Evidence>,
+        rules: &Rules,
+    ) -> Option<String> {
+        let same: Vec<&Event> = self
+            .events
+            .iter()
+            .filter(|e| {
+                e.kind == "object" && e.target.as_deref().is_some_and(|t| same_target(t, target))
+            })
+            .collect();
+        let mine = same.iter().filter(|e| e.seat == seat).count();
+        if let Some(cap) = rules.max_objections_per_target
+            && mine >= cap
+        {
+            return Some(format!(
+                "cap: {seat} already made {mine} objection(s) to {target}"
+            ));
+        }
+        if !rules.pile_on {
+            return None;
+        }
+        let counted: Vec<&&Event> = same.iter().filter(|e| e.pile_on.is_none()).collect();
+        let first = counted.first()?;
+        if !evidence.is_some_and(|e| e.ok) {
+            return Some(format!(
+                "no verified evidence; {target} already has objection #{}",
+                first.seq
+            ));
+        }
+        let earlier: BTreeSet<&String> = counted
+            .iter()
+            .filter_map(|e| e.evidence.as_ref())
+            .flat_map(|e| &e.cites)
+            .collect();
+        let fresh = evidence.is_some_and(|e| {
+            e.cites
+                .iter()
+                .any(|c| !c.starts_with('#') && !earlier.contains(c))
+        });
+        (!fresh).then(|| {
+            format!(
+                "no new evidence: cites nothing objection #{} did not already cite",
+                first.seq
+            )
+        })
+    }
+
+    /// Objection seqs an answer from `seat` concedes to: those in `re`,
+    /// else the unanswered ones from the seats in `to`.
+    fn conceded(&self, seat: &str, to: &[String], re: &[u64]) -> Vec<u64> {
+        if !re.is_empty() {
+            return re
+                .iter()
+                .copied()
+                .filter(|q| {
+                    self.events
+                        .get(*q as usize - 1)
+                        .is_some_and(|e| e.kind == "object" && e.to.iter().any(|t| t == seat))
+                })
+                .collect();
+        }
+        open_objections(&self.events, true)
+            .remove(seat)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|(_, author)| to.contains(author))
+            .map(|(seq, _)| seq)
+            .collect()
+    }
+
     fn push(&mut self, event: Event) -> io::Result<()> {
         let mut line = serde_json::to_string(&event).map_err(io::Error::other)?;
         line.push('\n');
@@ -340,6 +598,13 @@ impl Inner {
             at: now(),
             to: Vec::new(),
             re: Vec::new(),
+            phase: self.phase_label.clone(),
+            target: None,
+            rank: None,
+            concede: false,
+            evidence: None,
+            pile_on: None,
+            concession: None,
         };
         self.push(event)
     }
@@ -398,10 +663,30 @@ pub fn render(events: &[&Event]) -> String {
                 let re: Vec<String> = e.re.iter().map(u64::to_string).collect();
                 head.push_str(&format!(" re=\"{}\"", re.join(",")));
             }
+            for (name, value) in [("target", &e.target), ("rank", &e.rank)] {
+                if let Some(value) = value {
+                    head.push_str(&format!(" {name}=\"{}\"", attr(value)));
+                }
+            }
+            if e.concede {
+                head.push_str(" concede=\"yes\"");
+            }
+            if e.pile_on.is_some() {
+                head.push_str(" pile_on=\"yes\"");
+            }
             format!("{head}>\n{}\n</room_event>", escape_tags(&e.body))
         })
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// An attribute value without quotes or angle brackets.
+fn attr(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !matches!(c, '"' | '<' | '>' | '\n' | '\r'))
+        .take(80)
+        .collect()
 }
 
 /// Neutralises `<room_event` and `</room_event` (any case, with spaces after

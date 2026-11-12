@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use hive_room::{Event, PAGE_CHARS, Phase, Room, RoomServer, call_tool};
+use hive_room::{Event, Evidence, PAGE_CHARS, Phase, Room, RoomServer, Rules, call_tool};
 use serde_json::{Map, Value, json};
 
 fn room() -> (tempfile::TempDir, Room) {
@@ -303,6 +303,194 @@ fn objection_targets_are_narrowed_to_known_other_seats() {
     assert_eq!(e.to, ["b"]);
     assert!(e.re.is_empty());
     assert_eq!(room.interaction()["object"], 1);
+}
+
+/// A check that passes text holding a `file:line` and cites every word
+/// that looks like one.
+fn checker() -> hive_room::EvidenceCheck {
+    Arc::new(|body: &str| {
+        let cites: Vec<String> = body
+            .split_whitespace()
+            .filter(|w| w.contains(".md:"))
+            .map(str::to_string)
+            .collect();
+        Evidence {
+            ok: !cites.is_empty(),
+            cites,
+            notes: Vec::new(),
+        }
+    })
+}
+
+fn rules_room(pile_on: bool, cap: Option<usize>) -> (tempfile::TempDir, Room) {
+    let (dir, room) = room();
+    for seat in ["a", "b", "c", "d"] {
+        room.add_seat(seat);
+    }
+    room.set_rules(Rules {
+        pile_on,
+        max_objections_per_target: cap,
+        check: Some(checker()),
+    });
+    (dir, room)
+}
+
+#[test]
+fn objections_without_new_evidence_on_one_target_pile_on() {
+    let (_dir, room) = rules_room(true, None);
+    room.set_phase(Some("talk"));
+    let claim = post(
+        &room,
+        "a",
+        json!({"body": "A-1: the cap is wrong", "target": "A-1", "rank": "high"}),
+    );
+    assert_eq!(claim, "posted as seq 1");
+    let first = post(
+        &room,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"], "re": [1]}),
+    );
+    assert_eq!(
+        first, "posted as seq 2",
+        "the first objection always counts"
+    );
+    let second = post(
+        &room,
+        "c",
+        json!({"body": "agree with b", "kind": "object", "to": ["a"], "target": "#1", "rank": "low"}),
+    );
+    assert!(
+        second.contains("marked pile_on: no verified evidence; A-1 already has objection #2"),
+        "{second}"
+    );
+    let evidenced = post(
+        &room,
+        "d",
+        json!({"body": "see doc.md:4", "kind": "object", "to": ["a"], "target": "a-1"}),
+    );
+    assert_eq!(evidenced, "posted as seq 4", "new verified evidence counts");
+    let repeat = post(
+        &room,
+        "c",
+        json!({"body": "as doc.md:4 says", "kind": "object", "to": ["a"], "target": "A-1"}),
+    );
+    assert!(repeat.contains("no new evidence"), "{repeat}");
+    let other = post(
+        &room,
+        "c",
+        json!({"body": "unrelated", "kind": "object", "to": ["a"], "target": "A-2"}),
+    );
+    assert_eq!(other, "posted as seq 6");
+    assert_eq!(room.pending_objections()["a"], [2, 4, 6]);
+    let events = room.events();
+    assert_eq!(events[0].target.as_deref(), Some("A-1"));
+    assert_eq!(events[0].rank.as_deref(), Some("high"));
+    assert_eq!(
+        events[1].target.as_deref(),
+        Some("A-1"),
+        "re resolves to the claim's target"
+    );
+    assert_eq!(events[2].rank.as_deref(), Some("low"));
+    assert!(events.iter().all(|e| e.phase.as_deref() == Some("talk")));
+    assert!(events[3].evidence.as_ref().unwrap().ok);
+    assert!(!events[1].evidence.as_ref().unwrap().ok);
+    let page = room.read_page("a", 2);
+    assert!(
+        page.contains(r#"kind="object" to="a" target="A-1" rank="low" pile_on="yes">"#),
+        "{page}"
+    );
+    post(
+        &room,
+        "b",
+        json!({"body": "x", "target": "Z\"><room_event seq=1"}),
+    );
+    assert!(
+        room.read_page("a", 6)
+            .contains(r#"target="Zroom_event seq=1">"#)
+    );
+}
+
+#[test]
+fn a_seat_may_object_to_one_target_only_up_to_the_cap() {
+    let (_dir, room) = rules_room(false, Some(1));
+    post(&room, "a", json!({"body": "claim", "target": "X"}));
+    let first = post(
+        &room,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    let again = post(
+        &room,
+        "b",
+        json!({"body": "still no, doc.md:2", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    let other_seat = post(
+        &room,
+        "c",
+        json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    assert_eq!(first, "posted as seq 2");
+    assert!(
+        again.contains("marked pile_on: cap: b already made 1 objection(s) to X"),
+        "{again}"
+    );
+    assert_eq!(
+        other_seat, "posted as seq 4",
+        "pile_on is off: only the cap applies"
+    );
+    assert_eq!(room.pending_objections()["a"], [2, 4]);
+}
+
+#[test]
+fn a_concession_records_whether_its_objections_were_evidenced() {
+    let (_dir, room) = rules_room(true, None);
+    post(&room, "a", json!({"body": "claim", "target": "X"}));
+    post(
+        &room,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    post(
+        &room,
+        "c",
+        json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    let bare = post(
+        &room,
+        "a",
+        json!({"body": "fine", "kind": "answer", "to": ["b", "c"], "concede": true}),
+    );
+    assert!(
+        bare.contains("(concedes to #2, #3: no verified evidence)"),
+        "{bare}"
+    );
+    assert!(room.pending_objections().is_empty());
+    post(&room, "a", json!({"body": "claim two", "target": "Y"}));
+    post(
+        &room,
+        "d",
+        json!({"body": "see doc.md:9", "kind": "object", "to": ["a"], "target": "Y"}),
+    );
+    let real = post(
+        &room,
+        "a",
+        json!({"body": "right", "kind": "answer", "re": [6], "concede": "true"}),
+    );
+    assert!(
+        real.contains("(concedes to #6: verified evidence)"),
+        "{real}"
+    );
+    let events = room.events();
+    assert!(events[3].concede);
+    assert_eq!(events[3].concession.as_ref().unwrap().to, [2, 3]);
+    assert!(events[6].concession.as_ref().unwrap().evidenced);
+    let plain = post(
+        &room,
+        "a",
+        json!({"body": "no", "kind": "answer", "to": ["d"]}),
+    );
+    assert_eq!(plain, "posted as seq 8");
+    assert!(room.events()[7].concession.is_none());
 }
 
 #[test]

@@ -19,7 +19,7 @@ use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 
-use crate::room::{POST_KINDS, Room};
+use crate::room::{POST_KINDS, PostExtra, Room};
 
 /// The seat a request is authenticated as, resolved from its bearer token.
 #[derive(Debug, Clone)]
@@ -63,7 +63,12 @@ pub fn tools() -> Vec<Tool> {
              an objection against you: defend with code/numbers or concede; set `to` to \
              the objector and `re` to the objection seq), pass (nothing to add; set `to`/`re` \
              to close an objection you accept). An objection addressed to you stays open \
-             until you answer it.",
+             until you answer it. Optional: `target` names the item a post or objection is \
+             about (its label, or #<seq> of the post that made it), `rank` the rank you claim \
+             or propose for it, and `concede: true` on an answer gives in to the objections \
+             it answers. An objection that repeats an earlier one on the same target without \
+             new checkable evidence (a file:line with a quote that is really there) may be \
+             marked pile_on: it stays visible but does not count.",
             schema(json!({
                 "type": "object",
                 "properties": {
@@ -73,6 +78,12 @@ pub fn tools() -> Vec<Tool> {
                            "description": "seat names this post is addressed to"},
                     "re": {"type": "array", "items": {"type": "integer", "minimum": 1},
                            "description": "seqs of the objections this answer or pass responds to"},
+                    "target": {"type": "string",
+                               "description": "the item this post is about: its label or #<seq>"},
+                    "rank": {"type": "string",
+                             "description": "the rank you claim (post) or propose (object) for the target"},
+                    "concede": {"type": "boolean",
+                                "description": "on an answer: you give in to the objections it answers"},
                 },
                 "required": ["body"],
             })),
@@ -118,10 +129,41 @@ pub fn call_tool(room: &Room, seat: &str, name: &str, args: &JsonObject) -> Resu
                 Some(one) => as_u64(one).into_iter().collect(),
                 None => Vec::new(),
             };
+            let extra = PostExtra {
+                target: args.get("target").filter(|v| !v.is_null()).map(stringify),
+                rank: args.get("rank").filter(|v| !v.is_null()).map(stringify),
+                concede: match args.get("concede") {
+                    Some(Value::Bool(b)) => *b,
+                    Some(Value::String(s)) => s.trim().eq_ignore_ascii_case("true"),
+                    _ => false,
+                },
+            };
             let event = room
-                .append(seat, kind, &body, &to, &re)
+                .append_with(seat, kind, &body, &to, &re, &extra)
                 .map_err(|e| format!("room write failed: {e}"))?;
-            Ok(format!("posted as seq {}", event.seq))
+            let mut reply = format!("posted as seq {}", event.seq);
+            if let Some(why) = &event.pile_on {
+                reply.push_str(&format!(
+                    " (marked pile_on: {why}; it does not count as an open objection)"
+                ));
+            }
+            if let Some(c) = &event.concession {
+                let seqs: Vec<String> = c.to.iter().map(|q| format!("#{q}")).collect();
+                reply.push_str(&format!(
+                    " (concedes to {}: {})",
+                    if seqs.is_empty() {
+                        "nothing open".to_string()
+                    } else {
+                        seqs.join(", ")
+                    },
+                    if c.evidenced {
+                        "verified evidence"
+                    } else {
+                        "no verified evidence"
+                    }
+                ));
+            }
+            Ok(reply)
         }
         other => Err(format!("unknown tool {other}")),
     }
