@@ -214,11 +214,19 @@ def notes_mentions(vector: dict, notes: str) -> list[Mention]:
     return out
 
 
+def ledger_sound(entry: dict) -> bool:
+    """A judged-ledger entry kept as CHECKED-SOUND that nobody broke."""
+    return _text(entry.get("status")).lower() == "sound" and "broken" not in _names(
+        entry.get("marks")
+    )
+
+
 def ledger_mentions(vector: dict, ledger: list[dict]) -> list[Mention]:
     out = []
     for entry in ledger:
         title = _text(entry.get("title"))
-        if not matches(vector, title, need_file=False):
+        text = " ".join(filter(None, (title, _text(entry.get("claim")))))
+        if not matches(vector, text, need_file=False):
             continue
         sev = _text(entry.get("severity"))
         out.append(
@@ -228,8 +236,8 @@ def ledger_mentions(vector: dict, ledger: list[dict]) -> list[Mention]:
                 seat=_text(entry.get("author")) or None,
                 kind="ledger",
                 severity=grade.severity_at(sev, 0) if sev else None,
-                section=None,
-                excerpt=title[:200],
+                section="CHECKED-SOUND" if ledger_sound(entry) else None,
+                excerpt=text[:200],
                 proof=_text(entry.get("proof")) or None,
                 supported_by=_names(entry.get("supported_by")),
                 objected_by=_names(entry.get("objected_by")),
@@ -366,6 +374,8 @@ def _stage_cell(ms: list[Mention], available: bool) -> str:
             extra = f" proof {m.proof}" if m.proof else ""
             if m.objected_by:
                 extra += f", objected {'/'.join(m.objected_by)}"
+            if _judged_sound(m):
+                extra += ", sound"
             parts.append(f"{m.source.split(':', 1)[1]} {sev}{extra}")
         else:
             tag = {"object": "obj", "support": "sup", "answer": "ans"}.get(m.kind, "")
