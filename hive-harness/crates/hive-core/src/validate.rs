@@ -131,7 +131,70 @@ pub fn validate(pb: &Playbook) -> Validation {
             .push("phases: at least one phase is required".into());
     }
     check_phases(pb, &mut out);
+    check_rules(pb, &mut out);
     out
+}
+
+/// The widest `quote_window` and the largest `quote_max_bytes` allowed.
+pub const MAX_QUOTE_WINDOW: usize = 200;
+pub const MAX_QUOTE_BYTES: u64 = 64 << 20;
+
+fn check_rules(pb: &Playbook, out: &mut Validation) {
+    let rules = &pb.rules;
+    for name in &rules.verifiers {
+        if !crate::verify::VERIFIERS.contains(&name.as_str()) {
+            out.errors.push(format!(
+                "rules.verifiers: unknown verifier {name:?}; expected one of {}",
+                crate::verify::VERIFIERS.join(", ")
+            ));
+        }
+    }
+    if let Some(w) = rules.quote_window
+        && w > MAX_QUOTE_WINDOW
+    {
+        out.errors.push(format!(
+            "rules.quote_window must be at most {MAX_QUOTE_WINDOW}, got {w}"
+        ));
+    }
+    if let Some(b) = rules.quote_max_bytes
+        && (b == 0 || b > MAX_QUOTE_BYTES)
+    {
+        out.errors.push(format!(
+            "rules.quote_max_bytes must be between 1 and {MAX_QUOTE_BYTES}, got {b}"
+        ));
+    }
+    let quoting = rules.verifier_names().iter().any(|n| n == "quote_exists");
+    if !quoting && (rules.quote_window.is_some() || rules.quote_max_bytes.is_some()) {
+        out.warnings.push(
+            "rules: quote_window and quote_max_bytes only apply with the quote_exists verifier"
+                .into(),
+        );
+    }
+    if rules.max_objections_per_target == Some(0) {
+        out.errors
+            .push("rules.max_objections_per_target must be at least 1".into());
+    }
+    let ledgers: Vec<&PhaseSpec> = pb.phases.iter().filter(|p| p.kind == "ledger").collect();
+    if rules.rank_floor {
+        if !ledgers.iter().any(|p| p.rank_field.is_some()) {
+            out.errors
+                .push("rules.rank_floor needs a ledger phase with a rank_field".into());
+        }
+        if !pb.phases.iter().any(|p| p.kind == "check") {
+            out.warnings
+                .push("rules.rank_floor: no check phase enforces it".into());
+        }
+    }
+    if rules.concession_needs_evidence
+        && !ledgers
+            .iter()
+            .any(|p| p.rank_field.is_some() || p.status_field.is_some())
+    {
+        out.errors.push(
+            "rules.concession_needs_evidence needs a ledger phase with a rank_field or status_field"
+                .into(),
+        );
+    }
 }
 
 /// The longest any timeout or grace period may be.
@@ -556,6 +619,23 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                 if phase.rank_field.is_none() && !phase.rank_order.is_empty() {
                     out.errors
                         .push(format!("{at}: rank_order needs a rank_field"));
+                }
+                if phase.status_field.is_none() && !phase.reject_values.is_empty() {
+                    out.errors
+                        .push(format!("{at}: reject_values needs a status_field"));
+                }
+                for (name, field) in [
+                    ("author_field", &phase.author_field),
+                    ("source_field", &phase.source_field),
+                    ("status_field", &phase.status_field),
+                ] {
+                    if let Some(field) = field
+                        && ["history", "marks"].contains(&field.as_str())
+                    {
+                        out.errors.push(format!(
+                            "{at}: {name} {field:?} is a field the harness writes"
+                        ));
+                    }
                 }
                 ledger_seen = true;
                 scope

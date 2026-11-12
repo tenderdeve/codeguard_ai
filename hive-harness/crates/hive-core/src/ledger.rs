@@ -7,7 +7,7 @@ use serde_json::Value;
 use crate::jsonscan;
 use crate::playbook::PhaseSpec;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LedgerSpec {
     pub key: String,
     pub id_field: String,
@@ -16,6 +16,13 @@ pub struct LedgerSpec {
     /// Highest first, compared case-insensitively.
     pub rank_order: Vec<String>,
     pub support_field: Option<String>,
+    /// Names the seat that raised an entry.
+    pub author_field: String,
+    /// Holds the room labels or `#seq`s an entry came from.
+    pub source_field: Option<String>,
+    pub status_field: Option<String>,
+    /// Lower-cased status values that mean rejected.
+    pub reject_values: Vec<String>,
 }
 
 impl LedgerSpec {
@@ -27,10 +34,21 @@ impl LedgerSpec {
             rank_field: phase.rank_field.clone(),
             rank_order: phase.rank_order.iter().map(|r| r.to_lowercase()).collect(),
             support_field: phase.support_field.clone(),
+            author_field: phase
+                .author_field
+                .clone()
+                .unwrap_or_else(|| "author".into()),
+            source_field: phase.source_field.clone(),
+            status_field: phase.status_field.clone(),
+            reject_values: phase
+                .reject_values
+                .iter()
+                .map(|r| r.trim().to_lowercase())
+                .collect(),
         }
     }
 
-    fn rank_of(&self, word: &str) -> Option<usize> {
+    pub(crate) fn rank_of(&self, word: &str) -> Option<usize> {
         let word = word.to_lowercase();
         self.rank_order.iter().position(|r| *r == word)
     }
@@ -214,6 +232,7 @@ mod tests {
             rank_field: Some("weight".into()),
             rank_order: vec!["must".into(), "should".into(), "could".into()],
             support_field: Some("backed_by".into()),
+            ..LedgerSpec::default()
         }
     }
 

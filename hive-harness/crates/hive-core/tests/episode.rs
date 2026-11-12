@@ -15,6 +15,11 @@ fn post(kind: &str, to: &[&str], body: &str) -> Value {
     }]})
 }
 
+/// A room_post with any arguments (target, rank, concede, re).
+fn post_args(args: Value) -> Value {
+    json!({"op": "room", "text": "done", "calls": [{"name": "room_post", "arguments": args}]})
+}
+
 fn echo(text: &str) -> Value {
     json!({"op": "echo", "text": text})
 }
@@ -1406,4 +1411,209 @@ prompt = "p"
         let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
         assert!(!text.contains("tok-in-error-789"), "{file}: {text}");
     }
+}
+
+const CLAIM_ROUNDS: &str = r#"
+schema = "hive.playbook/1"
+name = "claims"
+[rules]
+pile_on = true
+concession_needs_evidence = true
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "critic"
+[[seats]]
+name = "c"
+role = "critic"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+claim = "CLAIM {name}"
+object = "OBJECT {name}"
+reply = "REPLY {name}"
+list = "LIST"
+[[phases]]
+kind = "round"
+id = "claim"
+seat = "a"
+prompt = "claim"
+[[phases]]
+kind = "round"
+id = "object"
+roles = ["critic"]
+prompt = "object"
+width = 1
+[[phases]]
+kind = "round"
+id = "reply"
+seat = "a"
+prompt = "reply"
+[[phases]]
+kind = "ledger"
+id = "list"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "medium", "low"]
+source_field = "source"
+"#;
+
+fn claim_scripts(evidence: &str) -> BTreeMap<&'static str, Value> {
+    BTreeMap::from([
+        (
+            "a",
+            json!([
+                rule(
+                    "CLAIM",
+                    post_args(
+                        json!({"body": "A-1: the cap is wrong", "target": "A-1", "rank": "high"})
+                    )
+                ),
+                rule(
+                    "REPLY",
+                    post_args(
+                        json!({"body": "ok, lowering it", "kind": "answer", "to": ["b", "c"], "concede": true})
+                    )
+                ),
+            ]),
+        ),
+        (
+            "b",
+            json!([rule(
+                "OBJECT",
+                post_args(
+                    json!({"body": format!("not that bad {evidence}"), "kind": "object", "to": ["a"], "target": "#1", "rank": "low"})
+                )
+            )]),
+        ),
+        (
+            "c",
+            json!([rule(
+                "OBJECT",
+                post_args(
+                    json!({"body": "agree with b", "kind": "object", "to": ["a"], "target": "A-1", "rank": "low"})
+                )
+            )]),
+        ),
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(
+                    r#"{"items": [{"id": "P1", "author": "a", "rank": "low", "source": ["A-1"]}]}"#
+                )
+            )]),
+        ),
+    ])
+}
+
+#[tokio::test]
+async fn a_concession_to_piled_on_unevidenced_objections_keeps_the_rank() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(CLAIM_ROUNDS, dir.path());
+    fake_seats(&mut pb, dir.path(), &claim_scripts(""));
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+
+    let room: Vec<Value> = std::fs::read_to_string(run_dir.join("room.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let objections: Vec<&Value> = room.iter().filter(|e| e["kind"] == "object").collect();
+    assert_eq!(objections[0]["seat"], "b");
+    assert_eq!(
+        objections[0]["target"], "A-1",
+        "#1 resolves to the claim's target"
+    );
+    assert!(objections[0]["pile_on"].is_null());
+    assert_eq!(objections[0]["phase"], "object");
+    assert!(
+        objections[1]["pile_on"]
+            .as_str()
+            .unwrap()
+            .starts_with("no verified evidence")
+    );
+    let answer = room.iter().find(|e| e["kind"] == "answer").unwrap();
+    assert_eq!(answer["concession"]["evidenced"], false);
+
+    let ledger: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(ledger[0]["rank"], "high", "the original rank stands");
+    assert_eq!(ledger[0]["marks"], json!(["conceded_without_evidence"]));
+    let steps: Vec<&str> = ledger[0]["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "initial",
+            "objection",
+            "objection",
+            "concession",
+            "ledger",
+            "restored",
+            "final"
+        ]
+    );
+    assert_eq!(ledger[0]["history"][0]["phase"], "claim");
+    assert!(ledger[0]["history"][2]["pile_on"].is_string());
+    let events = events(&run_dir);
+    assert_eq!(
+        find(&events, "rank_restored")[0]["fields"]["ids"],
+        json!(["P1"])
+    );
+    assert!(all_dead(&seat_pids(&events)));
+}
+
+#[tokio::test]
+async fn a_concession_to_an_evidenced_objection_lowers_the_rank() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/cap.md"), "x\nthe cap is 30s\n").unwrap();
+    let toml = CLAIM_ROUNDS.replace(
+        "pile_on = true",
+        "pile_on = true\nverifiers = [\"form\", \"quote_exists\"]",
+    );
+    let mut pb = inline(&toml, dir.path());
+    fake_seats(
+        &mut pb,
+        dir.path(),
+        &claim_scripts("cap.md:2 `the cap is 30s`"),
+    );
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(ledger[0]["rank"], "low");
+    assert_eq!(ledger[0]["marks"], json!([]));
+    assert_eq!(ledger[0]["history"][1]["evidence_ok"], true);
+    assert_eq!(ledger[0]["history"][3]["evidenced"], true);
 }

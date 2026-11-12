@@ -4,6 +4,7 @@
 
 mod dryrun;
 mod episode;
+pub mod history;
 pub mod jsonscan;
 pub mod ledger;
 mod playbook;
@@ -18,8 +19,8 @@ pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};
 pub use hive_acp::Secrets;
 pub use playbook::{
     AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,
-    LoadError, NULL_MARK, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, RunDefaults, SCHEMA,
-    SeatSettings, SeatSpec, ServeSection, allowed_fields,
+    LoadError, NULL_MARK, PHASE_KINDS, PhaseSpec, Playbook, ResolvedSeat, Rules, RunDefaults,
+    SCHEMA, SeatSettings, SeatSpec, Select, ServeSection, allowed_fields,
 };
 pub use validate::{Validation, validate};
 pub use varfile::load_var_file;

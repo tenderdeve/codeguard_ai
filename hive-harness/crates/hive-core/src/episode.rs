@@ -17,11 +17,13 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
 use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, deep_merge};
 use crate::telemetry::{GIT_REV, RUN_SCHEMA, Telemetry, rfc3339};
 use crate::template::Context;
+use crate::verify::Verifiers;
 
 const REPLY_PREVIEW: usize = 160;
 const DEFAULT_INSTRUCTION: &str = "respond to what is new in the room";
@@ -139,8 +141,18 @@ struct Turn {
     text: String,
 }
 
+/// The current ledger: its spec, its entries and the file it is kept in.
+#[derive(Debug, Clone)]
+struct LedgerState {
+    spec: LedgerSpec,
+    entries: Vec<Value>,
+    file: String,
+}
+
 struct Episode<'a> {
     pb: &'a Playbook,
+    #[allow(dead_code)]
+    verifiers: Verifiers,
     opts: RunOptions,
     dir: PathBuf,
     room: Arc<Room>,
@@ -148,7 +160,7 @@ struct Episode<'a> {
     slots: BTreeMap<String, Slot>,
     tel: Telemetry,
     vars: Mutex<BTreeMap<String, Value>>,
-    ledger: Mutex<Option<(LedgerSpec, Vec<Value>)>>,
+    ledger: Mutex<Option<LedgerState>>,
     report: Mutex<Option<(String, PathBuf, String)>>,
     /// Variables whose values are secrets once rendered into `mcp`/`env`.
     secret_roots: BTreeSet<String>,
@@ -174,6 +186,13 @@ pub async fn run(
     let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
     let tel = Telemetry::open(&dir, opts.echo).map_err(setup)?;
+    let verifiers = pb.rules.verifiers(Some(&opts.workspace));
+    let check = verifiers.clone();
+    room.set_rules(hive_room::Rules {
+        pile_on: pb.rules.pile_on,
+        max_objections_per_target: pb.rules.max_objections_per_target,
+        check: Some(Arc::new(move |body: &str| check.check(body))),
+    });
     let mut slots = BTreeMap::new();
     for spec in &pb.seats {
         let Some(seat) = pb.resolve_seat(&spec.name) else {
@@ -215,6 +234,7 @@ pub async fn run(
     tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
     let episode = Episode {
         pb,
+        verifiers,
         dir: dir.clone(),
         room_url: server.url(),
         room,
@@ -283,6 +303,7 @@ impl Episode<'_> {
             let phase = &self.pb.phases[i];
             let id = self.pb.phase_id(i);
             lock(&self.vars).insert("phase".into(), Value::String(id.clone()));
+            self.room.set_phase(Some(&id));
             self.tel.phase_start(&id, &phase.kind);
             self.write_run_json(StopReason::Running, None, None);
             let outcome = match phase.kind.as_str() {
@@ -978,23 +999,60 @@ impl Episode<'_> {
             parsed = ledger::parse(&again, &spec);
         }
         let outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
-        let parsed = parsed.unwrap_or_default();
+        let mut parsed = parsed.unwrap_or_default();
+        history::build(
+            &mut parsed.entries,
+            &spec,
+            &self.room.events(),
+            &seat,
+            id,
+            &self.pb.rules,
+        );
+        let restored: Vec<String> = parsed
+            .entries
+            .iter()
+            .filter(|e| history::steps(e).iter().any(|s| s["event"] == "restored"))
+            .filter_map(|e| ledger::id_of(e, &spec))
+            .collect();
         let output = phase.output.as_deref().unwrap_or("ledger.json");
-        let text = serde_json::to_string_pretty(&parsed.entries).unwrap_or_default();
-        std::fs::write(self.dir.join(output), &text).map_err(|e| format!("{output}: {e}"))?;
         self.tel.event(
             id,
             Some(&seat),
             "ledger",
             json!({"entries": parsed.entries.len(), "dropped": parsed.dropped, "file": output}),
         );
-        {
-            let mut vars = lock(&self.vars);
-            vars.insert("ledger".into(), Value::Array(parsed.entries.clone()));
-            vars.insert("ledger_count".into(), json!(parsed.entries.len()));
+        if !restored.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "rank_restored",
+                json!({"ids": restored, "reason": history::CONCEDED_WITHOUT_EVIDENCE}),
+            );
         }
-        *lock(&self.ledger) = Some((spec, parsed.entries));
+        *lock(&self.ledger) = Some(LedgerState {
+            spec,
+            entries: parsed.entries,
+            file: output.to_string(),
+        });
+        self.save_ledger()?;
         Ok(outcome)
+    }
+
+    /// Writes the ledger file with every entry's `final` step and refreshes
+    /// `{ledger}` and `{ledger_count}`.
+    fn save_ledger(&self) -> Result<(), String> {
+        let mut guard = lock(&self.ledger);
+        let Some(state) = guard.as_mut() else {
+            return Ok(());
+        };
+        history::finalize(&mut state.entries, &state.spec);
+        let text = serde_json::to_string_pretty(&state.entries).unwrap_or_default();
+        std::fs::write(self.dir.join(&state.file), &text)
+            .map_err(|e| format!("{}: {e}", state.file))?;
+        let mut vars = lock(&self.vars);
+        vars.insert("ledger".into(), history::view(&state.entries, &state.spec));
+        vars.insert("ledger_count".into(), json!(state.entries.len()));
+        Ok(())
     }
 
     async fn report_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
@@ -1003,7 +1061,7 @@ impl Episode<'_> {
         let mut prompt = self.render(phase.prompt.as_deref().unwrap_or_default(), &ctx);
         let has_ledger = lock(&self.ledger)
             .as_ref()
-            .is_some_and(|(_, entries)| !entries.is_empty());
+            .is_some_and(|l| !l.entries.is_empty());
         if let (true, Some(extra)) = (has_ledger, &phase.ledger_prompt) {
             prompt.push_str(&self.render(extra, &ctx));
         }
@@ -1035,7 +1093,7 @@ impl Episode<'_> {
     }
 
     async fn check_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
-        let Some((spec, entries)) = lock(&self.ledger).clone() else {
+        let Some(LedgerState { spec, entries, .. }) = lock(&self.ledger).clone() else {
             return Err("no ledger to check".into());
         };
         let Some((report_seat, path, text)) = lock(&self.report).clone() else {

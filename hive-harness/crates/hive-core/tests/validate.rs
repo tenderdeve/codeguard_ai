@@ -499,3 +499,68 @@ fn a_phase_left_with_no_seats_or_naming_an_unknown_role_is_an_error() {
     let errors = hive_core::validate(&bound(&unknown, &[])).errors;
     assert_eq!(errors, ["phases[0] (round): no seat has role \"judge\""]);
 }
+
+const LEDGER: &str = "[[phases]]\nkind = \"ledger\"\nseat = \"h\"\nprompt = \"p\"\n";
+
+#[test]
+fn rules_reject_unknown_verifiers_and_out_of_range_knobs() {
+    let errs = errors(&format!(
+        "[rules]\nverifiers = [\"form\", \"vibes\"]\nquote_window = 500\nquote_max_bytes = 0\n\
+         max_objections_per_target = 0\nrank_floor = true\nconcession_needs_evidence = true\n{LEDGER}"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "rules.verifiers: unknown verifier \"vibes\"; expected one of form, quote_exists, location",
+            "rules.quote_window must be at most 200, got 500",
+            "rules.quote_max_bytes must be between 1 and 67108864, got 0",
+            "rules.max_objections_per_target must be at least 1",
+            "rules.rank_floor needs a ledger phase with a rank_field",
+            "rules.concession_needs_evidence needs a ledger phase with a rank_field or status_field",
+        ]
+    );
+}
+
+#[test]
+fn rules_warn_about_knobs_that_do_nothing() {
+    let pb = Playbook::parse(
+        &format!(
+            "{BASE}[rules]\nquote_window = 2\nrank_floor = true\n{LEDGER}rank_field = \"r\"\nrank_order = [\"a\"]\n"
+        ),
+        PathBuf::from("."),
+    )
+    .unwrap();
+    let report = hive_core::validate(&pb);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+    assert_eq!(
+        report.warnings,
+        [
+            "rules: quote_window and quote_max_bytes only apply with the quote_exists verifier",
+            "rules.rank_floor: no check phase enforces it",
+        ]
+    );
+}
+
+#[test]
+fn an_unknown_rules_key_fails_to_load() {
+    let err = Playbook::parse(
+        &format!("{BASE}[rules]\npile_onn = true\n"),
+        PathBuf::from("."),
+    )
+    .unwrap_err();
+    assert!(err.contains("unknown field `pile_onn`"), "{err}");
+}
+
+#[test]
+fn ledger_status_and_history_fields() {
+    let errs = errors(&format!(
+        "{LEDGER}reject_values = [\"dropped\"]\nsource_field = \"history\"\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (ledger): reject_values needs a status_field",
+            "phases[0] (ledger): source_field \"history\" is a field the harness writes",
+        ]
+    );
+}

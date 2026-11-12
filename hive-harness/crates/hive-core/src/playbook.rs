@@ -23,6 +23,114 @@ pub const PHASE_KINDS: &[&str] = &[
     "prompt", "blind", "round", "discuss", "ledger", "report", "check",
 ];
 
+/// `[rules]`: how evidence is checked and how the room, the ledger and the
+/// report check treat claims that lack it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rules {
+    /// Verifiers every piece of evidence must pass (default `["form"]`).
+    #[serde(default)]
+    pub verifiers: Vec<String>,
+    /// `quote_exists`: lines either side of the cited line searched.
+    pub quote_window: Option<usize>,
+    /// `quote_exists`: largest file read, in bytes.
+    pub quote_max_bytes: Option<u64>,
+    /// Mark later objections to the same target without new verified
+    /// evidence as `pile_on`.
+    #[serde(default)]
+    pub pile_on: bool,
+    /// Objections one seat may make to one target; later ones are `pile_on`.
+    pub max_objections_per_target: Option<usize>,
+    /// A ledger entry its author conceded only to unevidenced objections
+    /// keeps its original rank, flagged `conceded_without_evidence`.
+    #[serde(default)]
+    pub concession_needs_evidence: bool,
+    /// The check phase treats the ledger rank as a floor: a report that
+    /// ranks an entry lower needs evidence that passes the verifiers.
+    #[serde(default)]
+    pub rank_floor: bool,
+}
+
+impl Rules {
+    pub fn verifier_names(&self) -> Vec<String> {
+        if self.verifiers.is_empty() {
+            vec!["form".into()]
+        } else {
+            self.verifiers.clone()
+        }
+    }
+
+    /// The verifiers for a run in `workspace`.
+    pub fn verifiers(&self, workspace: Option<&Path>) -> crate::verify::Verifiers {
+        crate::verify::Verifiers {
+            names: self.verifier_names(),
+            workspace: workspace.map(Path::to_path_buf),
+            window: self.quote_window.unwrap_or(crate::verify::DEFAULT_WINDOW),
+            max_bytes: self
+                .quote_max_bytes
+                .unwrap_or(crate::verify::DEFAULT_MAX_BYTES),
+        }
+    }
+
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// Which ledger entries a phase works on. An entry is picked when any
+/// criterion set here matches it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Select {
+    /// Entries whose rank is one of these.
+    #[serde(default)]
+    pub ranks: Vec<String>,
+    /// Entries whose `field` holds one of `values`.
+    pub field: Option<String>,
+    #[serde(default)]
+    pub values: Vec<String>,
+    /// Entries ranked below where their author first put them.
+    #[serde(default)]
+    pub lowered: bool,
+    /// Entries whose status is one of the ledger's `reject_values`.
+    #[serde(default)]
+    pub rejected: bool,
+    /// Entries with at least one objection or rank change.
+    #[serde(default)]
+    pub disputed: bool,
+}
+
+impl Select {
+    pub fn is_empty(&self) -> bool {
+        self.ranks.is_empty()
+            && self.values.is_empty()
+            && !self.lowered
+            && !self.rejected
+            && !self.disputed
+    }
+
+    /// How the selection reads in a dry run.
+    pub fn describe(&self) -> String {
+        let mut parts = Vec::new();
+        if !self.ranks.is_empty() {
+            parts.push(format!("rank in {}", self.ranks.join("|")));
+        }
+        if let Some(field) = &self.field {
+            parts.push(format!("{field} in {}", self.values.join("|")));
+        }
+        for (on, name) in [
+            (self.lowered, "lowered"),
+            (self.rejected, "rejected"),
+            (self.disputed, "disputed"),
+        ] {
+            if on {
+                parts.push(name.to_string());
+            }
+        }
+        parts.join(" or ")
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
     #[error("cannot read {path}: {source}")]
@@ -226,6 +334,25 @@ pub struct PhaseSpec {
     pub reject_marker: Option<String>,
     /// check: entries backed by at least this many seats need evidence to rank lower.
     pub min_support: Option<usize>,
+    /// ledger: field naming the seat that raised an entry (default `author`).
+    pub author_field: Option<String>,
+    /// ledger: field holding the room labels or `#seq`s an entry came from.
+    pub source_field: Option<String>,
+    /// ledger: field holding an entry's status.
+    pub status_field: Option<String>,
+    /// ledger: status values that mean the entry was rejected.
+    #[serde(default)]
+    pub reject_values: Vec<String>,
+    /// appeal: the seat that rules on appeals.
+    pub judge: Option<String>,
+    /// appeal: the prompt the judge gets with `{appeals}`.
+    pub judge_prompt: Option<String>,
+    /// appeal, falsify, judge: which ledger entries the phase works on.
+    pub select: Option<Select>,
+    /// falsify: what a verified break does: "flag" (default) or "lower".
+    pub on_broken: Option<String>,
+    /// falsify: the rank a broken entry gets (instead of one step lower).
+    pub broken_rank: Option<String>,
 }
 
 pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
@@ -285,7 +412,48 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "rank_field",
             "rank_order",
             "support_field",
+            "author_field",
+            "source_field",
+            "status_field",
+            "reject_values",
             "output",
+        ],
+        "appeal" => &[
+            "kind",
+            "id",
+            "when",
+            "seat",
+            "seats",
+            "roles",
+            "prompt",
+            "judge",
+            "judge_prompt",
+            "repair_prompt",
+            "select",
+            "width",
+        ],
+        "falsify" => &[
+            "kind",
+            "id",
+            "when",
+            "seat",
+            "seats",
+            "roles",
+            "prompt",
+            "repair_prompt",
+            "select",
+            "on_broken",
+            "broken_rank",
+            "width",
+        ],
+        "judge" => &[
+            "kind",
+            "id",
+            "when",
+            "seat",
+            "prompt",
+            "repair_prompt",
+            "select",
         ],
         "report" => &[
             "kind",
@@ -333,6 +501,8 @@ struct RawPlaybook {
     phases: Vec<toml::Table>,
     #[serde(default)]
     serve: ServeSection,
+    #[serde(default)]
+    rules: Rules,
 }
 
 /// `[serve]`: what a remote client of `hive serve-mcp` may set.
@@ -370,6 +540,7 @@ pub struct Playbook {
     /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
     pub disabled_phases: Vec<PhaseSpec>,
     pub serve: ServeSection,
+    pub rules: Rules,
     /// Variables supplied at bind time (var file, `--var`, a client); their
     /// values are secrets once rendered into `mcp` or `env`.
     pub bound: BTreeSet<String>,
@@ -521,6 +692,7 @@ impl Playbook {
             disabled_phases: Vec::new(),
             bound: BTreeSet::new(),
             serve: raw.serve,
+            rules: raw.rules,
         })
     }
 
@@ -991,6 +1163,7 @@ pub fn phase_prompt_refs(phase: &PhaseSpec) -> Vec<(String, String)> {
     add("repair_prompt", &phase.repair_prompt);
     add("ledger_prompt", &phase.ledger_prompt);
     add("fix_prompt", &phase.fix_prompt);
+    add("judge_prompt", &phase.judge_prompt);
     for (i, name) in phase.followups.iter().enumerate() {
         refs.push((format!("followups[{i}]"), name.clone()));
     }
