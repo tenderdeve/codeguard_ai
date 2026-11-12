@@ -2052,3 +2052,142 @@ on_broken = "lower"
         "d got one repair turn"
     );
 }
+
+#[tokio::test]
+async fn judge_rules_on_disputed_entries_and_the_report_sees_the_rulings() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/plan.md"), "x\ny\nretries: 3\n").unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "judged"
+[rules]
+verifiers = ["form", "quote_exists"]
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "worker"
+[[seats]]
+name = "h"
+role = "host"
+[[seats]]
+name = "j"
+role = "judge"
+[[seats]]
+name = "r"
+role = "writer"
+[prompts]
+claim = "CLAIM {name}"
+object = "OBJECT {name}"
+list = "LIST"
+judge = "JUDGE: {entries}"
+write = "WRITE: {rulings}"
+[[phases]]
+kind = "round"
+seat = "a"
+prompt = "claim"
+[[phases]]
+kind = "round"
+seat = "b"
+prompt = "object"
+[[phases]]
+kind = "ledger"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "medium", "low"]
+source_field = "source"
+[[phases]]
+kind = "judge"
+id = "rule"
+seat = "j"
+prompt = "judge"
+[[phases]]
+kind = "report"
+seat = "r"
+prompt = "write"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "a",
+            json!([rule(
+                "CLAIM",
+                post_args(json!({"body": "A-1", "target": "A-1", "rank": "high"}))
+            )]),
+        ),
+        (
+            "b",
+            json!([rule(
+                "OBJECT",
+                post_args(
+                    json!({"body": "plan.md:3 `retries: 3`", "kind": "object", "to": ["a"], "target": "A-1", "rank": "low"})
+                )
+            )]),
+        ),
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(
+                    r#"{"items": [
+                {"id": "P1", "author": "a", "rank": "high", "source": "A-1"},
+                {"id": "P2", "author": "b", "rank": "medium"}]}"#
+                )
+            )]),
+        ),
+        (
+            "j",
+            json!([rule(
+                "JUDGE",
+                echo(
+                    r#"{"rulings": [{"id": "P1", "decision": "other", "rank": "medium", "evidence": "plan.md:3 `retries: 3`"}, {"id": "P2", "decision": "other", "rank": "low", "evidence": "plan.md:3 `retries: 3`"}]}"#
+                )
+            )]),
+        ),
+        ("r", json!([rule("WRITE", echo("# Result"))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger = ledger_of(&run_dir);
+    assert_eq!(ledger[0]["id"], "P1");
+    assert_eq!(ledger[0]["rank"], "medium");
+    assert_eq!(
+        step_kinds(&ledger[0]),
+        ["initial", "objection", "ruling", "final"]
+    );
+    assert_eq!(
+        ledger[1]["rank"], "medium",
+        "P2 was not disputed, so its ruling is ignored"
+    );
+    let acp_j = std::fs::read_to_string(run_dir.join("acp-j.jsonl")).unwrap();
+    let judge_prompt = acp_j
+        .lines()
+        .find(|l| l.contains("session/prompt"))
+        .unwrap();
+    assert!(judge_prompt.contains("P1") && !judge_prompt.contains("P2"));
+    let acp_r = std::fs::read_to_string(run_dir.join("acp-r.jsonl")).unwrap();
+    let write = acp_r.lines().find(|l| l.contains("WRITE:")).unwrap();
+    assert!(
+        write.contains(r#"\"decision\": \"other\""#) && write.contains(r#"\"applied\": true"#),
+        "{write}"
+    );
+    let events = events(&run_dir);
+    let judged = &find(&events, "judge")[0]["fields"];
+    assert_eq!(judged["ruled"][0]["to"], "medium");
+    assert_eq!(judged["unruled"], json!([]));
+}

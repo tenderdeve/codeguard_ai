@@ -46,7 +46,7 @@ fn both_examples_are_valid() {
 fn unknown_phase_kind() {
     assert_eq!(
         one("[[phases]]\nkind = \"vote\"\n"),
-        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, appeal, falsify, report, check"
+        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, appeal, falsify, judge, report, check"
     );
 }
 
@@ -651,5 +651,30 @@ fn falsify_needs_seats_a_select_and_a_known_broken_rank() {
     assert_eq!(
         errs,
         ["phases[0] (falsify): falsify needs an earlier ledger phase"]
+    );
+}
+
+#[test]
+fn judge_needs_one_seat_and_a_ledger_and_offers_rulings_later() {
+    let errs = errors("[[phases]]\nkind = \"judge\"\nprompt = \"p\"\n");
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (judge): judge needs an earlier ledger phase",
+            "phases[0] (judge): `seat` is required",
+        ]
+    );
+    let pb = Playbook::parse(
+        &format!(
+            "{BASE}j = \"{{entries}}\"\nw = \"{{rulings}}\"\n{LEDGER}\
+             [[phases]]\nkind = \"report\"\nseat = \"h\"\nprompt = \"w\"\n\
+             [[phases]]\nkind = \"judge\"\nseat = \"h\"\nprompt = \"j\"\n"
+        ),
+        PathBuf::from("."),
+    )
+    .unwrap();
+    assert_eq!(
+        hive_core::validate(&pb).errors,
+        ["phases[1] (report): prompt \"w\" uses {rulings}, which is not defined"]
     );
 }

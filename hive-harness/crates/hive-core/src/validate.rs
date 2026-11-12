@@ -808,6 +808,25 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     }
                 }
             }
+            "judge" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                let ledger = needs_ledger(&at, last_ledger, out);
+                if let Some(select) = &phase.select {
+                    check_select(&at, select, ledger, out);
+                }
+                if let Some(seat) = single(out) {
+                    let seat = [seat];
+                    for (field, p) in [
+                        ("prompt", &phase.prompt),
+                        ("repair_prompt", &phase.repair_prompt),
+                    ] {
+                        if let Some(p) = p {
+                            scope.check(out, &at, field, p, &seat, ENTRY_VARS);
+                        }
+                    }
+                }
+                scope.globals.insert("rulings".into());
+            }
             "report" => {
                 require(&at, "prompt", phase.prompt.is_some(), out);
                 if let Some(seat) = single(out) {

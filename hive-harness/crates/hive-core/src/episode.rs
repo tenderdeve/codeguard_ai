@@ -315,6 +315,7 @@ impl Episode<'_> {
                 "check" => self.check_phase(&id, phase).await,
                 "appeal" => self.appeal_phase(&id, phase).await,
                 "falsify" => self.falsify_phase(&id, phase).await,
+                "judge" => self.judge_phase(&id, phase).await,
                 other => Err(format!("unknown phase kind {other:?}")),
             };
             match outcome {
@@ -1376,6 +1377,88 @@ impl Episode<'_> {
         self.tel.event(id, None, "falsify", json!(outcome));
         self.store_ledger(entries)?;
         Ok(if ids.is_empty() { "none" } else { "ok" })
+    }
+
+    async fn judge_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("judge")?;
+        let spec = &state.spec;
+        let seat = self.pb.select(phase).into_iter().next().unwrap_or_default();
+        let select = phase.select.clone().unwrap_or(Select {
+            disputed: true,
+            ..Select::default()
+        });
+        let picked = Self::picked(&state, &select);
+        if picked.is_empty() {
+            lock(&self.vars).insert("rulings".into(), json!([]));
+            self.tel.event(
+                id,
+                Some(&seat),
+                "judge",
+                json!({"ruled": [], "unruled": []}),
+            );
+            return Ok("none");
+        }
+        let mut extra = Map::new();
+        extra.insert("entries".into(), history::view(&picked, spec));
+        let text = self.render(
+            phase.prompt.as_deref().unwrap_or_default(),
+            &self.seat_ctx(&seat, &[], Some(extra)),
+        );
+        let rulings = self
+            .list_turn(id, &seat, &text, "rulings", phase.repair_prompt.as_ref())
+            .await
+            .unwrap_or_default();
+        let mut entries = state.entries.clone();
+        let mut records = Vec::new();
+        let mut unruled = Vec::new();
+        for entry_id in picked.iter().filter_map(|e| ledger::id_of(e, spec)) {
+            let ruling = rulings
+                .iter()
+                .find(|r| ledger::id_of(r, spec).as_deref() == Some(&entry_id));
+            let entry = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id));
+            match (ruling, entry) {
+                (Some(r), Some(entry)) => {
+                    let done =
+                        history::apply_ruling(entry, spec, r, &seat, id, &self.verifiers, false);
+                    let mut record = done.step;
+                    record["id"] = json!(entry_id);
+                    if let Some(map) = record.as_object_mut() {
+                        map.remove("event");
+                        map.remove("by");
+                        map.remove("phase");
+                    }
+                    records.push(record);
+                }
+                _ => unruled.push(entry_id),
+            }
+        }
+        let ruled: Vec<Value> = records
+            .iter()
+            .map(|r| {
+                json!({"id": r["id"], "decision": r["decision"], "applied": r["applied"],
+                            "to": r["to"], "problem": r["problem"]})
+            })
+            .collect();
+        self.tel.event(
+            id,
+            Some(&seat),
+            "judge",
+            json!({"ruled": ruled, "unruled": unruled}),
+        );
+        lock(&self.vars).insert("rulings".into(), Value::Array(records));
+        self.store_ledger(entries)?;
+        if !self.alive(&seat) {
+            self.tel.event(
+                id,
+                Some(&seat),
+                "warning",
+                json!({"reason": format!("seat {seat} is not running; disputed entries left unruled")}),
+            );
+            return Ok("unruled");
+        }
+        Ok(if unruled.is_empty() { "ok" } else { "unruled" })
     }
 
     async fn report_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {

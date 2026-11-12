@@ -263,7 +263,7 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
                     dry.prompt(&mut out, &format!("{judge} (judge):"), p, &ctx);
                 }
             }
-            "falsify" => {
+            "falsify" | "judge" => {
                 for seat in &seats {
                     let ctx = dry.ctx(&id, seat, &[], &[]);
                     if let Some(p) = &phase.prompt {
@@ -407,6 +407,13 @@ fn summary(phase: &PhaseSpec, seats: &[String]) -> String {
                 || "lowered or rejected".to_string(),
                 crate::playbook::Select::describe,
             );
+            parts.push(format!("select={select:?}"));
+        }
+        "judge" => {
+            let select = phase
+                .select
+                .as_ref()
+                .map_or_else(|| "disputed".to_string(), crate::playbook::Select::describe);
             parts.push(format!("select={select:?}"));
         }
         "falsify" => {

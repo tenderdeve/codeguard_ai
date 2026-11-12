@@ -20,7 +20,8 @@ pub const DEFAULT_REPAIR: &str = "Your last reply could not be read as JSON. Rep
 ONLY the JSON object, no prose and no code fence.";
 
 pub const PHASE_KINDS: &[&str] = &[
-    "prompt", "blind", "round", "discuss", "ledger", "appeal", "falsify", "report", "check",
+    "prompt", "blind", "round", "discuss", "ledger", "appeal", "falsify", "judge", "report",
+    "check",
 ];
 
 /// `[rules]`: how evidence is checked and how the room, the ledger and the
