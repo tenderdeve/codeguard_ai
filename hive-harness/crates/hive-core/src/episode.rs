@@ -151,7 +151,6 @@ struct LedgerState {
 
 struct Episode<'a> {
     pb: &'a Playbook,
-    #[allow(dead_code)]
     verifiers: Verifiers,
     opts: RunOptions,
     dir: PathBuf,
@@ -1105,7 +1104,11 @@ impl Episode<'_> {
             .into_iter()
             .next()
             .unwrap_or(report_seat);
-        let check = CheckSpec::from_phase(phase);
+        let check = CheckSpec {
+            verifiers: self.verifiers.clone(),
+            floor: self.pb.rules.rank_floor,
+            ..CheckSpec::from_phase(phase)
+        };
         let gaps = ledger::gaps(&entries, &text, &spec, &check);
         self.tel
             .event(id, Some(&seat), "check", json!({"gaps": gaps}));

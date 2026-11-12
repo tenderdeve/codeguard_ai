@@ -1617,3 +1617,91 @@ async fn a_concession_to_an_evidenced_objection_lowers_the_rank() {
     assert_eq!(ledger[0]["history"][1]["evidence_ok"], true);
     assert_eq!(ledger[0]["history"][3]["evidenced"], true);
 }
+
+#[tokio::test]
+async fn the_rank_floor_turns_an_unverified_demotion_into_a_gap_and_a_fix() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/spec.md"), "a\nlimits are soft\n").unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "floor"
+[rules]
+verifiers = ["form", "quote_exists"]
+rank_floor = true
+[[seats]]
+name = "h"
+role = "host"
+[[seats]]
+name = "j"
+role = "judge"
+[prompts]
+list = "LIST"
+write = "WRITE"
+fix = "FIX {gaps}"
+[[phases]]
+kind = "ledger"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "low"]
+[[phases]]
+kind = "report"
+seat = "j"
+prompt = "write"
+[[phases]]
+kind = "check"
+fix_prompt = "fix"
+section = "ACCOUNTING"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(r#"{"items": [{"id": "P1", "rank": "high"}]}"#)
+            )]),
+        ),
+        (
+            "j",
+            json!([
+                rule(
+                    "WRITE",
+                    echo("ACCOUNTING\nP1 -> low: spec.md:2 `limits are hard`")
+                ),
+                rule(
+                    "FIX",
+                    echo("ACCOUNTING\nP1 -> low: spec.md:2 `limits are soft`")
+                ),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let events = events(&run_dir);
+    let gaps = find(&events, "check")[0]["fields"]["gaps"][0]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        gaps.starts_with("P1 (ranked below the ledger's high floor without evidence that checks out: quote_exists"),
+        "{gaps}"
+    );
+    assert_eq!(find(&events, "recheck")[0]["fields"]["gaps"], json!([]));
+    let timeline: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(timeline["phases"][2]["outcome"], "fixed");
+}
