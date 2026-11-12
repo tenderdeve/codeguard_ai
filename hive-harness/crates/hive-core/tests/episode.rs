@@ -1705,3 +1705,196 @@ section = "ACCOUNTING"
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(timeline["phases"][2]["outcome"], "fixed");
 }
+
+const APPEAL: &str = r#"
+schema = "hive.playbook/1"
+name = "appeals"
+[rules]
+verifiers = ["form", "quote_exists"]
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "worker"
+[[seats]]
+name = "h"
+role = "host"
+[[seats]]
+name = "j"
+role = "judge"
+[prompts]
+claim = "CLAIM {name}"
+list = "LIST"
+appeal = "APPEAL {name}: {entries}"
+rule = "RULE: {appeals}"
+after = "AFTER: {appeals}"
+[[phases]]
+kind = "round"
+id = "claim"
+seat = "a"
+prompt = "claim"
+[[phases]]
+kind = "ledger"
+id = "list"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "medium", "low"]
+source_field = "source"
+status_field = "status"
+reject_values = ["dropped"]
+[[phases]]
+kind = "appeal"
+id = "appeal"
+prompt = "appeal"
+judge = "j"
+judge_prompt = "rule"
+[[phases]]
+kind = "prompt"
+id = "after"
+seat = "j"
+prompt = "after"
+"#;
+
+fn appeal_scripts(rulings: &str) -> BTreeMap<&'static str, Value> {
+    BTreeMap::from([
+        (
+            "a",
+            json!([
+                rule(
+                    "CLAIM",
+                    post_args(json!({"body": "A-1 holds", "target": "A-1", "rank": "high"}))
+                ),
+                rule(
+                    "APPEAL a",
+                    echo(
+                        r#"{"appeals": [{"id": "P1", "rank": "high", "evidence": "spec.md:2 `limits are soft`"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        (
+            "b",
+            json!([rule(
+                "APPEAL b",
+                echo(r#"{"appeals": [{"id": "P2", "evidence": "spec.md:2 `limits are hard`"}]}"#)
+            )]),
+        ),
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(
+                    r#"{"items": [
+                {"id": "P1", "author": "a", "rank": "low", "source": "A-1"},
+                {"id": "P2", "author": "b", "rank": "high", "status": "dropped"},
+                {"id": "P3", "author": "a", "rank": "high"}]}"#
+                )
+            )]),
+        ),
+        (
+            "j",
+            json!([rule("RULE", echo(rulings)), rule("AFTER", echo("ok"))]),
+        ),
+    ])
+}
+
+async fn run_appeal(rulings: &str) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/spec.md"), "a\nlimits are soft\n").unwrap();
+    let mut pb = inline(APPEAL, dir.path());
+    fake_seats(&mut pb, dir.path(), &appeal_scripts(rulings));
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    (dir, run_dir)
+}
+
+fn ledger_of(run_dir: &Path) -> Vec<Value> {
+    serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap()).unwrap()
+}
+
+fn step_kinds(entry: &Value) -> Vec<String> {
+    entry["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["event"].as_str().unwrap().to_string())
+        .collect()
+}
+
+#[tokio::test]
+async fn an_appeal_with_verified_evidence_restores_the_rank() {
+    let (_dir, run_dir) = run_appeal(
+        r#"{"rulings": [{"id": "P1", "decision": "restore"},
+                        {"id": "P2", "decision": "restore", "evidence": "they say so"}]}"#,
+    )
+    .await;
+    let ledger = ledger_of(&run_dir);
+    let p1 = ledger.iter().find(|e| e["id"] == "P1").unwrap();
+    assert_eq!(p1["rank"], "high", "restored to the author's claim");
+    assert_eq!(
+        step_kinds(p1),
+        ["initial", "ledger", "appeal", "ruling", "final"]
+    );
+    let appeal = &p1["history"][2];
+    assert_eq!(
+        (appeal["by"].as_str(), appeal["evidence_ok"].as_bool()),
+        (Some("a"), Some(true))
+    );
+    assert_eq!(p1["history"][3]["applied"], true);
+    let p2 = ledger.iter().find(|e| e["id"] == "P2").unwrap();
+    assert_eq!(
+        p2["status"], "dropped",
+        "neither the appeal nor the ruling had real evidence"
+    );
+    assert_eq!(p2["history"][2]["evidence_ok"], false);
+    assert_eq!(p2["history"][3]["applied"], false);
+    assert_eq!(
+        p2["history"][3]["problem"],
+        "restore needs evidence that passes the verifiers"
+    );
+    let p3 = ledger.iter().find(|e| e["id"] == "P3").unwrap();
+    assert_eq!(step_kinds(p3), ["initial", "final"]);
+
+    let acp_a = std::fs::read_to_string(run_dir.join("acp-a.jsonl")).unwrap();
+    assert!(acp_a.contains("APPEAL a") && acp_a.contains("P1") && !acp_a.contains("P3"));
+    let acp_j = std::fs::read_to_string(run_dir.join("acp-j.jsonl")).unwrap();
+    assert!(
+        acp_j.contains("AFTER: [") && acp_j.contains("restore"),
+        "{{appeals}} reaches later prompts"
+    );
+    let events = events(&run_dir);
+    let appeal = &find(&events, "appeal")[0]["fields"];
+    assert_eq!(appeal["appealed"], json!(["P2", "P1"]), "ledger order");
+    assert_eq!(appeal["rulings"][0]["applied"], false);
+    assert_eq!(appeal["rulings"][1]["applied"], true);
+}
+
+#[tokio::test]
+async fn a_keep_ruling_leaves_the_lowered_rank() {
+    let (_dir, run_dir) = run_appeal(
+        r#"{"rulings": [{"id": "P1", "decision": "keep", "evidence": "the ledger was right"}]}"#,
+    )
+    .await;
+    let ledger = ledger_of(&run_dir);
+    let p1 = ledger.iter().find(|e| e["id"] == "P1").unwrap();
+    assert_eq!(p1["rank"], "low");
+    assert_eq!(p1["history"][3]["decision"], "keep");
+    assert_eq!(p1["history"][3]["applied"], true);
+    let events = events(&run_dir);
+    assert_eq!(
+        find(&events, "appeal")[0]["fields"]["rulings"][0]["problem"],
+        "no ruling"
+    );
+}

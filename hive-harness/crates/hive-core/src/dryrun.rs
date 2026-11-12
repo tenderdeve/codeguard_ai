@@ -45,11 +45,11 @@ struct Dry<'a> {
 
 impl Dry<'_> {
     fn ctx(&self, phase: &str, seat: &str, peers: &[String], extra: &[(&str, &str)]) -> Context {
-        let Some(s) = self.pb.resolve_seat(seat) else {
-            return Context::new().with_placeholders();
-        };
         let mut globals = self.globals.clone();
         globals.insert("phase".into(), json!(phase));
+        let Some(s) = self.pb.resolve_seat(seat) else {
+            return Context::new().with_placeholders().layer(globals);
+        };
         let mut vars: BTreeMap<String, Value> =
             s.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
         let others: Vec<&str> = peers
@@ -129,6 +129,9 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
         opts.workspace
             .map_or("<workspace>".to_string(), |w| w.display().to_string())
     );
+    if !pb.rules.is_default() {
+        let _ = writeln!(out, "rules: {}", rules_line(&pb.rules));
+    }
     let _ = writeln!(out, "\nseats:");
     for spec in &pb.seats {
         let Some(s) = pb.resolve_seat(&spec.name) else {
@@ -243,6 +246,23 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
                     }
                 }
             }
+            "appeal" => {
+                let appellants: Vec<String> = if seats.is_empty() {
+                    vec!["(entry author)".to_string()]
+                } else {
+                    seats.clone()
+                };
+                for seat in &appellants {
+                    let ctx = dry.ctx(&id, seat, &[], &[]);
+                    if let Some(p) = &phase.prompt {
+                        dry.prompt(&mut out, &format!("{seat}:"), p, &ctx);
+                    }
+                }
+                if let (Some(judge), Some(p)) = (&phase.judge, &phase.judge_prompt) {
+                    let ctx = dry.ctx(&id, judge, &[], &[]);
+                    dry.prompt(&mut out, &format!("{judge} (judge):"), p, &ctx);
+                }
+            }
             "ledger" | "report" | "check" => {
                 let seat = seats.first().cloned().or_else(|| last_report_seat(pb, i));
                 let Some(seat) = seat else { continue };
@@ -276,6 +296,32 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
         );
     }
     out
+}
+
+fn rules_line(rules: &crate::playbook::Rules) -> String {
+    let mut parts = vec![format!("verifiers={}", rules.verifier_names().join(","))];
+    if rules.verifier_names().iter().any(|n| n == "quote_exists") {
+        parts.push(format!(
+            "quote_window={} quote_max_bytes={}",
+            rules.quote_window.unwrap_or(crate::verify::DEFAULT_WINDOW),
+            rules
+                .quote_max_bytes
+                .unwrap_or(crate::verify::DEFAULT_MAX_BYTES)
+        ));
+    }
+    if rules.pile_on {
+        parts.push("pile_on".into());
+    }
+    if let Some(cap) = rules.max_objections_per_target {
+        parts.push(format!("max_objections_per_target={cap}"));
+    }
+    if rules.concession_needs_evidence {
+        parts.push("concession_needs_evidence".into());
+    }
+    if rules.rank_floor {
+        parts.push("rank_floor".into());
+    }
+    parts.join(" ")
 }
 
 fn last_report_seat(pb: &Playbook, before: usize) -> Option<String> {
@@ -342,6 +388,19 @@ fn summary(phase: &PhaseSpec, seats: &[String]) -> String {
             "output={}",
             phase.output.as_deref().unwrap_or("report.md")
         )),
+        "appeal" => {
+            if seats.is_empty() {
+                parts.push("appellants=authors".into());
+            }
+            if let Some(judge) = &phase.judge {
+                parts.push(format!("judge={judge}"));
+            }
+            let select = phase.select.as_ref().map_or_else(
+                || "lowered or rejected".to_string(),
+                crate::playbook::Select::describe,
+            );
+            parts.push(format!("select={select:?}"));
+        }
         "check" => {
             if let Some(section) = &phase.section {
                 parts.push(format!("section={section:?}"));

@@ -46,7 +46,7 @@ fn both_examples_are_valid() {
 fn unknown_phase_kind() {
     assert_eq!(
         one("[[phases]]\nkind = \"vote\"\n"),
-        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, report, check"
+        "phases[0]: unknown phase kind \"vote\"; expected one of prompt, blind, round, discuss, ledger, appeal, report, check"
     );
 }
 
@@ -562,5 +562,63 @@ fn ledger_status_and_history_fields() {
             "phases[0] (ledger): reject_values needs a status_field",
             "phases[0] (ledger): source_field \"history\" is a field the harness writes",
         ]
+    );
+}
+
+#[test]
+fn appeal_needs_a_ledger_a_judge_and_its_prompts() {
+    let errs = errors("[[phases]]\nkind = \"appeal\"\nprompt = \"p\"\njudge = \"zed\"\n");
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (appeal): `judge_prompt` is required",
+            "phases[0] (appeal): appeal needs an earlier ledger phase",
+            "phases[0] (appeal): judge \"zed\" is not a seat",
+        ]
+    );
+}
+
+#[test]
+fn appeal_select_must_fit_the_ledger() {
+    let errs = errors(&format!(
+        "{LEDGER}rank_field = \"r\"\nrank_order = [\"hi\", \"lo\"]\n\
+         [[phases]]\nkind = \"appeal\"\nprompt = \"p\"\njudge = \"h\"\njudge_prompt = \"p\"\n\
+         select = {{ ranks = [\"mid\"], rejected = true, field = \"state\" }}\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[1] (appeal): select.field and select.values go together",
+            "phases[1] (appeal): select.ranks: \"mid\" is not in the ledger's rank_order (hi, lo)",
+            "phases[1] (appeal): select.rejected needs a ledger status_field and reject_values",
+        ]
+    );
+    let none = errors(&format!(
+        "{LEDGER}[[phases]]\nkind = \"appeal\"\nprompt = \"p\"\njudge = \"h\"\njudge_prompt = \"p\"\n"
+    ));
+    assert_eq!(
+        none,
+        [
+            "phases[1] (appeal): appeal picks lowered or rejected entries, which needs a ledger \
+          rank_field or status_field (or set `select`)"
+        ]
+    );
+}
+
+#[test]
+fn appeal_prompts_see_entries_and_appeals_and_later_phases_see_appeals() {
+    let pb = Playbook::parse(
+        &format!(
+            "{BASE}e = \"{{entries}}\"\nj = \"{{appeals}} {{entries}}\"\nlater = \"{{appeals}}\"\n\
+             {LEDGER}rank_field = \"r\"\nrank_order = [\"hi\"]\n\
+             [[phases]]\nkind = \"appeal\"\nprompt = \"e\"\njudge = \"h\"\njudge_prompt = \"j\"\n\
+             [[phases]]\nkind = \"prompt\"\nseat = \"h\"\nprompt = \"later\"\n"
+        ),
+        PathBuf::from("."),
+    )
+    .unwrap();
+    assert_eq!(
+        hive_core::validate(&pb).errors,
+        ["phases[1] (appeal): judge_prompt \"j\" uses {entries}, which is not defined"]
     );
 }

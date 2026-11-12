@@ -18,6 +18,9 @@ pub const TURN_VARS: &[&str] = &["instruction", "pending", "pending_note"];
 pub const LAUNCH_VARS: &[&str] = &["name", "role", "model"];
 pub const LEDGER_VARS: &[&str] = &["ledger", "ledger_count"];
 pub const CHECK_VARS: &[&str] = &["gaps"];
+/// Variables the appeal, falsify and judge prompts get.
+pub const ENTRY_VARS: &[&str] = &["entries"];
+pub const APPEAL_JUDGE_VARS: &[&str] = &["appeals"];
 /// Files every run directory already holds (plus `acp-<seat>.jsonl`).
 pub const RESERVED_FILES: &[&str] = &["run.json", "events.jsonl", "timeline.json", "room.jsonl"];
 const RESERVED_SEATS: &[&str] = &["system", "conductor"];
@@ -365,6 +368,67 @@ fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validati
     }
 }
 
+/// The latest ledger phase, or an error that there is none.
+fn needs_ledger<'a>(
+    at: &str,
+    ledger: Option<&'a PhaseSpec>,
+    out: &mut Validation,
+) -> Option<&'a PhaseSpec> {
+    if ledger.is_none() {
+        let kind = at
+            .split_once('(')
+            .and_then(|(_, r)| r.split([' ', ')']).next())
+            .unwrap_or("this phase");
+        out.errors
+            .push(format!("{at}: {kind} needs an earlier ledger phase"));
+    }
+    ledger
+}
+
+/// `select` must pick something, and what it names must exist in the ledger.
+fn check_select(
+    at: &str,
+    select: &crate::playbook::Select,
+    ledger: Option<&PhaseSpec>,
+    out: &mut Validation,
+) {
+    if select.is_empty() {
+        out.errors.push(format!(
+            "{at}: select picks nothing; set ranks, field + values, lowered, rejected or disputed"
+        ));
+    }
+    if select.field.is_some() != !select.values.is_empty() {
+        out.errors
+            .push(format!("{at}: select.field and select.values go together"));
+    }
+    let Some(ledger) = ledger else { return };
+    if !select.ranks.is_empty() || select.lowered {
+        if ledger.rank_field.is_none() {
+            out.errors.push(format!(
+                "{at}: select by rank or lowered needs a ledger rank_field"
+            ));
+        } else {
+            for rank in &select.ranks {
+                if !ledger
+                    .rank_order
+                    .iter()
+                    .any(|r| r.eq_ignore_ascii_case(rank))
+                {
+                    out.errors.push(format!(
+                        "{at}: select.ranks: {rank:?} is not in the ledger's rank_order ({})",
+                        ledger.rank_order.join(", ")
+                    ));
+                }
+            }
+        }
+    }
+    if select.rejected && (ledger.status_field.is_none() || ledger.reject_values.is_empty()) {
+        out.errors.push(format!(
+            "{at}: select.rejected needs a ledger status_field and reject_values"
+        ));
+    }
+}
+
 /// True when every seat of `role` was dropped by a `when` flag.
 fn disabled_role(pb: &Playbook, role: &str) -> bool {
     !pb.seats.iter().any(|s| s.role == role) && pb.disabled_seats.iter().any(|s| s.role == role)
@@ -404,6 +468,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
     let mut outputs: std::collections::BTreeMap<String, usize> = Default::default();
     let mut used = BTreeSet::new();
     let mut ledger_seen = false;
+    let mut last_ledger: Option<&PhaseSpec> = None;
     let mut report_seat: Option<String> = None;
     for i in 0..pb.phases.len() {
         let phase = &pb.phases[i];
@@ -532,7 +597,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                         .iter()
                         .chain(SEAT_VARS)
                         .chain(LEDGER_VARS)
-                        .chain(&["report"])
+                        .chain(&["report", "appeals", "rulings", "entries"])
                         .any(|v| v == name);
                     if builtin {
                         out.errors.push(format!(
@@ -638,9 +703,56 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     }
                 }
                 ledger_seen = true;
+                last_ledger = Some(phase);
                 scope
                     .globals
                     .extend(LEDGER_VARS.iter().map(|s| s.to_string()));
+            }
+            "appeal" => {
+                require(&at, "prompt", phase.prompt.is_some(), out);
+                require(&at, "judge", phase.judge.is_some(), out);
+                require(&at, "judge_prompt", phase.judge_prompt.is_some(), out);
+                let ledger = needs_ledger(&at, last_ledger, out);
+                if let Some(select) = &phase.select {
+                    check_select(&at, select, ledger, out);
+                } else if let Some(ledger) = ledger
+                    && ledger.rank_field.is_none()
+                    && ledger.status_field.is_none()
+                {
+                    out.errors.push(format!(
+                        "{at}: appeal picks lowered or rejected entries, which needs a ledger \
+                         rank_field or status_field (or set `select`)"
+                    ));
+                }
+                let appellants: Vec<String> = if seats.is_empty() {
+                    pb.seats.iter().map(|s| s.name.clone()).collect()
+                } else {
+                    seats.clone()
+                };
+                for (field, p) in [
+                    ("prompt", &phase.prompt),
+                    ("repair_prompt", &phase.repair_prompt),
+                ] {
+                    if let Some(p) = p {
+                        scope.check(out, &at, field, p, &appellants, ENTRY_VARS);
+                    }
+                }
+                if let Some(judge) = &phase.judge {
+                    if pb.seat(judge).is_none() {
+                        out.errors
+                            .push(format!("{at}: judge {judge:?} is not a seat"));
+                    } else if let Some(p) = &phase.judge_prompt {
+                        scope.check(
+                            out,
+                            &at,
+                            "judge_prompt",
+                            p,
+                            std::slice::from_ref(judge),
+                            APPEAL_JUDGE_VARS,
+                        );
+                    }
+                }
+                scope.globals.insert("appeals".into());
             }
             "report" => {
                 require(&at, "prompt", phase.prompt.is_some(), out);

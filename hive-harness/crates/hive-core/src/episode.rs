@@ -20,7 +20,7 @@ use tokio_util::sync::CancellationToken;
 use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
-use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, deep_merge};
+use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge};
 use crate::telemetry::{GIT_REV, RUN_SCHEMA, Telemetry, rfc3339};
 use crate::template::Context;
 use crate::verify::Verifiers;
@@ -313,6 +313,7 @@ impl Episode<'_> {
                 "ledger" => self.ledger_phase(&id, phase).await,
                 "report" => self.report_phase(&id, phase).await,
                 "check" => self.check_phase(&id, phase).await,
+                "appeal" => self.appeal_phase(&id, phase).await,
                 other => Err(format!("unknown phase kind {other:?}")),
             };
             match outcome {
@@ -1054,6 +1055,250 @@ impl Episode<'_> {
         Ok(())
     }
 
+    /// One turn whose reply should hold a JSON list under `key`; one
+    /// repair turn when it does not. `None` when neither parses.
+    async fn list_turn(
+        &self,
+        phase: &str,
+        seat: &str,
+        text: &str,
+        key: &str,
+        repair: Option<&String>,
+    ) -> Option<Vec<Value>> {
+        let reply = self.turn(phase, seat, text).await.text;
+        if let Some(items) = jsonscan::list_under(&reply, key) {
+            return Some(items);
+        }
+        self.tel.event(
+            phase,
+            Some(seat),
+            "reply_unparsed",
+            json!({"key": key, "reply": preview(&reply), "retry": true}),
+        );
+        let repair = match repair {
+            Some(name) => self.render(name, &self.seat_ctx(seat, &[], None)),
+            None => crate::playbook::DEFAULT_REPAIR.to_string(),
+        };
+        let again = self.turn(phase, seat, &repair).await.text;
+        let items = jsonscan::list_under(&again, key);
+        if items.is_none() {
+            self.tel.event(
+                phase,
+                Some(seat),
+                "reply_unparsed",
+                json!({"key": key, "reply": preview(&again), "retry": false}),
+            );
+        }
+        items
+    }
+
+    /// The ledger, or an error naming the phase kind that needs it.
+    fn ledger_state(&self, kind: &str) -> Result<LedgerState, String> {
+        lock(&self.ledger)
+            .clone()
+            .ok_or_else(|| format!("{kind} needs a ledger"))
+    }
+
+    fn picked(state: &LedgerState, select: &Select) -> Vec<Value> {
+        state
+            .entries
+            .iter()
+            .filter(|e| history::matches(e, &state.spec, select))
+            .cloned()
+            .collect()
+    }
+
+    /// Replaces the ledger's entries and saves it.
+    fn store_ledger(&self, entries: Vec<Value>) -> Result<(), String> {
+        if let Some(state) = lock(&self.ledger).as_mut() {
+            state.entries = entries;
+        }
+        self.save_ledger()
+    }
+
+    async fn appeal_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("appeal")?;
+        let spec = &state.spec;
+        let select = phase.select.clone().unwrap_or(Select {
+            lowered: true,
+            rejected: true,
+            ..Select::default()
+        });
+        let named = self.pb.select(phase);
+        let mut by_seat: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        let mut skipped = Vec::new();
+        for entry in Self::picked(&state, &select) {
+            let author = entry.get(&spec.author_field).and_then(Value::as_str);
+            let seat = match author {
+                Some(a)
+                    if self.slots.contains_key(a)
+                        && (named.is_empty() || named.iter().any(|n| n == a)) =>
+                {
+                    Some(a.to_string())
+                }
+                _ => named.first().cloned(),
+            };
+            match seat {
+                Some(seat) if self.alive(&seat) => by_seat.entry(seat).or_default().push(entry),
+                _ => skipped.extend(ledger::id_of(&entry, spec)),
+            }
+        }
+        if !skipped.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "appeal_skipped",
+                json!({"ids": skipped, "reason": "no running seat to appeal for these entries"}),
+            );
+        }
+        if by_seat.is_empty() {
+            self.tel
+                .event(id, None, "appeal", json!({"appealed": [], "rulings": []}));
+            lock(&self.vars).insert("appeals".into(), json!([]));
+            return Ok("none");
+        }
+        let prompt = phase.prompt.as_deref().unwrap_or_default();
+        let filed: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+        let (filed_ref, spec_ref) = (&filed, spec);
+        let turns = by_seat.iter().map(|(seat, entries)| async move {
+            let mut extra = Map::new();
+            extra.insert("entries".into(), history::view(entries, spec_ref));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra)));
+            let items = self
+                .list_turn(id, seat, &text, "appeals", phase.repair_prompt.as_ref())
+                .await
+                .unwrap_or_default();
+            let mine: Vec<String> = entries
+                .iter()
+                .filter_map(|e| ledger::id_of(e, spec_ref))
+                .collect();
+            for item in items {
+                let Some(entry_id) = ledger::id_of(&item, spec_ref) else {
+                    continue;
+                };
+                if mine.contains(&entry_id) {
+                    lock(filed_ref).push((seat.clone(), item));
+                }
+            }
+        });
+        self.each(turns.collect(), phase.width).await;
+        let mut filed = filed.into_inner().unwrap_or_else(|e| e.into_inner());
+        let order: Vec<Option<String>> = state
+            .entries
+            .iter()
+            .map(|e| ledger::id_of(e, spec))
+            .collect();
+        filed.sort_by_key(|(_, item)| {
+            let at = ledger::id_of(item, spec);
+            order.iter().position(|o| *o == at)
+        });
+
+        let mut entries = state.entries.clone();
+        let mut appeals = Vec::new();
+        let mut backing: BTreeMap<String, bool> = BTreeMap::new();
+        for (seat, item) in &filed {
+            let entry_id = ledger::id_of(item, spec).unwrap_or_default();
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id))
+            else {
+                continue;
+            };
+            let evidence = text_field(item, "evidence");
+            let verdict = self.verifiers.check(&evidence);
+            let from = spec
+                .rank_field
+                .as_ref()
+                .and_then(|f| entry.get(f))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let wanted = item
+                .get("rank")
+                .filter(|r| !r.is_null())
+                .cloned()
+                .unwrap_or_else(|| history::initial_value(entry));
+            history::push(
+                entry,
+                json!({"event": "appeal", "by": seat, "phase": id, "from": from, "to": wanted,
+                       "evidence": evidence.chars().take(240).collect::<String>(),
+                       "evidence_ok": verdict.ok, "notes": verdict.notes}),
+            );
+            *backing.entry(entry_id.clone()).or_default() |= verdict.ok;
+            appeals.push(json!({
+                "id": entry_id, "by": seat, "requested": wanted, "evidence": evidence,
+                "evidence_ok": verdict.ok, "notes": verdict.notes,
+                "entry": history::view(std::slice::from_ref(entry), spec)[0],
+            }));
+        }
+        if appeals.is_empty() {
+            self.tel
+                .event(id, None, "appeal", json!({"appealed": [], "rulings": []}));
+            lock(&self.vars).insert("appeals".into(), json!([]));
+            self.store_ledger(entries)?;
+            return Ok("no_appeals");
+        }
+        let judge = phase.judge.clone().unwrap_or_default();
+        let mut extra = Map::new();
+        extra.insert("appeals".into(), Value::Array(appeals.clone()));
+        let text = self.render(
+            phase.judge_prompt.as_deref().unwrap_or_default(),
+            &self.seat_ctx(&judge, &[], Some(extra)),
+        );
+        let rulings = self
+            .list_turn(id, &judge, &text, "rulings", phase.repair_prompt.as_ref())
+            .await
+            .unwrap_or_default();
+        let mut outcome = Vec::new();
+        for appeal in &appeals {
+            let entry_id = appeal["id"].as_str().unwrap_or_default();
+            let ruling = rulings
+                .iter()
+                .find(|r| ledger::id_of(r, spec).as_deref() == Some(entry_id));
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(entry_id))
+            else {
+                continue;
+            };
+            let record = match ruling {
+                Some(r) => {
+                    let done = history::apply_ruling(
+                        entry,
+                        spec,
+                        r,
+                        &judge,
+                        id,
+                        &self.verifiers,
+                        backing.get(entry_id).copied().unwrap_or(false),
+                    );
+                    let mut step = done.step;
+                    step["id"] = json!(entry_id);
+                    step
+                }
+                None => json!({"id": entry_id, "decision": null, "applied": false,
+                               "problem": "no ruling"}),
+            };
+            outcome.push(record);
+        }
+        let summary: Vec<Value> = outcome
+            .iter()
+            .map(|r| {
+                json!({"id": r["id"], "decision": r["decision"], "applied": r["applied"],
+                            "to": r["to"], "problem": r["problem"]})
+            })
+            .collect();
+        self.tel.event(
+            id,
+            Some(&judge),
+            "appeal",
+            json!({"appealed": appeals.iter().map(|a| a["id"].clone()).collect::<Vec<_>>(),
+                   "rulings": summary}),
+        );
+        lock(&self.vars).insert("appeals".into(), Value::Array(outcome));
+        self.store_ledger(entries)?;
+        Ok("ok")
+    }
+
     async fn report_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
         let seat = self.pb.select(phase).into_iter().next().unwrap_or_default();
         let ctx = self.seat_ctx(&seat, &[], None);
@@ -1198,6 +1443,15 @@ impl Episode<'_> {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, self.dir.join("run.json"));
         }
+    }
+}
+
+/// A field as text: strings as they are, anything else as JSON.
+fn text_field(item: &Value, key: &str) -> String {
+    match item.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) => String::new(),
+        Some(other) => other.to_string(),
     }
 }
 
