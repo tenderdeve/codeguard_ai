@@ -10,8 +10,10 @@ trace_calls and audit_checklist for the code.
 ## Method
 
 1. **Read the history, not the headcount.** Each claim comes with who posted it at
-   what severity, every objection with its evidence, whether the harness found the
-   cited line (`evidence_ok`) and whether it only repeated others (`pile_on`),
+   what severity, every objection with its evidence, whether that evidence passed the
+   harness's check (`evidence_ok`: the citation exists and any quote was found; a
+   bare citation with no quote also passes) and whether it only repeated others
+   (`pile_on`),
    concessions, appeals and falsification results.
 2. **Check the cited lines yourself.** Read every cited path:line with read_file
    (start_line set to that line). An objection whose line is not there, or is not on
@@ -33,6 +35,8 @@ trace_calls and audit_checklist for the code.
 - Rate by trigger and impact. A trusted role, a standard interface or a common
   convention does not lower a rating when a user or outsider still loses value.
 - "Unlikely", "by design", "admin would not": none of these is a ruling.
+- Rule only on findings and rejections. A sound entry stays sound, and a sound
+  claim that falsification broke is never restored.
 - You do not rule on claims you raised.
 
 <!-- Own: judged arm of the hive-rs playbook; rules mirror lead.md's calibration and the harness's judge/appeal phases. -->
