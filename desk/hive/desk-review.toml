@@ -17,7 +17,24 @@ Report what an attacker or an ordinary user could do that loses or locks value."
 agent = "claude"
 turn_timeout = 1800
 wrap_up_timeout = 900
-meta = { claudeCode = { options = { tools = ["Read", "Grep", "Glob"], settingSources = [], extraArgs = { strict-mcp-config = "@null" } } } }
+
+[defaults.meta.claudeCode.options]
+tools = ["Read", "Grep", "Glob"]
+settingSources = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[defaults.meta.claudeCode.options.settings.permissions]
+deny = [
+  "Read(//Users/you/Work/.codeguard-desk.env)",
+  "Read(~/.claude.json)",
+  "Read(~/.claude/**)",
+  "Read(~/.ssh/**)",
+  "Read(**/.env*)",
+  "Read(//Users/you/Work/hack-bench-archive-2026-11/**)",
+  "Read(//Users/you/Work/targets/resupply-held-out/**)",
+  "Read(//Users/you/Work/hive-runs/**)",
+  "Read(**/audit-report/**)",
+]
 
 [roles.reviewer]
 model = "sonnet"
