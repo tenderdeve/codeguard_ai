@@ -34,7 +34,7 @@ fn one(extra: &str) -> String {
 
 #[test]
 fn both_examples_are_valid() {
-    for name in ["review.toml", "episode.toml"] {
+    for name in ["review.toml", "episode.toml", "review-judged.toml"] {
         let pb = Playbook::load(common::examples_dir().join(name)).unwrap();
         let report = hive_core::validate(&pb);
         assert!(report.is_ok(), "{name}: {:?}", report.errors);

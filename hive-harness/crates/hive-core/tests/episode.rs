@@ -2191,3 +2191,284 @@ prompt = "write"
     assert_eq!(judged["ruled"][0]["to"], "medium");
     assert_eq!(judged["unruled"], json!([]));
 }
+
+fn posts(calls: &[Value]) -> Value {
+    let calls: Vec<Value> = calls
+        .iter()
+        .map(|a| json!({"name": "room_post", "arguments": a}))
+        .collect();
+    json!({"op": "room", "text": "done", "calls": calls})
+}
+
+#[tokio::test]
+async fn review_judged_example_runs_end_to_end_with_fake_seats() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(
+        dir.path().join("workspace/design.md"),
+        "# Design\nRetries: 3 attempts.\nTimeout: 10s per call.\n\
+         The retry section says timeouts are 30s.\nNo glossary.\n",
+    )
+    .unwrap();
+    let mut pb = Playbook::load(examples_dir().join("review-judged.toml")).unwrap();
+    let blind = "This is the independent round";
+    let cross = "The independent round is over";
+    let turn = "The host gives you this turn";
+    let ledger = r#"{"items": [
+  {"id": "I1", "title": "timeout contradiction", "author": "ada", "source": ["ADA-1"],
+   "weight": "could", "status": "open", "backed_by": [], "objected_by": ["ben", "cy"]},
+  {"id": "I2", "title": "no glossary", "author": "ben", "source": ["BEN-1"],
+   "weight": "should", "status": "dropped", "objected_by": ["ada"]},
+  {"id": "I3", "title": "retries are defined", "author": "ben", "source": ["BEN-2"],
+   "weight": "should", "status": "clear"},
+  {"id": "I4", "title": "rollout undecided", "author": "cy", "source": ["CY-1"],
+   "weight": "could", "status": "open"}]}"#;
+    let scripts = BTreeMap::from([
+        (
+            "ada",
+            json!([
+                rule(
+                    blind,
+                    posts(&[
+                        json!({"body": "ADA-1: design.md:4 `The retry section says timeouts are 30s.` contradicts design.md:3",
+                                           "target": "ADA-1", "rank": "must"})
+                    ])
+                ),
+                rule(
+                    cross,
+                    posts(&[json!({"body": "BEN-1 is overstated", "kind": "object",
+                                           "to": ["ben"], "target": "BEN-1", "rank": "could"})])
+                ),
+                rule(
+                    turn,
+                    posts(&[json!({"body": "Fine, it is minor.", "kind": "answer",
+                                          "to": ["ben", "cy"], "concede": true})])
+                ),
+                rule(
+                    "Try to break each",
+                    echo(
+                        r#"{"results": [{"id": "I3", "outcome": "held", "evidence": "read it"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        (
+            "ben",
+            json!([
+                rule(
+                    blind,
+                    posts(&[
+                        json!({"body": "BEN-1: design.md:5 `No glossary.`", "target": "BEN-1", "rank": "should"}),
+                        json!({"body": "CLEAR: design.md:2 `Retries: 3 attempts.`", "target": "BEN-2"}),
+                    ])
+                ),
+                rule(
+                    cross,
+                    posts(&[json!({"body": "ADA-1 is minor", "kind": "object",
+                                           "to": ["ada"], "target": "ADA-1", "rank": "could"})])
+                ),
+                rule(
+                    turn,
+                    posts(&[
+                        json!({"body": "It is not overstated: design.md:5", "kind": "answer", "to": ["ada"]})
+                    ])
+                ),
+                rule(
+                    "These items you raised",
+                    echo(
+                        r#"{"appeals": [{"id": "I2", "rank": "should", "evidence": "design.md:5 `No glossary.`"}]}"#
+                    )
+                ),
+                rule(
+                    "Try to break each",
+                    echo(
+                        r#"{"results": [{"id": "I1", "outcome": "broken", "evidence": "design.md:4 `timeouts are 10s`"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        (
+            "cy",
+            json!([
+                rule(
+                    blind,
+                    posts(&[
+                        json!({"body": "CY-1: rollout is not decided", "target": "CY-1", "rank": "could"})
+                    ])
+                ),
+                rule(
+                    cross,
+                    posts(
+                        &[json!({"body": "agree with ben on ADA-1", "kind": "object",
+                                           "to": ["ada"], "target": "ADA-1", "rank": "could"})]
+                    )
+                ),
+                rule(
+                    "Try to break each",
+                    echo(
+                        r#"{"results": [
+                    {"id": "I1", "outcome": "held", "evidence": "design.md:4 still contradicts design.md:3"},
+                    {"id": "I3", "outcome": "broken", "evidence": "design.md:3 `Timeout: 10s per call.` is not a retry rule"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        (
+            "host",
+            json!([
+                rule(
+                    "Turn 1 of",
+                    echo(r#"{"next": [], "stop": true, "reason": "settled"}"#)
+                ),
+                rule(
+                    "Turn 2 of",
+                    echo(r#"{"next": [], "stop": true, "reason": "done"}"#)
+                ),
+                rule("list every distinct item", echo(ledger)),
+            ]),
+        ),
+        (
+            "arbiter",
+            json!([
+                rule(
+                    "You rule on appeals",
+                    echo(r#"{"rulings": [{"id": "I2", "decision": "restore"}]}"#)
+                ),
+                rule(
+                    "You rule on every disputed item",
+                    echo(
+                        r#"{"rulings": [
+                    {"id": "I1", "decision": "keep"},
+                    {"id": "I2", "decision": "keep"},
+                    {"id": "I3", "decision": "other", "rank": "could", "evidence": "design.md:3 `Timeout: 10s per call.`"},
+                    {"id": "I4", "decision": "other", "rank": "must", "evidence": "design.md:5 `No glossary.`"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        (
+            "writer",
+            json!([
+                rule(
+                    "write the review",
+                    echo(
+                        "# Result\n\nACCOUNTING\nI1 -> kept should\nI2 -> kept should\nI3 -> kept could"
+                    )
+                ),
+                rule(
+                    "does not account for",
+                    echo(
+                        "ACCOUNTING\nI1 -> kept must\nI2 -> kept should\nI3 -> kept could\nI4 -> dropped: design.md:5 `No glossary.`"
+                    )
+                ),
+            ]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+
+    let room: Vec<Value> = std::fs::read_to_string(run_dir.join("room.jsonl"))
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let piled: Vec<&Value> = room.iter().filter(|e| e["pile_on"].is_string()).collect();
+    assert_eq!(piled.len(), 1);
+    assert_eq!(
+        (piled[0]["seat"].as_str(), piled[0]["target"].as_str()),
+        (Some("cy"), Some("ADA-1"))
+    );
+    let concession = room.iter().find(|e| e["concede"] == true).unwrap();
+    assert_eq!(concession["concession"]["evidenced"], false);
+
+    let ledger = ledger_of(&run_dir);
+    let get = |id: &str| ledger.iter().find(|e| e["id"] == id).unwrap().clone();
+    let i1 = get("I1");
+    assert_eq!(
+        i1["weight"], "must",
+        "conceded to a pile-on without evidence: the rank stands"
+    );
+    assert_eq!(
+        i1["marks"],
+        json!(["conceded_without_evidence", "survived_falsification"])
+    );
+    assert_eq!(
+        step_kinds(&i1),
+        [
+            "initial",
+            "objection",
+            "objection",
+            "concession",
+            "ledger",
+            "restored",
+            "falsify",
+            "falsify",
+            "falsified",
+            "ruling",
+            "final"
+        ]
+    );
+    assert_eq!(i1["history"][0]["phase"], "independent");
+    assert_eq!(i1["history"][1]["phase"], "challenge");
+    assert_eq!(i1["history"][3]["phase"], "discussion");
+    let i2 = get("I2");
+    assert_eq!(i2["weight"], "should");
+    assert!(
+        i2.get("status").is_none(),
+        "the appeal lifted the rejection: {i2}"
+    );
+    let appeal = i2["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["event"] == "appeal")
+        .unwrap();
+    assert_eq!(
+        (appeal["by"].as_str(), appeal["evidence_ok"].as_bool()),
+        (Some("ben"), Some(true))
+    );
+    let i3 = get("I3");
+    assert_eq!(i3["weight"], "could");
+    assert_eq!(i3["marks"], json!(["broken"]));
+    let i4 = get("I4");
+    assert_eq!(
+        i4["weight"], "could",
+        "I4 was not disputed, so the arbiter could not move it"
+    );
+    assert_eq!(step_kinds(&i4), ["initial", "final"]);
+
+    let events = events(&run_dir);
+    assert_eq!(
+        find(&events, "rank_restored")[0]["fields"]["ids"],
+        json!(["I1"])
+    );
+    assert_eq!(
+        find(&events, "falsify")[0]["fields"],
+        json!({"broken": ["I3"], "held": ["I1"]})
+    );
+    assert_eq!(find(&events, "judge")[0]["fields"]["unruled"], json!([]));
+    assert_eq!(
+        find(&events, "check")[0]["fields"]["gaps"],
+        json!([
+            "I1 (ranked below the ledger's must floor without a quote, file:line or room seq)",
+            "I4 (missing)"
+        ])
+    );
+    assert_eq!(find(&events, "recheck")[0]["fields"]["gaps"], json!([]));
+    let result = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
+    assert!(result.contains("I4 -> dropped: design.md:5"), "{result}");
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    assert_eq!(run["phases"].as_array().unwrap().len(), 9);
+    assert!(all_dead(&seat_pids(&events)), "seat processes left behind");
+}
