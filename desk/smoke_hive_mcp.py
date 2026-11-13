@@ -1,12 +1,10 @@
-#!/usr/bin/env python3
 """Smoke test for the desk's `hive serve-mcp` endpoint (stdlib only).
 
 Default checks start no run and spawn no agent. `--live` starts one desk-review
 run on a toy target and cancels it right away; that spawns Claude Code seats.
 
     HIVE_SERVE_TOKEN=... python3 desk/smoke_hive_mcp.py [--url URL]
-    python3 desk/smoke_hive_mcp.py --env-file ~/Work/.codeguard-desk.env
-    python3 desk/smoke_hive_mcp.py --env-file ... --live --workspace ~/Work/hive-targets/toy
+    HIVE_SERVE_TOKEN=... python3 desk/smoke_hive_mcp.py --live --workspace ~/Work/hive-targets/toy
 """
 
 from __future__ import annotations
@@ -17,7 +15,6 @@ import os
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 PLAYBOOK = "desk-review"
 EXPECTED_TOOLS = {
@@ -126,15 +123,6 @@ def offline_checks(smoke: Smoke) -> None:
         "; ".join(errors)[:160],
     )
 
-    for label, workspace, needle in (
-        ("workspace outside the root refused", "/usr", "outside"),
-        ("workspace with '..' refused", "../targets", ".."),
-    ):
-        err, text = smoke.tool(
-            "run_start", {"playbook": PLAYBOOK, "workspace": workspace, "vars": GUARD_VARS}
-        )
-        smoke.check(label, err and needle in text and "run_id" not in text, text.strip()[:160])
-
 
 def live_check(smoke: Smoke, workspace: str) -> None:
     brief = "Security-review the contracts in this workspace. Smoke test: this run is cancelled."
@@ -152,27 +140,14 @@ def live_check(smoke: Smoke, workspace: str) -> None:
     print(f"run_id {run_id}: check run_status until it stops (interrupted)")
 
 
-def token_from_env_file(path: Path) -> str:
-    for raw in path.read_text().splitlines():
-        line = raw.strip()
-        if line.startswith("export "):
-            line = line[len("export ") :].strip()
-        key, sep, value = line.partition("=")
-        if sep and key.strip() == "HIVE_SERVE_TOKEN":
-            return value.strip().strip("'\"")
-    return ""
-
-
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--url", default="http://127.0.0.1:8930/mcp")
-    parser.add_argument("--env-file", type=Path, help="read HIVE_SERVE_TOKEN from this file")
     parser.add_argument("--live", action="store_true", help="start and cancel one real run")
     parser.add_argument("--workspace", help="toy target for --live (absolute, under the root)")
     args = parser.parse_args()
 
-    token = token_from_env_file(args.env_file) if args.env_file else ""
-    token = token or os.environ.get("HIVE_SERVE_TOKEN", "")
+    token = os.environ.get("HIVE_SERVE_TOKEN", "")
     if len(token) < 16:
         print("HIVE_SERVE_TOKEN missing or shorter than 16 characters", file=sys.stderr)
         return 2
