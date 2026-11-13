@@ -98,12 +98,13 @@ pub fn is_lowered(entry: &Value, spec: &LedgerSpec) -> bool {
     lower || (is_rejected(entry, spec) && !rejected_status(&initial_status(entry), spec))
 }
 
-/// At least one objection, or a rank or status other than the initial one.
+/// At least one objection, a rank other than the initial one, or a
+/// rejection the entry did not start with (or the reverse).
 pub fn is_disputed(entry: &Value, spec: &LedgerSpec) -> bool {
     steps(entry).iter().any(|s| s["event"] == "objection")
         || (initial(entry).is_some()
             && (value(entry, spec) != initial_value(entry)
-                || (spec.status_field.is_some() && status(entry, spec) != initial_status(entry))))
+                || is_rejected(entry, spec) != rejected_status(&initial_status(entry), spec)))
 }
 
 pub fn matches(entry: &Value, spec: &LedgerSpec, select: &Select) -> bool {
@@ -321,8 +322,8 @@ pub fn build(
                        "to": to, "evidenced": evidenced}),
             );
         }
-        let changed =
-            listed != start || (spec.status_field.is_some() && listed_status != start_status);
+        let changed = listed != start
+            || rejected_status(&listed_status, spec) != rejected_status(&start_status, spec);
         if changed {
             let mut step = json!({"event": "ledger", "by": ledger_seat, "phase": phase,
                                   "from": start, "to": listed, "evidence_ok": evidenced_objection});
@@ -725,6 +726,23 @@ mod tests {
         assert!(is_rejected(&entries[0], &spec()));
         assert!(is_lowered(&entries[0], &spec()));
         assert!(is_disputed(&entries[0], &spec()));
+    }
+
+    #[test]
+    fn a_plain_status_on_a_claimed_entry_is_not_a_dispute() {
+        let events = vec![ev(1, "a", "post", "A-1", Some("high"))];
+        let mut entries = vec![json!({"id": "P1", "author": "a", "rank": "high",
+                                      "status": "open", "source": "A-1"})];
+        build(
+            &mut entries,
+            &spec(),
+            &events,
+            "host",
+            "list",
+            &Rules::default(),
+        );
+        assert_eq!(steps(&entries[0]).len(), 1, "{:?}", steps(&entries[0]));
+        assert!(!is_disputed(&entries[0], &spec()));
     }
 
     #[test]
