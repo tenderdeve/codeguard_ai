@@ -28,8 +28,6 @@ mode = "full"
 # is the desk's own note tree for drafting findings.
 allow = ["mcp:*", "workspace", "workspace.*"]
 
-# Lead: local Claude Code on Opus. `model` is forwarded to Claude Code as
-# ANTHROPIC_MODEL. No built_in harness, so no OpenRouter key is needed.
 [[harness]]
 id = "lead"
 kind = "acp"
@@ -39,8 +37,7 @@ transport = "local"
 agent = "claude"
 model = "claude-opus-5-5"
 
-# Workers: tiered ACP harnesses. Senior = Opus for deep reasoning and proof
-# writing; junior = Sonnet for breadth. `model` is forwarded as ANTHROPIC_MODEL.
+# Workers: senior = Opus for reasoning and proofs, junior = Sonnet for breadth.
 [[harness]]
 id = "senior"
 kind = "acp"
@@ -67,9 +64,7 @@ description = "CodeGuard audit tool plane — Foundry build/test and proof-of-co
 read_only_tools = ["audit_checklist", "forge_build", "forge_test", "match_historical_exploits"]
 auth_secret = "mcp/codeguard/auth"
 
-# Orchestration: the hive harness MCP server (`hive serve-mcp`, :8930). Only the
-# lead is granted it. Starting a run spawns Claude Code seats, so run_start and
-# run_cancel stay out of the read-only set.
+# Hive harness (`hive serve-mcp`); run_start/run_cancel spawn or stop seats, so they gate.
 [[mcp_server]]
 name = "hive"
 endpoint = "http://127.0.0.1:8930/mcp"
@@ -88,5 +83,4 @@ members = ["lead_auditor", "precedent_analyst", "reviewer", "verifier"]
 
 [group_chat.routing]
 round_width = 1
-# A lead turn that starts or reads a hive run can outlast the 600 s default.
 turn_timeout_secs = 1800
