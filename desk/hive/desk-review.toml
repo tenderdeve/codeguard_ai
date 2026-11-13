@@ -25,14 +25,14 @@ extraArgs = { strict-mcp-config = "@null" }
 
 [defaults.meta.claudeCode.options.settings.permissions]
 deny = [
-  "Read(//Users/you/Work/.codeguard-desk.env)",
+  "Read(~/Work/.codeguard-desk.env)",
   "Read(~/.claude.json)",
   "Read(~/.claude/**)",
   "Read(~/.ssh/**)",
   "Read(**/.env*)",
-  "Read(//Users/you/Work/hack-bench-archive-2026-11/**)",
-  "Read(//Users/you/Work/held-out-quarantine/**)",
-  "Read(//Users/you/Work/hive-runs/**)",
+  "Read(~/Work/hack-bench-archive-2026-11/**)",
+  "Read(~/Work/held-out-quarantine/**)",
+  "Read(~/Work/hive-runs/**)",
   "Read(**/audit-report/**)",
 ]
 
