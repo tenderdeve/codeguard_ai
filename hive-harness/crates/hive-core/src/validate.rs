@@ -368,6 +368,13 @@ fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validati
     }
 }
 
+/// The index of a report phase `seat` writes.
+fn report_writer(pb: &Playbook, seat: &str) -> Option<usize> {
+    pb.phases
+        .iter()
+        .position(|p| p.kind == "report" && pb.select(p).first().is_some_and(|s| s == seat))
+}
+
 /// The latest ledger phase, or an error that there is none.
 fn needs_ledger<'a>(
     at: &str,
@@ -690,6 +697,9 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                         .push(format!("{at}: reject_values needs a status_field"));
                 }
                 for (name, field) in [
+                    ("id_field", &phase.id_field),
+                    ("rank_field", &phase.rank_field),
+                    ("support_field", &phase.support_field),
                     ("author_field", &phase.author_field),
                     ("source_field", &phase.source_field),
                     ("status_field", &phase.status_field),
@@ -701,6 +711,16 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                             "{at}: {name} {field:?} is a field the harness writes"
                         ));
                     }
+                }
+                if let Some(restored) = &phase.restored_status
+                    && phase
+                        .reject_values
+                        .iter()
+                        .any(|r| r.trim().eq_ignore_ascii_case(restored.trim()))
+                {
+                    out.errors.push(format!(
+                        "{at}: restored_status {restored:?} is one of reject_values"
+                    ));
                 }
                 ledger_seen = true;
                 last_ledger = Some(phase);
@@ -741,15 +761,32 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     if pb.seat(judge).is_none() {
                         out.errors
                             .push(format!("{at}: judge {judge:?} is not a seat"));
-                    } else if let Some(p) = &phase.judge_prompt {
-                        scope.check(
-                            out,
-                            &at,
-                            "judge_prompt",
-                            p,
-                            std::slice::from_ref(judge),
-                            APPEAL_JUDGE_VARS,
-                        );
+                    } else {
+                        if let Some(p) = &phase.judge_prompt {
+                            scope.check(
+                                out,
+                                &at,
+                                "judge_prompt",
+                                p,
+                                std::slice::from_ref(judge),
+                                APPEAL_JUDGE_VARS,
+                            );
+                        }
+                        if let Some(p) = &phase.repair_prompt {
+                            scope.check(
+                                out,
+                                &at,
+                                "repair_prompt",
+                                p,
+                                std::slice::from_ref(judge),
+                                APPEAL_JUDGE_VARS,
+                            );
+                        }
+                        if let Some(k) = report_writer(pb, judge) {
+                            out.warnings.push(format!(
+                                "{at}: judge {judge:?} also writes the report (phases[{k}])"
+                            ));
+                        }
                     }
                 }
                 scope.globals.insert("appeals".into());
@@ -757,7 +794,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
             "falsify" => {
                 require(&at, "prompt", phase.prompt.is_some(), out);
                 require(&at, "select", phase.select.is_some(), out);
-                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
+                if phase.seat.is_none() && phase.seats.is_empty() && phase.roles.is_empty() {
                     out.errors.push(format!(
                         "{at}: select falsifiers with `seat`, `seats` or `roles`"
                     ));
@@ -767,13 +804,30 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     check_select(&at, select, ledger, out);
                 }
                 let on_broken = phase.on_broken.as_deref().unwrap_or("flag");
-                if !["flag", "lower"].contains(&on_broken) {
+                if !["flag", "lower", "set"].contains(&on_broken) {
                     out.errors.push(format!(
-                        "{at}: on_broken must be \"flag\" or \"lower\", got {on_broken:?}"
+                        "{at}: on_broken must be \"flag\", \"lower\" or \"set\", got {on_broken:?}"
+                    ));
+                }
+                if on_broken == "set"
+                    && phase.broken_rank.is_none()
+                    && phase.broken_status.is_none()
+                {
+                    out.errors.push(format!(
+                        "{at}: on_broken = \"set\" needs broken_rank or broken_status"
+                    ));
+                }
+                if phase.broken_status.is_some() && on_broken != "set" {
+                    out.warnings.push(format!(
+                        "{at}: broken_status only applies with on_broken = \"set\""
                     ));
                 }
                 if let Some(ledger) = ledger {
                     let ranked = ledger.rank_field.is_some();
+                    if phase.broken_status.is_some() && ledger.status_field.is_none() {
+                        out.errors
+                            .push(format!("{at}: broken_status needs a ledger status_field"));
+                    }
                     if on_broken == "lower" && !ranked {
                         out.errors.push(format!(
                             "{at}: on_broken = \"lower\" needs a ledger rank_field"
@@ -792,9 +846,9 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                         ));
                     }
                 }
-                if phase.broken_rank.is_some() && on_broken != "lower" {
+                if phase.broken_rank.is_some() && on_broken == "flag" {
                     out.warnings.push(format!(
-                        "{at}: broken_rank only applies with on_broken = \"lower\""
+                        "{at}: broken_rank only applies with on_broken = \"lower\" or \"set\""
                     ));
                 }
                 for (field, p) in [
@@ -815,6 +869,12 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     check_select(&at, select, ledger, out);
                 }
                 if let Some(seat) = single(out) {
+                    if let Some(k) = report_writer(pb, &seat) {
+                        out.errors.push(format!(
+                            "{at}: seat {seat:?} also writes the report (phases[{k}]); the judge \
+                             must be independent of it"
+                        ));
+                    }
                     let seat = [seat];
                     for (field, p) in [
                         ("prompt", &phase.prompt),

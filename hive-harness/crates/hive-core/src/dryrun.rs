@@ -415,6 +415,9 @@ fn summary(phase: &PhaseSpec, seats: &[String]) -> String {
                 .as_ref()
                 .map_or_else(|| "disputed".to_string(), crate::playbook::Select::describe);
             parts.push(format!("select={select:?}"));
+            if phase.apply == Some(false) {
+                parts.push("apply=false (advisory)".into());
+            }
         }
         "falsify" => {
             if let Some(select) = &phase.select {
@@ -426,6 +429,9 @@ fn summary(phase: &PhaseSpec, seats: &[String]) -> String {
             ));
             if let Some(rank) = &phase.broken_rank {
                 parts.push(format!("broken_rank={rank}"));
+            }
+            if let Some(status) = &phase.broken_status {
+                parts.push(format!("broken_status={status}"));
             }
         }
         "check" => {

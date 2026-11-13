@@ -633,7 +633,8 @@ fn falsify_needs_seats_a_select_and_a_known_broken_rank() {
         errs,
         [
             "phases[1] (falsify): `select` is required",
-            "phases[1] (falsify): on_broken must be \"flag\" or \"lower\", got \"drop\"",
+            "phases[1] (falsify): select falsifiers with `seat`, `seats` or `roles`",
+            "phases[1] (falsify): on_broken must be \"flag\", \"lower\" or \"set\", got \"drop\"",
             "phases[1] (falsify): broken_rank \"mid\" is not in the ledger's rank_order (hi, lo)",
         ]
     );
@@ -668,7 +669,7 @@ fn judge_needs_one_seat_and_a_ledger_and_offers_rulings_later() {
         &format!(
             "{BASE}j = \"{{entries}}\"\nw = \"{{rulings}}\"\n{LEDGER}\
              [[phases]]\nkind = \"report\"\nseat = \"h\"\nprompt = \"w\"\n\
-             [[phases]]\nkind = \"judge\"\nseat = \"h\"\nprompt = \"j\"\n"
+             [[phases]]\nkind = \"judge\"\nseat = \"a\"\nprompt = \"j\"\n"
         ),
         PathBuf::from("."),
     )
@@ -676,5 +677,75 @@ fn judge_needs_one_seat_and_a_ledger_and_offers_rulings_later() {
     assert_eq!(
         hive_core::validate(&pb).errors,
         ["phases[1] (report): prompt \"w\" uses {rulings}, which is not defined"]
+    );
+}
+
+#[test]
+fn harness_field_names_are_reserved_for_every_ledger_field() {
+    let errs = errors(&format!(
+        "{LEDGER}id_field = \"marks\"\nrank_field = \"history\"\nrank_order = [\"a\"]\n\
+         support_field = \"marks\"\nstatus_field = \"history\"\nreject_values = [\"x\"]\n\
+         restored_status = \"X\"\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (ledger): id_field \"marks\" is a field the harness writes",
+            "phases[0] (ledger): rank_field \"history\" is a field the harness writes",
+            "phases[0] (ledger): support_field \"marks\" is a field the harness writes",
+            "phases[0] (ledger): status_field \"history\" is a field the harness writes",
+            "phases[0] (ledger): restored_status \"X\" is one of reject_values",
+        ]
+    );
+}
+
+#[test]
+fn falsify_set_needs_something_to_set_and_seats_are_always_reported() {
+    let errs = errors(&format!(
+        "{LEDGER}rank_field = \"r\"\nrank_order = [\"hi\", \"lo\"]\n\
+         [[phases]]\nkind = \"falsify\"\nprompt = \"p\"\non_broken = \"set\"\nselect = {{ disputed = true }}\n\
+         broken_status = \"reopened\"\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[1] (falsify): select falsifiers with `seat`, `seats` or `roles`",
+            "phases[1] (falsify): broken_status needs a ledger status_field",
+        ]
+    );
+    let errs = errors(&format!(
+        "{LEDGER}rank_field = \"r\"\nrank_order = [\"hi\", \"lo\"]\n\
+         [[phases]]\nkind = \"falsify\"\nroles = [\"worker\"]\nprompt = \"p\"\non_broken = \"set\"\n\
+         select = {{ disputed = true }}\n"
+    ));
+    assert_eq!(
+        errs,
+        ["phases[1] (falsify): on_broken = \"set\" needs broken_rank or broken_status"]
+    );
+}
+
+#[test]
+fn the_judge_may_not_write_the_report_and_appeal_repairs_fit_both_scopes() {
+    let errs = errors(&format!(
+        "{LEDGER}[[phases]]\nkind = \"judge\"\nseat = \"a\"\nprompt = \"p\"\n\
+         [[phases]]\nkind = \"report\"\nseat = \"a\"\nprompt = \"p\"\n"
+    ));
+    assert_eq!(
+        errs,
+        [
+            "phases[1] (judge): seat \"a\" also writes the report (phases[2]); the judge must be independent of it"
+        ]
+    );
+    let pb = Playbook::parse(
+        &format!(
+            "{BASE}e = \"{{entries}}\"\nj = \"{{appeals}}\"\n{LEDGER}rank_field = \"r\"\nrank_order = [\"hi\"]\n\
+             [[phases]]\nkind = \"appeal\"\nprompt = \"e\"\njudge = \"h\"\njudge_prompt = \"j\"\nrepair_prompt = \"e\"\n"
+        ),
+        PathBuf::from("."),
+    )
+    .unwrap();
+    assert_eq!(
+        hive_core::validate(&pb).errors,
+        ["phases[1] (appeal): repair_prompt \"e\" uses {entries}, which is not defined"]
     );
 }
