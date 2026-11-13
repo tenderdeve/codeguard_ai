@@ -36,6 +36,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+import funnel  # noqa: E402
 import run as hb  # noqa: E402
 
 PACK = HERE / "hive_pack"
@@ -323,66 +324,25 @@ def tool_calls(acp_log: Path) -> dict[str, int]:
 
 
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
-QUOTE = re.compile(r"`([^`]+)`|\"([^\"]+)\"")
-ACCOUNTING_LINE = re.compile(r"\b(C\d+)\s*->\s*(F-\d+)\b(.*)")
-RANK_WORD = re.compile(r"\b(critical|high|medium|low|informational)\b", re.I)
 
 
-def _evidence_items(objections: list[dict], steps: list[dict]) -> list[dict]:
-    """Every checked piece of evidence as {ok, notes, quoted}: room objections and
-    the appeal, falsify and ruling steps of the ledger history."""
-    items = []
-    for r in objections:
-        ev = r.get("evidence")
-        if isinstance(ev, dict):
-            items.append({"ok": bool(ev.get("ok")), "notes": ev.get("notes") or [],
-                          "quoted": any(str(c).startswith('"') for c in ev.get("cites") or [])})
-    for s in steps:
-        if s.get("event") in ("appeal", "falsify", "ruling"):
-            text = str(s.get("evidence") or "")
-            quoted = any(len("".join((a or b).split())) >= 12 for a, b in QUOTE.findall(text))
-            items.append({"ok": bool(s.get("evidence_ok")), "notes": s.get("notes") or [],
-                          "quoted": quoted})
-    return items
-
-
-def accounting_mismatches(report: str) -> list[dict]:
-    """Accounting lines whose rank differs from the severity the report gives the
-    same F-k finding."""
-    body, sep, section = report.rpartition("LEDGER ACCOUNTING")
-    if not sep:
-        return []
-    lines = body.splitlines()
-    out = []
-    for m in ACCOUNTING_LINE.finditer(section):
-        claimed = RANK_WORD.search(m.group(3))
-        at = next((i for i, ln in enumerate(lines)
-                   if re.search(rf"(?<![\w-]){re.escape(m.group(2))}(?!\d)", ln)), None)
-        if claimed is None or at is None:
-            continue
-        shown = next((w for ln in lines[at:at + 4] for w in RANK_WORD.findall(ln)), None)
-        if shown and shown.lower() != claimed.group(1).lower():
-            out.append({"id": m.group(1), "finding": m.group(2),
-                        "accounting": claimed.group(1).lower(), "report": shown.lower()})
-    return out
-
-
-def judging_summary(ledger: list, room: list[dict], report: str = "") -> dict:
-    """What the judging rules did in one run, from the ledger's history/marks, the
-    room's checked objections and the lead's report."""
-    entries = [e for e in ledger if isinstance(e, dict)] if isinstance(ledger, list) else []
+def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
+    """What the judging rules did in one run, from the ledger's history/marks and
+    the room's checked objections."""
     objections = [r for r in room if r.get("kind") == "object"]
-    steps = [s for e in entries for s in e.get("history") or [] if isinstance(s, dict)]
-    marks = [m for e in entries for m in e.get("marks") or []]
-    concessions = [r["concession"] for r in room
-                   if r.get("kind") == "answer" and isinstance(r.get("concession"), dict)]
+    steps = [s for e in ledger for s in e.get("history") or []]
+    marks = [m for e in ledger for m in e.get("marks") or []]
+    concessions = [r["concession"] for r in room if r.get("concession")]
     rulings = [s for s in steps if s.get("event") == "ruling"]
     appeal_phases = {s.get("phase") for s in steps if s.get("event") == "appeal"}
     appeal_rulings = [s for s in rulings if s.get("phase") in appeal_phases]
     judge_rulings = [s for s in rulings if s.get("phase") not in appeal_phases]
     falsified = [s.get("outcome") for s in steps if s.get("event") == "falsified"]
-    items = _evidence_items(objections, steps)
-    passed = [i for i in items if i["ok"]]
+    checked = [(bool(r["evidence"].get("ok")), r["evidence"].get("notes") or [])
+               for r in objections if r.get("evidence")]
+    checked += [(bool(s.get("evidence_ok")), s.get("notes") or []) for s in steps
+                if s.get("event") in ("appeal", "falsify", "ruling")]
+    ok = sum(passed for passed, _ in checked)
     summary = {
         "objections": {
             "total": len(objections),
@@ -407,18 +367,15 @@ def judging_summary(ledger: list, room: list[dict], report: str = "") -> dict:
         },
         "falsify": {k: falsified.count(k) for k in ("held", "broken", "unclear")},
         "evidence": {
-            "checked": len(items),
-            "ok": len(passed),
-            "with_quote": sum(i["quoted"] for i in passed),
-            "without_quote": sum(not i["quoted"] for i in passed),
+            "checked": len(checked),
+            "ok": ok,
             "quote_exists_failures": sum(
-                any(str(n).startswith("quote_exists:") for n in i["notes"]) for i in items),
-            "pass_rate": round(len(passed) / len(items), 2) if items else None,
+                any(str(n).startswith("quote_exists:") for n in notes) for _, notes in checked),
+            "pass_rate": round(ok / len(checked), 2) if checked else None,
         },
         "ranks_outside_order": sum(
             1 for r in room
             if r.get("rank") is not None and str(r["rank"]).strip().lower() not in RANK_ORDER),
-        "accounting_mismatches": accounting_mismatches(report),
     }
     summary["line"] = judging_line(summary)
     return summary
@@ -434,10 +391,8 @@ def judging_line(s: dict) -> str:
         f"rank restored {s['rank_restored']}; appeals {a['filed']} ({a['applied']} applied); "
         f"rulings {r['total']} ({r['applied']} applied); falsify held {f['held']} "
         f"broken {f['broken']} unclear {f['unclear']}; evidence ok {e['ok']} of "
-        f"{e['checked']} ({rate}), {e['with_quote']} with a checked quote, "
-        f"{e['without_quote']} without; quote_exists failed {e['quote_exists_failures']}; "
-        f"ranks outside order {s['ranks_outside_order']}; accounting/report mismatches "
-        f"{len(s['accounting_mismatches'])}"
+        f"{e['checked']} ({rate}); quote_exists failed {e['quote_exists_failures']}; "
+        f"ranks outside order {s['ranks_outside_order']}"
     )
 
 
@@ -495,16 +450,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         finished_at=rs.get("ended_at"),
     )
     if playbook.get("name") == "judged":
-        ledger_path = hive_dir / "ledger.json"
-        try:
-            ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else []
-        except ValueError:
-            ledger = []
-        if isinstance(ledger, dict):
-            ledger = next((v for v in ledger.values() if isinstance(v, list)), [])
-        report = hive_dir / report_name if report_name else None
-        text = report.read_text(errors="replace") if report and report.is_file() else ""
-        meta["judging"] = judging_summary(ledger, rows, text)
+        meta["judging"] = judging_summary(funnel.load_ledger(run_dir) or [], rows)
     return meta
 
 
@@ -566,24 +512,12 @@ def dry_run(incident: dict, enabled: set[str], judged: bool = False) -> int:
              "--brief", brief_text(incident)], check=False).returncode
 
 
-def flag_error(args) -> str | None:
-    """Judging flags given without --judged."""
-    misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f, False)]
-    if misused and not getattr(args, "judged", False):
-        return f"{', '.join(misused)} need --judged (the judged playbook)"
-    return None
-
-
 def main_run(args) -> int:
-    error = flag_error(args)
-    if error:
-        print(error, file=sys.stderr)
-        return 2
-    judged = bool(getattr(args, "judged", False))
+    judged = args.judged
     name = "judged" if judged else "base"
     playbook = PLAYBOOKS[name]
     incident = tomllib.loads(args.incident.read_text())
-    enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f, False)}
+    enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
     if args.dry_run:
         return dry_run(incident, enabled, judged)
     harness = harness_info()
@@ -699,9 +633,9 @@ def main() -> int:
     p.add_argument("--judge", action="store_true",
                    help="judged: the judge seat rules on every disputed claim before the report")
     args = p.parse_args()
-    error = flag_error(args)
-    if error:
-        p.error(error)
+    misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f)]
+    if misused and not args.judged:
+        p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
     return main_run(args)
 
 
