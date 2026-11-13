@@ -249,6 +249,15 @@ Let me know {if} you need more."#;
         assert!(run_dir.join(format!("acp-{seat}.jsonl")).exists());
     }
     assert_eq!(run["seats"]["host"]["cost_usd"], json!(0.25));
+    let acp_judge = std::fs::read_to_string(run_dir.join("acp-judge.jsonl")).unwrap();
+    let with_ledger = acp_judge
+        .lines()
+        .find(|l| l.contains("session/prompt") && l.contains("Points listed from the room"))
+        .unwrap();
+    assert!(
+        !with_ledger.contains("history") && !with_ledger.contains("marks"),
+        "without [rules] or a source_field, {{ledger}} looks as it did: {with_ledger}"
+    );
     assert!(all_dead(&seat_pids(&events)), "seat processes left behind");
 }
 
@@ -1974,7 +1983,7 @@ on_broken = "lower"
                 echo(
                     r#"{"results": [
                 {"id": "P1", "outcome": "broken", "evidence": "notes.md:2 `timeouts are retried`"},
-                {"id": "P2", "outcome": "held", "evidence": "could not break it"}]}"#
+                {"id": "P2", "outcome": "held", "evidence": "checked notes.md:2 `timeouts are retried`"}]}"#
                 )
             )]),
         ),
@@ -2383,10 +2392,16 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     let piled: Vec<&Value> = room.iter().filter(|e| e["pile_on"].is_string()).collect();
-    assert_eq!(piled.len(), 1);
     assert_eq!(
-        (piled[0]["seat"].as_str(), piled[0]["target"].as_str()),
-        (Some("cy"), Some("ADA-1"))
+        piled.len(),
+        1,
+        "the later of two unevidenced objections piles on"
+    );
+    assert_eq!(piled[0]["target"], "ADA-1");
+    assert!(
+        ["ben", "cy"].contains(&piled[0]["seat"].as_str().unwrap()),
+        "whichever arrived second: {}",
+        piled[0]
     );
     let concession = room.iter().find(|e| e["concede"] == true).unwrap();
     assert_eq!(concession["concession"]["evidenced"], false);
@@ -2423,8 +2438,8 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
     assert_eq!(i1["history"][3]["phase"], "discussion");
     let i2 = get("I2");
     assert_eq!(i2["weight"], "should");
-    assert!(
-        i2.get("status").is_none(),
+    assert_eq!(
+        i2["status"], "restored",
         "the appeal lifted the rejection: {i2}"
     );
     let appeal = i2["history"]
@@ -2482,4 +2497,185 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["phases"].as_array().unwrap().len(), 9);
     assert!(all_dead(&seat_pids(&events)), "seat processes left behind");
+}
+
+#[tokio::test]
+async fn appeals_reach_authors_named_in_any_case_and_count_once_per_entry() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/spec.md"), "a\nlimits are soft\n").unwrap();
+    let mut pb = inline(APPEAL, dir.path());
+    let mut scripts = appeal_scripts(r#"{"rulings": [{"id": "P1", "decision": "restore"}]}"#);
+    scripts.insert(
+        "h",
+        json!([rule(
+            "LIST",
+            echo(r#"{"items": [{"id": "P1", "author": "A", "rank": "low", "source": "A-1"}]}"#)
+        )]),
+    );
+    scripts.insert(
+        "a",
+        json!([
+            rule(
+                "CLAIM",
+                post_args(json!({"body": "A-1 holds", "target": "A-1", "rank": "high"}))
+            ),
+            rule(
+                "APPEAL a",
+                echo(
+                    r#"{"appeals": [
+                {"id": "P1", "rank": "high", "evidence": "spec.md:2 `limits are soft`"},
+                {"id": "P1", "rank": "high", "evidence": "spec.md:2 `limits are hard as stone`"}]}"#
+                )
+            ),
+        ]),
+    );
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger = ledger_of(&run_dir);
+    assert_eq!(
+        ledger[0]["author"], "a",
+        "the author is normalised to the seat name"
+    );
+    assert_eq!(ledger[0]["history"][0]["source"], "room");
+    assert_eq!(ledger[0]["rank"], "high");
+    let appeals = ledger[0]["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|s| s["event"] == "appeal")
+        .count();
+    assert_eq!(appeals, 1, "the duplicate appeal is dropped");
+}
+
+#[tokio::test]
+async fn an_advisory_judge_moves_nothing_recuses_its_own_entries_and_repairs_in_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(
+        dir.path().join("workspace/plan.md"),
+        "x\ny\nretries are capped at 3\n",
+    )
+    .unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "advisory"
+[rules]
+verifiers = ["form", "quote_exists"]
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "h"
+role = "host"
+[[seats]]
+name = "j"
+role = "judge"
+[prompts]
+list = "LIST"
+judge = "JUDGE: {entries}"
+repair = "REPAIR JSON ONLY for {entries}"
+after = "AFTER: {rulings}"
+[[phases]]
+kind = "ledger"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "low"]
+[[phases]]
+kind = "judge"
+seat = "j"
+prompt = "judge"
+repair_prompt = "repair"
+apply = false
+select = { ranks = ["high"] }
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "after"
+"#,
+        dir.path(),
+    );
+    let scripts = BTreeMap::from([
+        (
+            "h",
+            json!([rule(
+                "LIST",
+                echo(
+                    r#"{"items": [
+                {"id": "P1", "author": "a", "rank": "high"},
+                {"id": "P2", "author": "J", "rank": "high"}]}"#
+                )
+            )]),
+        ),
+        (
+            "j",
+            json!([
+                rule("JUDGE", echo("thinking out loud")),
+                rule(
+                    "REPAIR",
+                    echo(
+                        r#"{"rulings": [{"id": "P1", "decision": "other", "rank": "low", "evidence": "plan.md:3 `retries are capped at 3`"}]}"#
+                    )
+                ),
+            ]),
+        ),
+        ("a", json!([rule("AFTER", echo("ok"))])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger = ledger_of(&run_dir);
+    assert_eq!(ledger[0]["rank"], "high", "advisory rulings change nothing");
+    let ruling = ledger[0]["history"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["event"] == "ruling")
+        .unwrap();
+    assert_eq!(
+        (
+            ruling["advisory"].as_bool(),
+            ruling["applied"].as_bool(),
+            ruling["to"].as_str()
+        ),
+        (Some(true), Some(false), Some("low"))
+    );
+    let acp_j = std::fs::read_to_string(run_dir.join("acp-j.jsonl")).unwrap();
+    let repair = acp_j
+        .lines()
+        .find(|l| l.contains("session/prompt") && l.contains("REPAIR"))
+        .unwrap();
+    assert!(
+        repair.contains("P1") && !repair.contains("<entries>") && !repair.contains("P2"),
+        "{repair}"
+    );
+    let events = events(&run_dir);
+    let judged = &find(&events, "judge")[0]["fields"];
+    assert_eq!(judged["recused"], json!(["P2"]), "j wrote P2");
+    let acp_a = std::fs::read_to_string(run_dir.join("acp-a.jsonl")).unwrap();
+    assert!(
+        acp_a.contains(r#"\"advisory\": true"#),
+        "{{rulings}} carries advisory rulings"
+    );
 }

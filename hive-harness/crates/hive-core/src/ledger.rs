@@ -24,6 +24,8 @@ pub struct LedgerSpec {
     pub status_field: Option<String>,
     /// Lower-cased status values that mean rejected.
     pub reject_values: Vec<String>,
+    /// The status a lifted rejection gets.
+    pub restored_status: String,
 }
 
 impl LedgerSpec {
@@ -46,6 +48,10 @@ impl LedgerSpec {
                 .iter()
                 .map(|r| r.trim().to_lowercase())
                 .collect(),
+            restored_status: phase
+                .restored_status
+                .clone()
+                .unwrap_or_else(|| "restored".into()),
         }
     }
 

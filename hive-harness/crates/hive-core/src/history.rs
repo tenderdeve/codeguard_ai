@@ -181,6 +181,24 @@ fn set(entry: &mut Value, spec: &LedgerSpec, rank: &Value, status: Option<&Value
     }
 }
 
+/// Sets `rank`; a rejected entry gets its initial status back, or
+/// `restored_status` when it started without a plain one.
+fn restore(entry: &mut Value, spec: &LedgerSpec, rank: &Value) {
+    let status = is_rejected(entry, spec).then(|| {
+        let initial = initial_status(entry);
+        if initial.is_null() || rejected_status(&initial, spec) {
+            json!(if spec.restored_status.is_empty() {
+                "restored"
+            } else {
+                spec.restored_status.as_str()
+            })
+        } else {
+            initial
+        }
+    });
+    set(entry, spec, rank, status.as_ref());
+}
+
 /// One rank lower than `value`, if there is one.
 pub fn lower_one(spec: &LedgerSpec, value: &Value) -> Option<String> {
     let i = rank_index(spec, value)?;
@@ -250,7 +268,9 @@ pub fn build(
             e.kind == "post"
                 && e.rank.is_some()
                 && about(e, &keys)
-                && author.as_ref().is_none_or(|a| *a == e.seat)
+                && author
+                    .as_ref()
+                    .is_none_or(|a| a.eq_ignore_ascii_case(&e.seat))
         });
         let mut first = Map::new();
         first.insert("event".into(), json!("initial"));
@@ -263,20 +283,31 @@ pub fn build(
                 first.insert("source".into(), json!("room"));
             }
             None => {
+                let stated = spec.rank_field.as_ref().and_then(|f| {
+                    entry
+                        .get(format!("initial_{f}"))
+                        .filter(|v| rank_index(spec, v).is_some())
+                        .cloned()
+                });
                 first.insert("by".into(), json!(author.as_deref().unwrap_or(ledger_seat)));
                 first.insert("phase".into(), json!(phase));
-                first.insert("value".into(), listed.clone());
+                first.insert("value".into(), stated.clone().unwrap_or(listed.clone()));
                 if !listed_status.is_null() && !rejected_status(&listed_status, spec) {
                     first.insert("status".into(), listed_status.clone());
                 }
-                first.insert("source".into(), json!("ledger"));
+                let source = if stated.is_some() {
+                    "ledger_stated"
+                } else {
+                    "ledger"
+                };
+                first.insert("source".into(), json!(source));
             }
         }
         let start = first["value"].clone();
         let start_status = first.get("status").cloned().unwrap_or(Value::Null);
         if let Some(map) = entry.as_object_mut() {
             map.insert(HISTORY.into(), json!([Value::Object(first)]));
-            map.entry(MARKS).or_insert_with(|| json!([]));
+            map.insert(MARKS.into(), json!([]));
         }
         let mut evidenced_objection = false;
         let mut objections = Vec::new();
@@ -285,7 +316,7 @@ pub fn build(
             .filter(|e| e.kind == "object" && about(e, &keys))
         {
             let ok = e.evidence.as_ref().is_some_and(|v| v.ok);
-            evidenced_objection |= ok && e.pile_on.is_none();
+            evidenced_objection |= ok;
             objections.push(e.seq);
             push(
                 entry,
@@ -311,9 +342,9 @@ pub fn build(
                 continue;
             }
             let evidenced = to.iter().any(|q| {
-                events.get(*q as usize - 1).is_some_and(|o| {
-                    o.pile_on.is_none() && o.evidence.as_ref().is_some_and(|v| v.ok)
-                })
+                events
+                    .get(*q as usize - 1)
+                    .is_some_and(|o| o.evidence.as_ref().is_some_and(|v| v.ok))
             });
             concessions.push(evidenced);
             push(
@@ -337,10 +368,9 @@ pub fn build(
             && concessions.iter().all(|e| !e)
         {
             mark(entry, CONCEDED_WITHOUT_EVIDENCE);
-            if is_lowered(entry, spec) {
+            if is_lowered(entry, spec) && !evidenced_objection {
                 let from = value(entry, spec);
-                let status = initial_status(entry);
-                set(entry, spec, &start, Some(&status));
+                restore(entry, spec, &start);
                 push(
                     entry,
                     json!({"event": "restored", "by": "harness", "phase": phase, "from": from,
@@ -393,6 +423,24 @@ pub fn view(entries: &[Value], spec: &LedgerSpec) -> Value {
     )
 }
 
+/// The entries without the harness's `history` and `marks`, as `{ledger}`
+/// showed them before judging existed.
+pub fn bare(entries: &[Value]) -> Value {
+    Value::Array(
+        entries
+            .iter()
+            .map(|e| {
+                let mut e = e.clone();
+                if let Some(map) = e.as_object_mut() {
+                    map.remove(HISTORY);
+                    map.remove(MARKS);
+                }
+                e
+            })
+            .collect(),
+    )
+}
+
 /// What a ruling did to an entry.
 #[derive(Debug, Clone)]
 pub struct Applied {
@@ -402,10 +450,13 @@ pub struct Applied {
 
 /// Applies one ruling (`{id, decision: keep|restore|other, rank, evidence}`)
 /// by `by` to `entry`. `keep` changes nothing; `restore` returns the entry to
-/// its initial rank and status and needs evidence that passes the verifiers,
-/// in the ruling or (`backing_ok`) in the appeal it answers; `other` sets
-/// `rank` (one of the ledger's ranks) and needs passing evidence in the
-/// ruling itself. A ruling that fails is recorded but not applied.
+/// its initial rank (lifting a rejection) and needs evidence that passes the
+/// verifiers, in the ruling or (`backing_ok`) in the appeal it answers;
+/// `other` sets `rank` (one of the ledger's ranks) and needs passing
+/// evidence in the ruling itself. A ruling that fails is recorded but not
+/// applied. With `apply` off the ruling is advisory: recorded with what it
+/// would do, the entry left as it is.
+#[allow(clippy::too_many_arguments)]
 pub fn apply_ruling(
     entry: &mut Value,
     spec: &LedgerSpec,
@@ -414,6 +465,7 @@ pub fn apply_ruling(
     phase: &str,
     verifiers: &Verifiers,
     backing_ok: bool,
+    apply: bool,
 ) -> Applied {
     let decision = ruling
         .get("decision")
@@ -427,47 +479,47 @@ pub fn apply_ruling(
         .unwrap_or_default();
     let verdict = verifiers.check(&evidence);
     let from = value(entry, spec);
-    let (target, status, problem): (Value, Option<Value>, Option<String>) = match decision.as_str()
-    {
-        "keep" => (from.clone(), None, None),
+    let (target, problem): (Value, Option<String>) = match decision.as_str() {
+        "keep" => (from.clone(), None),
         "restore" => (
             initial_value(entry),
-            Some(initial_status(entry)),
             (!verdict.ok && !backing_ok)
                 .then(|| "restore needs evidence that passes the verifiers".to_string()),
         ),
         "other" => {
             let rank = ruling.get("rank").cloned().unwrap_or(Value::Null);
             if spec.rank_field.is_some() && rank_index(spec, &rank).is_none() {
-                (rank.clone(), None, Some(format!("unknown rank {rank}")))
+                (rank.clone(), Some(format!("unknown rank {rank}")))
             } else if !verdict.ok {
                 (
                     rank,
-                    None,
                     Some("a new rank needs evidence that passes the verifiers".into()),
                 )
             } else {
-                (rank, Some(initial_status(entry)), None)
+                (rank, None)
             }
         }
         other => (
             from.clone(),
-            None,
             Some(format!(
                 "unknown decision {other:?}; use keep, restore or other"
             )),
         ),
     };
-    let applied = problem.is_none();
+    let valid = problem.is_none();
+    let applied = valid && apply;
     if applied && decision != "keep" {
-        set(entry, spec, &target, status.as_ref());
+        restore(entry, spec, &target);
     }
-    let step = json!({
+    let mut step = json!({
         "event": "ruling", "by": by, "phase": phase, "decision": decision,
-        "from": from, "to": if applied { target } else { value(entry, spec) },
+        "from": from, "to": if valid { target } else { value(entry, spec) },
         "evidence": excerpt(&evidence), "evidence_ok": verdict.ok,
         "notes": verdict.notes, "applied": applied, "problem": problem,
     });
+    if !apply {
+        step["advisory"] = json!(true);
+    }
     push(entry, step.clone());
     Applied { step, applied }
 }
@@ -484,24 +536,26 @@ pub struct Attempt {
 
 /// Records every attempt and settles the entry: `broken` when any attempt
 /// broke it with evidence that passed the verifiers (an unverified break
-/// counts as `unclear`), else `held` when any attempt held, else
-/// `unclear`. A held entry is marked `survived_falsification`; a broken
-/// one is marked `broken` and, with `on_broken = "lower"`, re-ranked to
-/// `broken_rank` or one rank lower.
+/// counts as `unclear`), else `held` when any attempt held with at least
+/// some evidence (a bare "held" is `unclear`), else `unclear`. A held entry
+/// is marked `survived_falsification`; a broken one is marked `broken` and
+/// then, by `on_broken`: `flag` leaves it there, `lower` moves it one rank
+/// down (or to `broken.rank` when that is lower; it never raises), `set`
+/// sets `broken.rank` and/or `broken.status` as given.
 pub fn apply_falsify(
     entry: &mut Value,
     spec: &LedgerSpec,
     attempts: &[Attempt],
     phase: &str,
     on_broken: &str,
-    broken_rank: Option<&str>,
+    broken: &Broken,
 ) -> &'static str {
     let mut result = "unclear";
     for a in attempts {
         let outcome = a.outcome.trim().to_lowercase();
         let counted = match outcome.as_str() {
             "broken" if a.verdict.ok => "broken",
-            "held" => "held",
+            "held" if crate::verify::has_form(&a.evidence) => "held",
             _ => "unclear",
         };
         result = match (result, counted) {
@@ -523,15 +577,29 @@ pub fn apply_falsify(
         "broken" => {
             unmark(entry, SURVIVED_FALSIFICATION);
             mark(entry, BROKEN);
-            if on_broken == "lower" {
-                let to = broken_rank
-                    .map(str::to_string)
-                    .or_else(|| lower_one(spec, &from));
-                if let Some(to) = to {
-                    set(entry, spec, &json!(to), None);
-                    step["from"] = from;
-                    step["to"] = json!(to);
+            let to = match on_broken {
+                "lower" => {
+                    let one = lower_one(spec, &from);
+                    match (&broken.rank, rank_index(spec, &from)) {
+                        (Some(r), Some(now)) if spec.rank_of(r).is_some_and(|i| i > now) => {
+                            Some(r.clone())
+                        }
+                        _ => one,
+                    }
                 }
+                "set" => broken.rank.clone(),
+                _ => None,
+            };
+            if let Some(to) = &to {
+                set(entry, spec, &json!(to), None);
+                step["from"] = from;
+                step["to"] = json!(to);
+            }
+            if on_broken == "set"
+                && let Some(status) = &broken.status
+            {
+                set(entry, spec, &Value::Null, Some(&json!(status)));
+                step["status"] = json!(status);
             }
         }
         "held" => mark(entry, SURVIVED_FALSIFICATION),
@@ -539,6 +607,13 @@ pub fn apply_falsify(
     }
     push(entry, step);
     result
+}
+
+/// What `on_broken` sets on a broken entry.
+#[derive(Debug, Clone, Default)]
+pub struct Broken {
+    pub rank: Option<String>,
+    pub status: Option<String>,
 }
 
 #[cfg(test)]
@@ -588,7 +663,7 @@ mod tests {
         let mut pile = ev(3, "c", "object", "A-1", Some("low"));
         pile.pile_on = Some("no new evidence".into());
         pile.evidence = Some(Evidence {
-            ok: true,
+            ok: evidenced,
             ..Default::default()
         });
         let mut answer = ev(4, "a", "answer", "", None);
@@ -683,7 +758,10 @@ mod tests {
         let mut entries = vec![json!({"id": "P1", "author": "a", "rank": "high",
                                       "status": "dropped", "source": "#1"})];
         build(&mut entries, &spec(), &room(false), "host", "list", &rules);
-        assert!(entries[0].get("status").is_none(), "{}", entries[0]);
+        assert_eq!(
+            entries[0]["status"], "restored",
+            "a lifted rejection gets a plain status"
+        );
         assert!(!is_rejected(&entries[0], &spec()));
     }
 
@@ -743,6 +821,124 @@ mod tests {
         );
         assert_eq!(steps(&entries[0]).len(), 1, "{:?}", steps(&entries[0]));
         assert!(!is_disputed(&entries[0], &spec()));
+    }
+
+    fn rules_on() -> Rules {
+        Rules {
+            concession_needs_evidence: true,
+            ..Rules::default()
+        }
+    }
+
+    #[test]
+    fn a_verified_objection_keeps_the_demotion_even_after_a_bare_concession() {
+        let mut verified = ev(5, "d", "object", "A-1", Some("low"));
+        verified.evidence = Some(Evidence {
+            ok: true,
+            ..Default::default()
+        });
+        let mut events = room(false);
+        events.push(verified);
+        let mut entries = vec![entry()];
+        build(&mut entries, &spec(), &events, "host", "list", &rules_on());
+        assert_eq!(entries[0]["rank"], "low");
+        assert!(!steps(&entries[0]).iter().any(|s| s["event"] == "restored"));
+    }
+
+    #[test]
+    fn a_piled_but_verified_objection_makes_a_concession_evidenced() {
+        let mut events = room(false);
+        events[2].evidence = Some(Evidence {
+            ok: true,
+            ..Default::default()
+        });
+        let mut entries = vec![entry()];
+        build(&mut entries, &spec(), &events, "host", "list", &rules_on());
+        let c = steps(&entries[0])
+            .iter()
+            .find(|s| s["event"] == "concession")
+            .unwrap()
+            .clone();
+        assert_eq!(c["evidenced"], true);
+        assert_eq!(entries[0]["rank"], "low");
+    }
+
+    #[test]
+    fn the_author_matches_its_seat_in_any_case() {
+        let mut entries = vec![json!({"id": "P1", "author": "A", "rank": "low", "source": "A-1"})];
+        build(
+            &mut entries,
+            &spec(),
+            &room(true),
+            "host",
+            "list",
+            &Rules::default(),
+        );
+        assert_eq!(steps(&entries[0])[0]["source"], "room");
+        assert_eq!(steps(&entries[0])[0]["value"], "high");
+    }
+
+    #[test]
+    fn harness_marks_are_never_taken_from_the_ledger_seat() {
+        let mut entries =
+            vec![json!({"id": "P1", "rank": "low", "marks": ["survived_falsification"]})];
+        build(
+            &mut entries,
+            &spec(),
+            &[],
+            "host",
+            "list",
+            &Rules::default(),
+        );
+        assert_eq!(entries[0]["marks"], json!([]));
+    }
+
+    #[test]
+    fn a_stated_initial_rank_is_used_only_without_a_room_claim() {
+        let mut entries = vec![
+            json!({"id": "P1", "author": "z", "rank": "low", "initial_rank": "high"}),
+            json!({"id": "P2", "author": "z", "rank": "low", "initial_rank": "huge"}),
+            json!({"id": "P3", "author": "a", "rank": "low", "initial_rank": "medium", "source": "A-1"}),
+        ];
+        build(
+            &mut entries,
+            &spec(),
+            &room(true),
+            "host",
+            "list",
+            &Rules::default(),
+        );
+        let first = |i: usize| steps(&entries[i])[0].clone();
+        assert_eq!(
+            (first(0)["value"].as_str(), first(0)["source"].as_str()),
+            (Some("high"), Some("ledger_stated"))
+        );
+        assert!(is_lowered(&entries[0], &spec()));
+        assert_eq!(
+            (first(1)["value"].as_str(), first(1)["source"].as_str()),
+            (Some("low"), Some("ledger")),
+            "not a known rank"
+        );
+        assert_eq!(
+            (first(2)["value"].as_str(), first(2)["source"].as_str()),
+            (Some("high"), Some("room"))
+        );
+    }
+
+    #[test]
+    fn a_held_result_without_evidence_is_unclear() {
+        let mut e = json!({"id": "P1", "rank": "high"});
+        let bare = Attempt {
+            by: "b".into(),
+            outcome: "held".into(),
+            evidence: String::new(),
+            verdict: Evidence::default(),
+        };
+        assert_eq!(
+            apply_falsify(&mut e, &spec(), &[bare], "f", "flag", &Broken::default()),
+            "unclear"
+        );
+        assert!(marks(&e).is_empty());
     }
 
     #[test]
@@ -815,6 +1011,7 @@ mod tests {
             "ap",
             &v,
             false,
+            true,
         );
         assert!(keep.applied);
         assert_eq!(e["rank"], "low");
@@ -826,6 +1023,7 @@ mod tests {
             "ap",
             &v,
             false,
+            true,
         );
         assert!(!weak.applied);
         assert_eq!(e["rank"], "low");
@@ -836,6 +1034,7 @@ mod tests {
             "j",
             "ap",
             &v,
+            true,
             true,
         );
         assert!(
@@ -852,6 +1051,7 @@ mod tests {
             "ap",
             &v,
             true,
+            true,
         );
         assert!(!fake.applied, "an invented quote does not move the rank");
         let real = apply_ruling(
@@ -863,6 +1063,7 @@ mod tests {
             "ap",
             &v,
             false,
+            true,
         );
         assert!(real.applied);
         assert_eq!(e["rank"], "medium");
@@ -875,6 +1076,7 @@ mod tests {
             "ap",
             &v,
             false,
+            true,
         );
         assert_eq!(bad.step["problem"], "unknown rank \"huge\"");
         let rulings = steps(e).iter().filter(|s| s["event"] == "ruling").count();
@@ -885,7 +1087,7 @@ mod tests {
         Attempt {
             by: by.into(),
             outcome: outcome.into(),
-            evidence: "x".into(),
+            evidence: "`checked every caller`".into(),
             verdict: Evidence {
                 ok,
                 ..Default::default()
@@ -902,7 +1104,7 @@ mod tests {
             &[attempt("b", "held", true), attempt("c", "broken", false)],
             "f",
             "lower",
-            None,
+            &Broken::default(),
         );
         assert_eq!(r, "held", "an unverified break does not count");
         assert_eq!(marks(&held), [SURVIVED_FALSIFICATION]);
@@ -915,7 +1117,7 @@ mod tests {
             &[attempt("c", "BROKEN", true)],
             "f2",
             "lower",
-            None,
+            &Broken::default(),
         );
         assert_eq!(r, "broken");
         assert_eq!(
@@ -937,7 +1139,7 @@ mod tests {
             &[attempt("c", "broken", true)],
             "f",
             "flag",
-            None,
+            &Broken::default(),
         );
         assert_eq!(flagged["rank"], "high");
         assert_eq!(marks(&flagged), [BROKEN]);
@@ -948,9 +1150,42 @@ mod tests {
             &[attempt("c", "broken", true)],
             "f",
             "lower",
-            Some("low"),
+            &Broken {
+                rank: Some("low".into()),
+                status: None,
+            },
         );
         assert_eq!(pinned["rank"], "low");
+        let mut not_up = json!({"id": "P5", "rank": "medium"});
+        let up = Broken {
+            rank: Some("high".into()),
+            status: Some("reopened".into()),
+        };
+        apply_falsify(
+            &mut not_up,
+            &spec(),
+            &[attempt("c", "broken", true)],
+            "f",
+            "lower",
+            &up,
+        );
+        assert_eq!(
+            not_up["rank"], "low",
+            "lower never raises: one step down instead"
+        );
+        let mut set = json!({"id": "P6", "rank": "medium"});
+        apply_falsify(
+            &mut set,
+            &spec(),
+            &[attempt("c", "broken", true)],
+            "f",
+            "set",
+            &up,
+        );
+        assert_eq!(
+            (set["rank"].as_str(), set["status"].as_str()),
+            (Some("high"), Some("reopened"))
+        );
         let mut vague = json!({"id": "P4", "rank": "high"});
         assert_eq!(
             apply_falsify(
@@ -959,7 +1194,7 @@ mod tests {
                 &[attempt("c", "maybe", true)],
                 "f",
                 "flag",
-                None
+                &Broken::default()
             ),
             "unclear"
         );

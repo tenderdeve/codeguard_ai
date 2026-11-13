@@ -353,10 +353,18 @@ pub struct PhaseSpec {
     pub judge_prompt: Option<String>,
     /// appeal, falsify, judge: which ledger entries the phase works on.
     pub select: Option<Select>,
-    /// falsify: what a verified break does: "flag" (default) or "lower".
+    /// falsify: what a verified break does: "flag" (default), "lower" or "set".
     pub on_broken: Option<String>,
-    /// falsify: the rank a broken entry gets (instead of one step lower).
+    /// falsify: with "lower", a lower rank than one step; with "set", the
+    /// rank a broken entry gets (it may be higher).
     pub broken_rank: Option<String>,
+    /// falsify: with "set", the status a broken entry gets.
+    pub broken_status: Option<String>,
+    /// judge: false makes rulings advisory (recorded, not applied).
+    pub apply: Option<bool>,
+    /// ledger: the status a lifted rejection gets when the entry started
+    /// without a plain one (default "restored").
+    pub restored_status: Option<String>,
 }
 
 pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
@@ -420,6 +428,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "source_field",
             "status_field",
             "reject_values",
+            "restored_status",
             "output",
         ],
         "appeal" => &[
@@ -448,6 +457,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "select",
             "on_broken",
             "broken_rank",
+            "broken_status",
             "width",
         ],
         "judge" => &[
@@ -458,6 +468,7 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "prompt",
             "repair_prompt",
             "select",
+            "apply",
         ],
         "report" => &[
             "kind",

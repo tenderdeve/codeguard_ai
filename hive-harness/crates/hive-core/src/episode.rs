@@ -1003,6 +1003,20 @@ impl Episode<'_> {
         }
         let outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
         let mut parsed = parsed.unwrap_or_default();
+        for entry in &mut parsed.entries {
+            let named = entry
+                .get(&spec.author_field)
+                .and_then(Value::as_str)
+                .and_then(|a| {
+                    self.slots
+                        .keys()
+                        .find(|s| s.eq_ignore_ascii_case(a.trim()))
+                        .cloned()
+                });
+            if let (Some(seat), Some(map)) = (named, entry.as_object_mut()) {
+                map.insert(spec.author_field.clone(), json!(seat));
+            }
+        }
         history::build(
             &mut parsed.entries,
             &spec,
@@ -1053,7 +1067,12 @@ impl Episode<'_> {
         std::fs::write(self.dir.join(&state.file), &text)
             .map_err(|e| format!("{}: {e}", state.file))?;
         let mut vars = lock(&self.vars);
-        vars.insert("ledger".into(), history::view(&state.entries, &state.spec));
+        let shown = if self.pb.rules.is_default() && state.spec.source_field.is_none() {
+            history::bare(&state.entries)
+        } else {
+            history::view(&state.entries, &state.spec)
+        };
+        vars.insert("ledger".into(), shown);
         vars.insert("ledger_count".into(), json!(state.entries.len()));
         Ok(())
     }
@@ -1067,6 +1086,7 @@ impl Episode<'_> {
         text: &str,
         key: &str,
         repair: Option<&String>,
+        extra: Option<Map<String, Value>>,
     ) -> Option<Vec<Value>> {
         let reply = self.turn(phase, seat, text).await.text;
         if let Some(items) = jsonscan::list_under(&reply, key) {
@@ -1079,7 +1099,7 @@ impl Episode<'_> {
             json!({"key": key, "reply": preview(&reply), "retry": true}),
         );
         let repair = match repair {
-            Some(name) => self.render(name, &self.seat_ctx(seat, &[], None)),
+            Some(name) => self.render(name, &self.seat_ctx(seat, &[], extra)),
             None => crate::playbook::DEFAULT_REPAIR.to_string(),
         };
         let again = self.turn(phase, seat, &repair).await.text;
@@ -1166,9 +1186,16 @@ impl Episode<'_> {
         let turns = by_seat.iter().map(|(seat, entries)| async move {
             let mut extra = Map::new();
             extra.insert("entries".into(), history::view(entries, spec_ref));
-            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra)));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra.clone())));
             let items = self
-                .list_turn(id, seat, &text, "appeals", phase.repair_prompt.as_ref())
+                .list_turn(
+                    id,
+                    seat,
+                    &text,
+                    "appeals",
+                    phase.repair_prompt.as_ref(),
+                    Some(extra),
+                )
                 .await
                 .unwrap_or_default();
             let mine: Vec<String> = entries
@@ -1196,11 +1223,21 @@ impl Episode<'_> {
             order.iter().position(|o| *o == at)
         });
 
+        let judge = phase.judge.clone().unwrap_or_default();
+        let mut seen = BTreeSet::new();
+        filed.retain(|(_, item)| seen.insert(ledger::id_of(item, spec)));
         let mut entries = state.entries.clone();
         let mut appeals = Vec::new();
+        let mut recused = Vec::new();
         let mut backing: BTreeMap<String, bool> = BTreeMap::new();
         for (seat, item) in &filed {
             let entry_id = ledger::id_of(item, spec).unwrap_or_default();
+            if entries.iter().any(|e| {
+                ledger::id_of(e, spec).as_deref() == Some(&entry_id) && authored_by(e, spec, &judge)
+            }) {
+                recused.push(entry_id);
+                continue;
+            }
             let Some(entry) = entries
                 .iter_mut()
                 .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id))
@@ -1234,21 +1271,31 @@ impl Episode<'_> {
             }));
         }
         if appeals.is_empty() {
-            self.tel
-                .event(id, None, "appeal", json!({"appealed": [], "rulings": []}));
+            self.tel.event(
+                id,
+                None,
+                "appeal",
+                json!({"appealed": [], "rulings": [], "recused": recused}),
+            );
             lock(&self.vars).insert("appeals".into(), json!([]));
             self.store_ledger(entries)?;
             return Ok("no_appeals");
         }
-        let judge = phase.judge.clone().unwrap_or_default();
         let mut extra = Map::new();
         extra.insert("appeals".into(), Value::Array(appeals.clone()));
         let text = self.render(
             phase.judge_prompt.as_deref().unwrap_or_default(),
-            &self.seat_ctx(&judge, &[], Some(extra)),
+            &self.seat_ctx(&judge, &[], Some(extra.clone())),
         );
         let rulings = self
-            .list_turn(id, &judge, &text, "rulings", phase.repair_prompt.as_ref())
+            .list_turn(
+                id,
+                &judge,
+                &text,
+                "rulings",
+                phase.repair_prompt.as_ref(),
+                Some(extra),
+            )
             .await
             .unwrap_or_default();
         let mut outcome = Vec::new();
@@ -1273,6 +1320,7 @@ impl Episode<'_> {
                         id,
                         &self.verifiers,
                         backing.get(entry_id).copied().unwrap_or(false),
+                        true,
                     );
                     let mut step = done.step;
                     step["id"] = json!(entry_id);
@@ -1295,7 +1343,7 @@ impl Episode<'_> {
             Some(&judge),
             "appeal",
             json!({"appealed": appeals.iter().map(|a| a["id"].clone()).collect::<Vec<_>>(),
-                   "rulings": summary}),
+                   "rulings": summary, "recused": recused}),
         );
         lock(&self.vars).insert("appeals".into(), Value::Array(outcome));
         self.store_ledger(entries)?;
@@ -1315,16 +1363,23 @@ impl Episode<'_> {
         let tries: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
         let (tries_ref, picked_ref) = (&tries, &picked);
         let turns = falsifiers.iter().map(|seat| async move {
-            let own = |e: &&Value| e.get(&spec.author_field).and_then(Value::as_str) == Some(seat);
+            let own = |e: &&Value| authored_by(e, spec, seat);
             let mine: Vec<Value> = picked_ref.iter().filter(|e| !own(e)).cloned().collect();
             if mine.is_empty() {
                 return;
             }
             let mut extra = Map::new();
             extra.insert("entries".into(), history::view(&mine, spec));
-            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra)));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra.clone())));
             let items = self
-                .list_turn(id, seat, &text, "results", phase.repair_prompt.as_ref())
+                .list_turn(
+                    id,
+                    seat,
+                    &text,
+                    "results",
+                    phase.repair_prompt.as_ref(),
+                    Some(extra),
+                )
                 .await
                 .unwrap_or_default();
             let allowed: Vec<String> = mine.iter().filter_map(|e| ledger::id_of(e, spec)).collect();
@@ -1370,7 +1425,10 @@ impl Episode<'_> {
                     &attempts,
                     id,
                     on_broken,
-                    phase.broken_rank.as_deref(),
+                    &history::Broken {
+                        rank: phase.broken_rank.clone(),
+                        status: phase.broken_status.clone(),
+                    },
                 )
             };
             outcome.entry(result).or_default().push(entry_id.clone());
@@ -1388,14 +1446,20 @@ impl Episode<'_> {
             disputed: true,
             ..Select::default()
         });
-        let picked = Self::picked(&state, &select);
+        let (picked, recused): (Vec<Value>, Vec<Value>) = Self::picked(&state, &select)
+            .into_iter()
+            .partition(|e| !authored_by(e, spec, &seat));
+        let recused: Vec<String> = recused
+            .iter()
+            .filter_map(|e| ledger::id_of(e, spec))
+            .collect();
         if picked.is_empty() {
             lock(&self.vars).insert("rulings".into(), json!([]));
             self.tel.event(
                 id,
                 Some(&seat),
                 "judge",
-                json!({"ruled": [], "unruled": []}),
+                json!({"ruled": [], "unruled": [], "recused": recused}),
             );
             return Ok("none");
         }
@@ -1403,10 +1467,17 @@ impl Episode<'_> {
         extra.insert("entries".into(), history::view(&picked, spec));
         let text = self.render(
             phase.prompt.as_deref().unwrap_or_default(),
-            &self.seat_ctx(&seat, &[], Some(extra)),
+            &self.seat_ctx(&seat, &[], Some(extra.clone())),
         );
         let rulings = self
-            .list_turn(id, &seat, &text, "rulings", phase.repair_prompt.as_ref())
+            .list_turn(
+                id,
+                &seat,
+                &text,
+                "rulings",
+                phase.repair_prompt.as_ref(),
+                Some(extra),
+            )
             .await
             .unwrap_or_default();
         let mut entries = state.entries.clone();
@@ -1421,8 +1492,16 @@ impl Episode<'_> {
                 .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id));
             match (ruling, entry) {
                 (Some(r), Some(entry)) => {
-                    let done =
-                        history::apply_ruling(entry, spec, r, &seat, id, &self.verifiers, false);
+                    let done = history::apply_ruling(
+                        entry,
+                        spec,
+                        r,
+                        &seat,
+                        id,
+                        &self.verifiers,
+                        false,
+                        phase.apply.unwrap_or(true),
+                    );
                     let mut record = done.step;
                     record["id"] = json!(entry_id);
                     if let Some(map) = record.as_object_mut() {
@@ -1446,7 +1525,7 @@ impl Episode<'_> {
             id,
             Some(&seat),
             "judge",
-            json!({"ruled": ruled, "unruled": unruled}),
+            json!({"ruled": ruled, "unruled": unruled, "recused": recused}),
         );
         lock(&self.vars).insert("rulings".into(), Value::Array(records));
         self.store_ledger(entries)?;
@@ -1607,6 +1686,14 @@ impl Episode<'_> {
             let _ = std::fs::rename(&tmp, self.dir.join("run.json"));
         }
     }
+}
+
+/// True when `seat` raised `entry`.
+fn authored_by(entry: &Value, spec: &LedgerSpec, seat: &str) -> bool {
+    entry
+        .get(&spec.author_field)
+        .and_then(Value::as_str)
+        .is_some_and(|a| a.trim().eq_ignore_ascii_case(seat))
 }
 
 /// A field as text: strings as they are, anything else as JSON.
