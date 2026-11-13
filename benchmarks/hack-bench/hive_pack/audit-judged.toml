@@ -340,20 +340,10 @@ behaviours, call orders. Reply with ONLY a JSON object, one result per claim:
 needs the cited lines that stopped you; anything else is "unclear"."""
 
 judge = """
-You rule on every disputed claim in the ledger, independently of the lead who writes
-the report. Each claim comes with its history: who posted it at what severity, every
-objection with its evidence, whether the harness found the cited line
-("evidence_ok") and whether it only repeated others ("pile_on"), concessions,
-appeals, falsification results and earlier rulings:
+Rule on these disputed ledger claims, each with its history:
 {entries}
 
-Read the cited lines yourself with read_file. Do not lower a claim because many
-seats objected; lower or reject it only on a line you checked that breaks it. A
-claim marked conceded_without_evidence keeps its severity unless you find that line.
-Rate by trigger and impact. Rule only on entries with status "finding" or
-"rejected": an entry with status "sound" stays sound (decide "keep"), and an entry
-marked "broken" that started as a sound claim is never restored (use "keep" or
-"other"). Reply with ONLY a JSON object:
+Reply with ONLY a JSON object:
 {"rulings": [{"id": "<id>", "decision": "keep|restore|other",
   "rank": "<severity, for other>", "evidence": "<path:line `quoted line` and why>"}]}"""
 
@@ -368,22 +358,12 @@ Now act as the final reviewer and write the report under these rules:
 
 {refute}
 
-How the ledger below was judged (these are the harness's own records):
-- Status "finding" is a claim to report; "rejected" is one the room broke with a
-  cited line; "sound" is a CHECKED-SOUND claim kept for the record. A sound claim
-  that another seat broke with a checked line has become a Medium finding.
-- Marks: "survived_falsification" (other seats tried to break it and could not),
-  "broken" (a checked cited line broke it), "conceded_without_evidence" (its author
-  gave in to objections whose cited lines did not check out, so it kept its
-  severity).
-- A disputed entry shows its history: each objection with "evidence_ok" and
-  "pile_on" (a repeat with no new checked evidence; it counts for nothing).
-  "evidence_ok" means the citation exists in the code and any quoted text was found
-  next to it; a bare path:line or room seq with no quote also passes, so read such
-  a line yourself before relying on it.
-- The ledger severity is a floor: ranking a claim below it, or rejecting it, needs
-  a cited path:line with its exact line in backticks; the harness checks that the
-  citation exists and the quote is there.
+Ledger records (the harness's own): status "finding", "rejected" (broken in the room
+with a cited line) or "sound" (a CHECKED-SOUND claim kept for the record); marks
+"survived_falsification", "broken" (a broken sound claim is now a Medium finding) and
+"conceded_without_evidence" (it kept its severity). In histories, "pile_on"
+objections count for nothing, and "evidence_ok" is also true for a bare citation
+with no quote, so read such a line yourself.
 
 Judge's rulings: {rulings|none}
 
