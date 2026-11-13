@@ -2,8 +2,8 @@ schema = "hive.playbook/1"
 name = "audit-team-judged"
 description = """
 The audit-team playbook with judging: every claim carries a label and a severity in
-the room, evidence is checked against the code (a cited path:line must hold the
-quoted text), repeated objections without new checked evidence do not count, a claim
+the room, evidence is checked against the code (a cited path:line must exist in the
+workspace and any quote given must be found next to it), repeated objections without new checked evidence do not count, a claim
 conceded only to unchecked objections keeps its severity, and the report may not
 rank a claim below the ledger without checked evidence. Optional phases: authors
 appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
@@ -165,7 +165,8 @@ room_post). Instead of a final message, post your notes to the room with room_po
 one claim per post, so that every claim can be followed by its label:
   - each FOUND and each LEAD as its own post (kind "post"), starting with "## FOUND"
     or "## LEADS", with `target` set to its label "{name}-F1", "{name}-F2", ... and
-    `rank` set to its severity (Critical, High, Medium, Low or Informational);
+    `rank` set to its severity, exactly one of the words Critical, High, Medium,
+    Low or Informational (nothing else in `rank`);
   - then one post (kind "post", `target` "{name}-notes") with the sections
     ## FUNCTIONS, ## CHECKED-SOUND and ## NOT REACHED, every CHECKED-SOUND line
     starting with its own label "{name}-S1", "{name}-S2", ...
@@ -284,7 +285,10 @@ list every label merged into it under "source"). Give each entry a status:
     give no severity (null).
 Severity is the one the supporters converged on; an objection whose cited line does
 not check out lowers nothing. When a finding's first post has no rank, put the
-severity its author first stated in "initial_severity".
+severity its author first stated in "initial_severity". "severity" and
+"initial_severity" are exactly one of the words Critical, High, Medium, Low or
+Informational (or null). "author" is exactly one seat name, the seat that first
+posted the claim: one of {roster.reviewer}, prover or skeptic.
 Reply with ONLY a JSON object:
 {"findings": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
   "source": ["<label or #seq>", ...], "status": "finding|rejected|sound",
@@ -346,7 +350,10 @@ appeals, falsification results and earlier rulings:
 Read the cited lines yourself with read_file. Do not lower a claim because many
 seats objected; lower or reject it only on a line you checked that breaks it. A
 claim marked conceded_without_evidence keeps its severity unless you find that line.
-Rate by trigger and impact. Reply with ONLY a JSON object:
+Rate by trigger and impact. Rule only on entries with status "finding" or
+"rejected": an entry with status "sound" stays sound (decide "keep"), and an entry
+marked "broken" that started as a sound claim is never restored (use "keep" or
+"other"). Reply with ONLY a JSON object:
 {"rulings": [{"id": "<id>", "decision": "keep|restore|other",
   "rank": "<severity, for other>", "evidence": "<path:line `quoted line` and why>"}]}"""
 
@@ -369,11 +376,14 @@ How the ledger below was judged (these are the harness's own records):
   "broken" (a checked cited line broke it), "conceded_without_evidence" (its author
   gave in to objections whose cited lines did not check out, so it kept its
   severity).
-- A disputed entry shows its history: each objection with "evidence_ok" (the
-  harness found the quoted line at the cited path:line) and "pile_on" (a repeat
-  with no new checked evidence; it counts for nothing).
+- A disputed entry shows its history: each objection with "evidence_ok" and
+  "pile_on" (a repeat with no new checked evidence; it counts for nothing).
+  "evidence_ok" means the citation exists in the code and any quoted text was found
+  next to it; a bare path:line or room seq with no quote also passes, so read such
+  a line yourself before relying on it.
 - The ledger severity is a floor: ranking a claim below it, or rejecting it, needs
-  a cited path:line with its exact line in backticks, and the harness checks it.
+  a cited path:line with its exact line in backticks; the harness checks that the
+  citation exists and the quote is there.
 
 Judge's rulings: {rulings|none}
 
@@ -394,18 +404,26 @@ claim below its ledger severity, or rejecting it, needs a cited path:line with i
 exact line in backticks that breaks it. Ranking it ABOVE the ledger is allowed and
 expected when the case for the higher severity holds: the ledger is the team's floor,
 not a ceiling.
+The floor overrides the report rules above where they differ: "reviewer severities
+are opinions" and "an unproven candidate is reported as Medium" do not lower a
+ledger entry. An entry whose proof failed or was not attempted keeps its ledger
+severity and is marked unproven (in the report: "Proof: unproven (<reason>)"); only
+a cited, quoted line that breaks it lets you rank it lower.
 End your reply with a section "LEDGER ACCOUNTING", one line per id, one of:
   C<n> -> F-<k> <Severity>
+  C<n> -> F-<k> <Severity> (unproven)          (the ledger severity, nothing lower)
   C<n> -> SOUND (survived falsification)      (just "SOUND" if it was not put to falsification)
   C<n> -> REJECTED: path/File.sol:N `the exact line at N`"""
 
 fix = """
 Your LEDGER ACCOUNTING does not account for: {gaps}.
-For each, either report it as a finding at or above its ledger severity (regenerate
-the report if you used a report tool), or keep the lower rank or the rejection with a
-cited path:line and its exact line in backticks that breaks it; the harness checks
-that the line is there. A sound entry is `C<n> -> SOUND`. Reply with the corrected
-LEDGER ACCOUNTING section."""
+For each, either report it as a finding at or above its ledger severity (an unproven
+one keeps its ledger severity, marked unproven), or keep the lower rank or the
+rejection with a cited path:line and its exact line in backticks that breaks it; the
+harness checks that the citation exists and the quote is there. A sound entry is
+`C<n> -> SOUND`. Then call generate_report again with the same filename so the
+report you ship carries the same severities as the accounting. Reply with the
+corrected LEDGER ACCOUNTING section."""
 
 [[phases]]
 kind = "blind"
@@ -413,7 +431,7 @@ id = "blind"
 when = "!coverage"
 roles = ["reviewer"]
 prompt = "blind"
-reveal = "auto"
+reveal = "manual"
 
 [[phases]]
 kind = "blind"
@@ -481,6 +499,7 @@ author_field = "author"
 source_field = "source"
 status_field = "status"
 reject_values = ["rejected"]
+restored_status = "finding"
 
 [[phases]]
 kind = "appeal"
