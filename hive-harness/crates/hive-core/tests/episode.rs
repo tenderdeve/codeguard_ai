@@ -2467,6 +2467,17 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
     assert_eq!(find(&events, "recheck")[0]["fields"]["gaps"], json!([]));
     let result = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
     assert!(result.contains("I4 -> dropped: design.md:5"), "{result}");
+    let acp_writer = std::fs::read_to_string(run_dir.join("acp-writer.jsonl")).unwrap();
+    let report_prompt = acp_writer
+        .lines()
+        .find(|l| l.contains("session/prompt") && l.contains("write the review"))
+        .unwrap();
+    assert!(
+        report_prompt.contains(r#"\"event\": \"restored\""#)
+            && report_prompt.contains("conceded_without_evidence")
+            && !report_prompt.contains(r#"\"event\": \"final\""#),
+        "{{ledger}} shows disputed entries' history: {report_prompt}"
+    );
     let run: Value =
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["phases"].as_array().unwrap().len(), 9);
