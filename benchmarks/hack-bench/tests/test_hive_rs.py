@@ -668,10 +668,12 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
             assert judged["prompts"][name] == body, f"{name} drifted from arm A"
     shared = [p for p in judged["phases"] if p["kind"] not in JUDGING_KINDS]
     extra = {"author_field": "author", "source_field": "source", "status_field": "status",
-             "reject_values": ["rejected"]}
+             "reject_values": ["rejected"], "restored_status": "finding"}
     for mine, phase in zip(shared, base["phases"], strict=True):
         if phase["kind"] == "ledger":
             assert {k: mine.pop(k) for k in extra} == extra
+        if phase["kind"] == "blind" and phase["when"] == "!coverage":
+            assert (phase.pop("reveal"), mine.pop("reveal")) == ("auto", "manual")
         assert mine == phase
     kinds = [p["kind"] for p in judged["phases"]]
     assert kinds.index("ledger") < kinds.index("appeal") < kinds.index("falsify") \
@@ -805,17 +807,19 @@ def test_pack_checks_scan_the_selected_playbook(tmp_path):
     assert checks["playbook and brief name no graded file/function/marker"] is False
 
 
-def judged_rust_run(hive_dir: Path) -> None:
-    fake_rust_run(hive_dir)
-    quote_miss = ["quote_exists: src/A.sol:4: quoted text not found within 3 lines"]
-    rows = [
+QUOTE_MISS = ["quote_exists: src/A.sol:4: quoted text not found within 3 lines"]
+
+
+def judged_room() -> list[dict]:
+    return [
         {"seq": 1, "seat": "conductor", "kind": "brief", "body": "Audit x", "at": 0.0, "to": []},
         {"seq": 2, "seat": "math", "kind": "post", "body": "## FOUND\nx", "target": "math-F1",
          "rank": "High", "at": 1.0, "to": []},
         {"seq": 3, "seat": "users", "kind": "object", "body": "a", "target": "math-F1",
-         "evidence": {"ok": True, "cites": ["src/A.sol:3"]}, "at": 2.0, "to": ["math"]},
+         "rank": "high-ish", "at": 2.0, "to": ["math"],
+         "evidence": {"ok": True, "cites": ["src/A.sol:3", '"uint256 public elapsed"']}},
         {"seq": 4, "seat": "ordering", "kind": "object", "body": "b", "target": "math-F1",
-         "evidence": {"ok": False, "notes": quote_miss}, "at": 3.0, "to": ["math"]},
+         "evidence": {"ok": False, "notes": QUOTE_MISS}, "at": 3.0, "to": ["math"]},
         {"seq": 5, "seat": "ordering", "kind": "object", "body": "c", "target": "math-F1",
          "evidence": {"ok": False, "notes": ["form: no quote, file:line or room seq"]},
          "pile_on": "no new evidence", "at": 4.0, "to": ["math"]},
@@ -824,35 +828,55 @@ def judged_rust_run(hive_dir: Path) -> None:
         {"seq": 7, "seat": "math", "kind": "answer", "body": "ok", "re": [3], "concede": True,
          "concession": {"to": [3], "evidenced": True}, "at": 6.0, "to": ["users"]},
     ]
-    (hive_dir / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
-    ledger = [
+
+
+def judged_ledger() -> list[dict]:
+    quoted = "src/A.sol:3 `uint256 public elapsed = 1;`"
+    return [
         {"id": "C1", "title": "x", "author": "math", "status": "finding", "severity": "High",
          "marks": ["conceded_without_evidence"], "history": [
              {"event": "initial", "by": "math", "value": "High", "source": "room"},
              {"event": "objection", "by": "users", "evidence_ok": True, "pile_on": None},
-             {"event": "objection", "by": "ordering", "evidence_ok": False, "notes": quote_miss},
+             {"event": "objection", "by": "ordering", "evidence_ok": False, "notes": QUOTE_MISS},
              {"event": "restored", "by": "harness", "from": "Low", "to": "High"},
-             {"event": "appeal", "by": "math", "phase": "appeal", "evidence_ok": True, "notes": []},
-             {"event": "ruling", "by": "judge", "phase": "appeal", "applied": True, "notes": []},
-             {"event": "ruling", "by": "judge", "phase": "judge", "applied": False, "notes": []},
+             {"event": "appeal", "by": "math", "phase": "appeal", "evidence": "src/A.sol:3 holds",
+              "evidence_ok": True, "notes": []},
+             {"event": "ruling", "by": "judge", "phase": "appeal", "applied": True,
+              "evidence": quoted, "evidence_ok": True, "notes": []},
+             {"event": "ruling", "by": "judge", "phase": "judge", "applied": False,
+              "evidence": "trust me", "evidence_ok": False,
+              "notes": ["form: no quote, file:line or room seq"]},
              {"event": "final", "value": "High", "status": "finding"}]},
         {"id": "C2", "title": "y", "author": "users", "status": "sound", "severity": None,
          "marks": ["survived_falsification"], "history": [
              {"event": "falsify", "by": "math", "phase": "falsify", "outcome": "held",
-              "evidence_ok": False, "notes": quote_miss},
+              "evidence": "src/A.sol:4 `not in the file at all`", "evidence_ok": False,
+              "notes": QUOTE_MISS},
              {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "held"}]},
         {"id": "C3", "title": "z", "author": "users", "status": "finding", "severity": "Medium",
          "marks": ["broken"], "history": [
              {"event": "falsify", "by": "math", "phase": "falsify", "outcome": "broken",
-              "evidence_ok": True, "notes": []},
+              "evidence": quoted, "evidence_ok": True, "notes": []},
              {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "broken"}]},
         {"id": "C4", "title": "w", "author": "math", "status": "sound", "severity": None,
          "marks": [], "history": [
              {"event": "falsify", "by": "users", "phase": "falsify", "outcome": "unclear",
-              "evidence_ok": False, "notes": []},
+              "evidence": "", "evidence_ok": False, "notes": []},
              {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "unclear"}]},
     ]
-    (hive_dir / "ledger.json").write_text(json.dumps(ledger))
+
+
+JUDGED_REPORT = (
+    "## F-1 x\nSeverity: High\n\n## F-2 z\nSeverity: Low\n\nLEDGER ACCOUNTING\n"
+    "C1 -> F-1 High\nC3 -> F-2 Medium (unproven)\nC2 -> SOUND (survived falsification)\n"
+)
+
+
+def judged_rust_run(hive_dir: Path) -> None:
+    fake_rust_run(hive_dir)
+    (hive_dir / "room.jsonl").write_text("\n".join(json.dumps(r) for r in judged_room()) + "\n")
+    (hive_dir / "ledger.json").write_text(json.dumps(judged_ledger()))
+    (hive_dir / "report.md").write_text(JUDGED_REPORT)
 
 
 def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
@@ -866,11 +890,16 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     assert j["appeals"] == {"filed": 1, "rulings": 1, "applied": 1}
     assert j["rulings"] == {"total": 1, "applied": 0, "advisory": 0}
     assert j["falsify"] == {"held": 1, "broken": 1, "unclear": 1}
-    assert j["evidence"] == {"checked": 9, "quote_exists_failures": 2, "pass_rate": 0.78}
+    assert j["evidence"] == {"checked": 9, "ok": 4, "with_quote": 3, "without_quote": 1,
+                             "quote_exists_failures": 2, "pass_rate": 0.44}
+    assert j["ranks_outside_order"] == 1
+    assert j["accounting_mismatches"] == [
+        {"id": "C3", "finding": "F-2", "accounting": "medium", "report": "low"}]
     assert j["line"] == (
         "objections 3 (1 evidenced, 1 pile-on); concessions 1 evidenced / 1 not; "
         "rank restored 1; appeals 1 (1 applied); rulings 1 (0 applied); falsify held 1 "
-        "broken 1 unclear 1; quote_exists failed 2 of 9 (78% pass)")
+        "broken 1 unclear 1; evidence ok 4 of 9 (44%), 3 with a checked quote, 1 without; "
+        "quote_exists failed 2; ranks outside order 1; accounting/report mismatches 1")
 
     target = tmp_path / "target"
     target.mkdir()
@@ -881,8 +910,104 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     assert f"judging: {j['line']}" in (run_dir / "SCORE.md").read_text()
 
 
-def test_map_run_without_judging_records_adds_no_summary(tmp_path):
-    run_dir = tmp_path / "r"
-    fake_rust_run(run_dir / "hive")
-    assert "judging" not in hive_rs.map_run(run_dir, {})
-    assert hive_rs.judging_summary({"findings": []}, []) is None
+def test_arm_a_run_gets_no_judging_summary_even_with_history(tmp_path):
+    run_dir = tmp_path / "20261119T000000Z-hivers"
+    judged_rust_run(run_dir / "hive")
+    for meta in ({}, {"playbook": {"name": "base"}}):
+        assert "judging" not in hive_rs.map_run(run_dir, dict(meta))
+    target = tmp_path / "target"
+    target.mkdir()
+    shutil.copy(MORPHO, run_dir / "incident.toml")
+    meta = {"mode": "hive-rs", "target": str(target), "model": "opus", "exit_code": 0,
+            "playbook": {"name": "base"}, "judging": {"line": "stale"}}
+    (run_dir / "run.json").write_text(json.dumps(meta))
+    run.cmd_collect(SimpleNamespace(run_dir=run_dir))
+    assert "judging:" not in (run_dir / "SCORE.md").read_text()
+
+
+def test_accounting_mismatch_needs_both_ranks():
+    report = "## F-1 a\nno severity here\n\nLEDGER ACCOUNTING\nC1 -> F-1 High\nC2 -> F-9 Low\n"
+    assert hive_rs.accounting_mismatches(report) == []
+    assert hive_rs.accounting_mismatches("no section") == []
+    assert hive_rs.accounting_mismatches(
+        "### F-10 Medium thing\n### F-1 High other\nLEDGER ACCOUNTING\nC1 -> F-1 High\n") == []
+
+
+ACCOUNTING_PROBE = """## F-1 High a
+LEDGER ACCOUNTING
+C1 -> F-1 High (unproven)
+C2 -> F-2 Medium (unproven; potential High)
+C3 -> REJECTED: src/A.sol:3 `uint256 public elapsed = block.timestamp - 100;`
+C4 -> SOUND (survived falsification)
+C5 -> REJECTED: src/A.sol:3 `this line is not in the file`
+"""
+
+
+def test_judged_accounting_forms_against_the_real_check(tmp_path):
+    fake = Path(hive()).with_name("hive-fake-agent")
+    if not fake.exists():
+        pytest.skip(f"no {fake}: cargo build -p hive-fake-agent in the harness")
+    judged = tomllib.loads(JUDGED.read_text())
+    ledger_phase = next(p for p in judged["phases"] if p["kind"] == "ledger")
+    check_phase = next(p for p in judged["phases"] if p["kind"] == "check")
+    ws = tmp_path / "ws" / "src"
+    ws.mkdir(parents=True)
+    (ws / "A.sol").write_text("pragma solidity ^0.8.0;\ncontract A {\n"
+                              "    uint256 public elapsed = block.timestamp - 100;\n}\n")
+    entries = [{"id": f"C{i}", "title": f"t{i}", "author": "lead", "status": status,
+                "severity": sev}
+               for i, (status, sev) in enumerate([("finding", "High"), ("finding", "High"),
+                                                  ("finding", "Medium"), ("sound", None),
+                                                  ("finding", "Low")], 1)]
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps([
+        {"match": "LEDGER-PROBE", "script": {"op": "echo", "text": json.dumps({"findings": entries})}},
+        {"match": "FIX-PROBE", "script": {"op": "echo", "text": ACCOUNTING_PROBE}},
+        {"match": "REPORT-PROBE", "script": {"op": "echo", "text": ACCOUNTING_PROBE}}]))
+
+    def toml_value(v):
+        return json.dumps(v) if not isinstance(v, bool) else str(v).lower()
+
+    def table(d):
+        return "\n".join(f"{k} = {toml_value(v)}" for k, v in d.items() if k != "prompt")
+
+    playbook = tmp_path / "probe.toml"
+    playbook.write_text(f"""schema = "hive.playbook/1"
+name = "probe"
+brief = "probe"
+[defaults]
+command = [{json.dumps(str(fake))}]
+env = {{ HIVE_FAKE_SCRIPT = {json.dumps(str(rules))} }}
+[rules]
+{table(judged["rules"])}
+[[seats]]
+name = "host"
+role = "host"
+[[seats]]
+name = "lead"
+role = "lead"
+[prompts]
+ledger = "LEDGER-PROBE"
+report = "REPORT-PROBE"
+report_ledger = " {{ledger}}"
+fix = "FIX-PROBE {{gaps}}"
+[[phases]]
+{table(ledger_phase)}
+prompt = "ledger"
+[[phases]]
+kind = "report"
+id = "report"
+seat = "lead"
+prompt = "report"
+ledger_prompt = "report_ledger"
+[[phases]]
+{table(check_phase)}
+""")
+    done = subprocess.run([hive(), "run", str(playbook), "--workspace", str(tmp_path / "ws"),
+                           "--run-dir", str(tmp_path / "run")], capture_output=True, text=True,
+                          check=False, timeout=120)
+    assert done.returncode == 0, done.stderr
+    events = [json.loads(line) for line in (tmp_path / "run" / "events.jsonl").read_text()
+              .splitlines()]
+    (gaps,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
+    assert sorted(g.split()[0] for g in gaps) == ["C2", "C5"], gaps
