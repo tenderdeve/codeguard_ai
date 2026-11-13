@@ -322,18 +322,56 @@ def tool_calls(acp_log: Path) -> dict[str, int]:
     return calls
 
 
-def _quote_failed(evidence: dict) -> bool:
-    return any(str(n).startswith("quote_exists:") for n in evidence.get("notes") or [])
+RANK_ORDER = ("critical", "high", "medium", "low", "informational")
+QUOTE = re.compile(r"`([^`]+)`|\"([^\"]+)\"")
+ACCOUNTING_LINE = re.compile(r"\b(C\d+)\s*->\s*(F-\d+)\b(.*)")
+RANK_WORD = re.compile(r"\b(critical|high|medium|low|informational)\b", re.I)
 
 
-def judging_summary(ledger: list, room: list[dict]) -> dict | None:
-    """What the judging rules did in one run, from the ledger's history/marks and
-    the room's checked objections; None when the run carries no judging records."""
+def _evidence_items(objections: list[dict], steps: list[dict]) -> list[dict]:
+    """Every checked piece of evidence as {ok, notes, quoted}: room objections and
+    the appeal, falsify and ruling steps of the ledger history."""
+    items = []
+    for r in objections:
+        ev = r.get("evidence")
+        if isinstance(ev, dict):
+            items.append({"ok": bool(ev.get("ok")), "notes": ev.get("notes") or [],
+                          "quoted": any(str(c).startswith('"') for c in ev.get("cites") or [])})
+    for s in steps:
+        if s.get("event") in ("appeal", "falsify", "ruling"):
+            text = str(s.get("evidence") or "")
+            quoted = any(len("".join((a or b).split())) >= 12 for a, b in QUOTE.findall(text))
+            items.append({"ok": bool(s.get("evidence_ok")), "notes": s.get("notes") or [],
+                          "quoted": quoted})
+    return items
+
+
+def accounting_mismatches(report: str) -> list[dict]:
+    """Accounting lines whose rank differs from the severity the report gives the
+    same F-k finding."""
+    body, sep, section = report.rpartition("LEDGER ACCOUNTING")
+    if not sep:
+        return []
+    lines = body.splitlines()
+    out = []
+    for m in ACCOUNTING_LINE.finditer(section):
+        claimed = RANK_WORD.search(m.group(3))
+        at = next((i for i, ln in enumerate(lines)
+                   if re.search(rf"(?<![\w-]){re.escape(m.group(2))}(?!\d)", ln)), None)
+        if claimed is None or at is None:
+            continue
+        shown = next((w for ln in lines[at:at + 4] for w in RANK_WORD.findall(ln)), None)
+        if shown and shown.lower() != claimed.group(1).lower():
+            out.append({"id": m.group(1), "finding": m.group(2),
+                        "accounting": claimed.group(1).lower(), "report": shown.lower()})
+    return out
+
+
+def judging_summary(ledger: list, room: list[dict], report: str = "") -> dict:
+    """What the judging rules did in one run, from the ledger's history/marks, the
+    room's checked objections and the lead's report."""
     entries = [e for e in ledger if isinstance(e, dict)] if isinstance(ledger, list) else []
     objections = [r for r in room if r.get("kind") == "object"]
-    if not any("history" in e or "marks" in e for e in entries) and not any(
-            "evidence" in r for r in objections):
-        return None
     steps = [s for e in entries for s in e.get("history") or [] if isinstance(s, dict)]
     marks = [m for e in entries for m in e.get("marks") or []]
     concessions = [r["concession"] for r in room
@@ -343,9 +381,8 @@ def judging_summary(ledger: list, room: list[dict]) -> dict | None:
     appeal_rulings = [s for s in rulings if s.get("phase") in appeal_phases]
     judge_rulings = [s for s in rulings if s.get("phase") not in appeal_phases]
     falsified = [s.get("outcome") for s in steps if s.get("event") == "falsified"]
-    checked = [r["evidence"] for r in objections if isinstance(r.get("evidence"), dict)]
-    checked += [s for s in steps if s.get("event") in ("appeal", "falsify", "ruling")]
-    failed = sum(_quote_failed(c) for c in checked)
+    items = _evidence_items(objections, steps)
+    passed = [i for i in items if i["ok"]]
     summary = {
         "objections": {
             "total": len(objections),
@@ -370,10 +407,18 @@ def judging_summary(ledger: list, room: list[dict]) -> dict | None:
         },
         "falsify": {k: falsified.count(k) for k in ("held", "broken", "unclear")},
         "evidence": {
-            "checked": len(checked),
-            "quote_exists_failures": failed,
-            "pass_rate": round(1 - failed / len(checked), 2) if checked else None,
+            "checked": len(items),
+            "ok": len(passed),
+            "with_quote": sum(i["quoted"] for i in passed),
+            "without_quote": sum(not i["quoted"] for i in passed),
+            "quote_exists_failures": sum(
+                any(str(n).startswith("quote_exists:") for n in i["notes"]) for i in items),
+            "pass_rate": round(len(passed) / len(items), 2) if items else None,
         },
+        "ranks_outside_order": sum(
+            1 for r in room
+            if r.get("rank") is not None and str(r["rank"]).strip().lower() not in RANK_ORDER),
+        "accounting_mismatches": accounting_mismatches(report),
     }
     summary["line"] = judging_line(summary)
     return summary
@@ -382,14 +427,17 @@ def judging_summary(ledger: list, room: list[dict]) -> dict | None:
 def judging_line(s: dict) -> str:
     o, c, a, r, f, e = (s[k] for k in ("objections", "concessions", "appeals", "rulings",
                                        "falsify", "evidence"))
-    rate = f"{e['pass_rate']:.0%} pass" if e["pass_rate"] is not None else "nothing checked"
+    rate = f"{e['pass_rate']:.0%}" if e["pass_rate"] is not None else "n/a"
     return (
         f"objections {o['total']} ({o['evidence_ok']} evidenced, {o['pile_on']} pile-on); "
         f"concessions {c['evidenced']} evidenced / {c['unevidenced']} not; "
         f"rank restored {s['rank_restored']}; appeals {a['filed']} ({a['applied']} applied); "
         f"rulings {r['total']} ({r['applied']} applied); falsify held {f['held']} "
-        f"broken {f['broken']} unclear {f['unclear']}; quote_exists failed "
-        f"{e['quote_exists_failures']} of {e['checked']} ({rate})"
+        f"broken {f['broken']} unclear {f['unclear']}; evidence ok {e['ok']} of "
+        f"{e['checked']} ({rate}), {e['with_quote']} with a checked quote, "
+        f"{e['without_quote']} without; quote_exists failed {e['quote_exists_failures']}; "
+        f"ranks outside order {s['ranks_outside_order']}; accounting/report mismatches "
+        f"{len(s['accounting_mismatches'])}"
     )
 
 
@@ -446,16 +494,17 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         tool_calls=calls,
         finished_at=rs.get("ended_at"),
     )
-    ledger_path = hive_dir / "ledger.json"
-    try:
-        ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else []
-    except ValueError:
-        ledger = []
-    if isinstance(ledger, dict):
-        ledger = next((v for v in ledger.values() if isinstance(v, list)), [])
-    judging = judging_summary(ledger, rows)
-    if judging is not None:
-        meta["judging"] = judging
+    if playbook.get("name") == "judged":
+        ledger_path = hive_dir / "ledger.json"
+        try:
+            ledger = json.loads(ledger_path.read_text()) if ledger_path.exists() else []
+        except ValueError:
+            ledger = []
+        if isinstance(ledger, dict):
+            ledger = next((v for v in ledger.values() if isinstance(v, list)), [])
+        report = hive_dir / report_name if report_name else None
+        text = report.read_text(errors="replace") if report and report.is_file() else ""
+        meta["judging"] = judging_summary(ledger, rows, text)
     return meta
 
 
