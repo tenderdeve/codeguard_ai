@@ -184,12 +184,7 @@ and the harness's own `run_sha256` of the playbook it ran.
 
 `hive_pack/audit.toml` stays byte-identical as the control arm (A; a test pins its
 sha256). `hive_pack/audit-judged.toml` is the same team with the harness's judging
-knobs; a drift test keeps every shared section equal to arm A except the prompts it
-lists as changed (`blind`, `coverage`, `cross`, `skeptic`, `turn`, `pending`,
-`ledger`, `report`, `report_ledger`, `fix`), the ledger's history fields
-(`restored_status = "finding"` among them), `reveal = "manual"` on the blind round
-(each reviewer posts several labelled posts, so the room must not open on the first
-one) and `cards/evidence.md` appended to the card lists.
+knobs; a drift test keeps the shared sections equal to arm A.
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --judged --falsify --appeal --judge --dry-run
@@ -197,24 +192,10 @@ HIVE_REV=2a836e91282ff11fa0682fbcf688e2d3338436b9 \
   python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
 ```
 
-`--falsify`, `--appeal` and `--judge` are refused without `--judged`. `arbiter` (the
-opus `judge` seat) is set when `--appeal` or `--judge` is. Phase order: blind ->
-cross -> discuss -> ledger -> appeal -> falsify -> judge -> report -> check. The run
-dir ends in `-hivers-judged`; `run.json.playbook` records `name` (`base`/`judged`)
-and the flags that were on; preflight and the leak guards scan the selected playbook,
-and the cards scan covers `evidence.md` and `judge.md`.
-
-| Knob | Setting | Effect here |
-|---|---|---|
-| `rules.verifiers` | `form`, `quote_exists` | evidence needs a quote, `path:line` or `#seq`; a cited `path:line` must exist, and every quote of 12+ characters must sit next to a `path:line` whose file holds it. A bare `path:line` or `#seq` with no quote passes today (a `quote_required` verifier is planned in the harness), so "evidence ok" does not yet mean "quoted" |
-| `rules.quote_window` | 3 | the quote may be up to 3 lines from the cited line (seats count lines; read_file does not number them) |
-| `rules.pile_on`, `max_objections_per_target` | on, 2 | repeated objections to one claim without new checked evidence are marked `pile_on` and never pending; objections must name a `target` |
-| `rules.concession_needs_evidence` | on | a claim conceded only to unchecked objections keeps its initial severity (`conceded_without_evidence`, `rank_restored`) |
-| `rules.rank_floor` | on | the report may rank a claim below the ledger, or reject it, only with evidence that passes the verifiers (today that includes a bare `path:line` or `#seq`); otherwise the fix prompt |
-| ledger `source_field`/`status_field`/`reject_values` | `source`, `status`, `rejected` | entries carry room labels, a status `finding`/`sound`/`rejected`, `history` and `marks`; `initial_severity` is the fallback start |
-| `appeal` (`--appeal`) | authors (reviewers, prover, skeptic), judge `judge` | lowered or rejected claims go back to their author; the judge rules with `appeal_ruling` |
-| `falsify` (`--falsify`) | reviewers + skeptic, `status = sound` | up to 12 kept CHECKED-SOUND claims are attacked by every other seat; a checked break sets status `finding`, severity Medium (then floored); findings are not falsified |
-| `judge` (`--judge`) | seat `judge`, `apply = true` | the judge rules on every disputed claim before the report; it never rules on its own entries and is not the report writer |
+`--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
+`--judge` adds the opus `judge` seat. Today a bare `path:line` or `#seq` with no quote
+passes the harness's evidence check (a `quote_required` verifier is planned), so
+"evidence ok" does not yet mean "quoted".
 
 The floor wins over the refuter rules the lead also gets ("reviewer severities are
 opinions", "unproven is reported as Medium"): an unproven ledger entry keeps its
@@ -223,20 +204,6 @@ check accepts that form and flags `Medium (unproven; potential High)` under a Hi
 floor (a fake-agent test runs the check). After fixing accounting lines the fix
 prompt asks the lead to call generate_report again, so the graded report carries
 the same severities.
-
-Room labels: each FOUND/LEAD is its own post with `target` `<seat>-F<n>` and `rank` =
-severity; one `<seat>-notes` post holds FUNCTIONS, CHECKED-SOUND (each line
-`<seat>-S<n>`) and NOT REACHED. The lead accounts for sound entries as
-`C<n> -> SOUND (survived falsification)` and for rejections as
-`C<n> -> REJECTED: path/File.sol:N` plus the quoted line. After a judged run (and only
-then: arm A gets none) `map_run` adds `run.json.judging`: objections evidenced /
-pile-on, evidenced vs unevidenced concessions, rank restorations, appeals and rulings
-applied, falsification held/broken/unclear, evidence checked / ok (pass rate counts
-form failures too) split into ok with a checked quote and ok without one,
-`quote_exists` failures, room ranks outside the rank order, and accounting lines whose
-rank differs from the severity the lead's report gives that F-k. `SCORE.md` gets one
-`judging:` line. `funnel.py` counts a ledger entry with status `sound` and no `broken`
-mark as a CHECKED-SOUND mention (`JUDGED_SOUND`).
 
 What can be compared with what:
 
