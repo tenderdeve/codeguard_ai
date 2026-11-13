@@ -787,7 +787,11 @@ mod tests {
     #[test]
     fn rulings_keep_restore_or_set_a_rank_only_with_evidence() {
         let dir = tempfile::tempdir().unwrap();
-        std::fs::write(dir.path().join("a.txt"), "one\ntwo\nthe value is 7\n").unwrap();
+        std::fs::write(
+            dir.path().join("a.txt"),
+            "one\ntwo\nthe measured value is 7\n",
+        )
+        .unwrap();
         let v = Verifiers {
             names: vec!["form".into(), "quote_exists".into()],
             workspace: Some(dir.path().to_path_buf()),
@@ -843,7 +847,7 @@ mod tests {
             e,
             &spec(),
             &json!({"decision": "other", "rank": "medium",
-            "evidence": "a.txt:3 `the value is 9`"}),
+            "evidence": "a.txt:3 `the measured value is 9`"}),
             "j",
             "ap",
             &v,
@@ -854,7 +858,7 @@ mod tests {
             e,
             &spec(),
             &json!({"decision": "other", "rank": "medium",
-            "evidence": "a.txt:3 `the value is 7`"}),
+            "evidence": "a.txt:3 `the measured value is 7`"}),
             "j",
             "ap",
             &v,
@@ -866,7 +870,7 @@ mod tests {
             e,
             &spec(),
             &json!({"decision": "other", "rank": "huge",
-            "evidence": "a.txt:3 `the value is 7`"}),
+            "evidence": "a.txt:3 `the measured value is 7`"}),
             "j",
             "ap",
             &v,

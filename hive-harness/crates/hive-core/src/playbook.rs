@@ -29,7 +29,7 @@ pub const PHASE_KINDS: &[&str] = &[
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rules {
-    /// Verifiers every piece of evidence must pass (default `["form"]`).
+    /// Verifiers every piece of evidence must pass; `form` always runs.
     #[serde(default)]
     pub verifiers: Vec<String>,
     /// `quote_exists`: lines either side of the cited line searched.
@@ -53,12 +53,15 @@ pub struct Rules {
 }
 
 impl Rules {
+    /// The configured verifiers, `form` first whether listed or not.
     pub fn verifier_names(&self) -> Vec<String> {
-        if self.verifiers.is_empty() {
-            vec!["form".into()]
-        } else {
-            self.verifiers.clone()
+        let mut names = vec!["form".to_string()];
+        for name in &self.verifiers {
+            if !names.contains(name) {
+                names.push(name.clone());
+            }
         }
+        names
     }
 
     /// The verifiers for a run in `workspace`.

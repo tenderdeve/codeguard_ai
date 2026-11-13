@@ -6,9 +6,14 @@
 //!   `file:line` reference or a room seq (`#N`, `seq N`).
 //! - `quote_exists`: every `file:line` it cites resolves to a regular file
 //!   inside the workspace (no `..`, no absolute path, no symlink leading out,
-//!   at most `max_bytes`) with that many lines, and every quote on the same
-//!   line of text as a reference appears within `window` lines of it.
-//!   Vacuous when the text cites no `file:line`.
+//!   at most `max_bytes`) with that many lines, and every quote of at least
+//!   12 non-space characters is anchored by a `file:line` on its own line of
+//!   text or the line before and appears within `window` lines of it. An
+//!   unanchored quote fails. Only checked citations are reported as cites.
+//!
+//! `form` always runs, so `quote_exists` alone still needs some evidence.
+//! A name without an extension (`Makefile:2`) is a reference only when that
+//! file exists in the workspace; `example.com:8080` is a host, not a file.
 //! - `location`: the text cites at least one `file:line`.
 
 use std::collections::BTreeSet;
@@ -26,8 +31,13 @@ pub const EVIDENCE: &str =
 pub const VERIFIERS: &[&str] = &["form", "quote_exists", "location"];
 pub const DEFAULT_WINDOW: usize = 3;
 pub const DEFAULT_MAX_BYTES: u64 = 1 << 20;
-/// Quotes shorter than this (non-space characters) are too common to check.
-const MIN_QUOTE: usize = 4;
+/// Quotes shorter than this (non-space characters) are too common to check;
+/// they are neither checked nor cited.
+const MIN_QUOTE: usize = 12;
+/// Name endings that make `name.tld:N` a host and port, not a file.
+const TLDS: &[&str] = &[
+    "com", "org", "net", "io", "dev", "app", "local", "internal", "co", "ai", "gov", "edu",
+];
 
 fn evidence_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
@@ -86,6 +96,7 @@ pub fn cites(text: &str) -> Vec<String> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Verifiers {
+    /// `form` always runs, listed or not.
     pub names: Vec<String>,
     /// Where `file:line` references resolve; without one, `quote_exists`
     /// fails every reference.
@@ -105,105 +116,199 @@ impl Default for Verifiers {
     }
 }
 
+fn ref_re() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| {
+        Regex::new(r"(?:^|[^\w./:@-])((?:\.{0,2}/)?[\w.-]+(?:/[\w.-]+)*):(\d+)\b")
+            .expect("static pattern")
+    })
+}
+
+fn quote_spans() -> &'static Regex {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    RE.get_or_init(|| Regex::new(r#"`([^`]+)`|"([^"\n]+)"|“([^”]+)”"#).expect("static pattern"))
+}
+
+fn long_enough(quote: &str) -> bool {
+    quote.chars().filter(|c| !c.is_whitespace()).count() >= MIN_QUOTE
+}
+
+/// A `file:line` reference in a text, with the line of the text it is on.
+struct Ref {
+    path: String,
+    line: usize,
+    at: usize,
+}
+
+type Files = std::collections::HashMap<String, Result<String, String>>;
+
 impl Verifiers {
     /// True when only the `form` check is configured.
     pub fn form_only(&self) -> bool {
         self.names.iter().all(|n| n == "form")
     }
 
-    /// Runs every configured verifier on `text`.
+    fn has(&self, name: &str) -> bool {
+        self.names.iter().any(|n| n == name)
+    }
+
+    /// Runs `form` and every configured verifier on `text`. Under
+    /// `quote_exists`, `cites` holds only what was checked and found.
     pub fn check(&self, text: &str) -> Verdict {
         let mut notes = Vec::new();
+        if !has_form(text) {
+            notes.push("form: no quote, file:line or room seq".to_string());
+        }
+        let mut files = Files::new();
+        let refs = self.refs(text);
         for name in &self.names {
             match name.as_str() {
-                "form" => {
-                    if !has_form(text) {
-                        notes.push("form: no quote, file:line or room seq".to_string());
-                    }
-                }
+                "form" | "quote_exists" => {}
                 "location" => {
-                    if !location_re().is_match(text) {
+                    if refs.is_empty() {
                         notes.push("location: no file:line cited".to_string());
                     }
                 }
-                "quote_exists" => notes.extend(self.quotes(text)),
                 other => notes.push(format!("{other}: unknown verifier")),
             }
         }
+        let cites = if self.has("quote_exists") {
+            let (found, missing) = self.quotes(text, &refs, &mut files);
+            notes.extend(missing);
+            found
+        } else {
+            cites(text)
+        };
         Verdict {
             ok: notes.is_empty(),
-            cites: cites(text),
+            cites,
             notes,
         }
     }
 
-    fn quotes(&self, text: &str) -> Vec<String> {
-        let mut notes = Vec::new();
-        for line in text.lines() {
-            let refs: Vec<(String, usize)> = location_re()
-                .captures_iter(line)
-                .filter_map(|c| Some((c[1].to_string(), c[2].parse().ok()?)))
-                .collect();
-            if refs.is_empty() {
-                continue;
-            }
-            let mut files = Vec::new();
-            for (path, n) in &refs {
-                match self.read(path) {
-                    Ok(content) => {
-                        let lines: Vec<&str> = content.lines().collect();
-                        if *n == 0 || *n > lines.len() {
-                            notes.push(format!(
-                                "quote_exists: {path}:{n}: the file has {} lines",
-                                lines.len()
-                            ));
-                        } else {
-                            files.push((path.clone(), *n, content.clone()));
-                        }
+    /// The `file:line` references in `text`. A name without an extension
+    /// counts only when it is a file in the workspace; `name.tld:N` that is
+    /// no file is a host and port.
+    fn refs(&self, text: &str) -> Vec<Ref> {
+        let mut out = Vec::new();
+        for (at, line) in text.lines().enumerate() {
+            for c in ref_re().captures_iter(line) {
+                let path = c[1].to_string();
+                let Ok(n) = c[2].parse::<usize>() else {
+                    continue;
+                };
+                let name = path.rsplit('/').next().unwrap_or(&path);
+                let ext = name
+                    .rsplit_once('.')
+                    .map(|(stem, e)| (stem, e.to_ascii_lowercase()))
+                    .filter(|(stem, e)| {
+                        !stem.is_empty()
+                            && !e.is_empty()
+                            && e.chars().all(|c| c.is_ascii_alphanumeric())
+                    })
+                    .map(|(_, e)| e);
+                let keep = match ext {
+                    None => self.is_file(&path),
+                    Some(e) if TLDS.contains(&e.as_str()) && !path.contains('/') => {
+                        self.is_file(&path)
                     }
-                    Err(why) => notes.push(format!("quote_exists: {path}:{n}: {why}")),
+                    Some(_) => true,
+                };
+                if keep {
+                    out.push(Ref { path, line: n, at });
                 }
             }
-            for c in quote_re().captures_iter(line) {
-                let quote = c
-                    .get(1)
+        }
+        out
+    }
+
+    fn is_file(&self, rel: &str) -> bool {
+        self.resolve(rel).is_ok_and(|p| p.is_file())
+    }
+
+    /// Checks every reference and every quote; returns the citations that
+    /// checked out and the notes for those that did not.
+    fn quotes(&self, text: &str, refs: &[Ref], files: &mut Files) -> (Vec<String>, Vec<String>) {
+        let mut found = BTreeSet::new();
+        let mut notes = Vec::new();
+        let mut good: Vec<(usize, String, usize, String)> = Vec::new();
+        for r in refs {
+            let content = files
+                .entry(r.path.clone())
+                .or_insert_with(|| self.read(&r.path))
+                .clone();
+            match content {
+                Ok(content) => {
+                    let count = content.lines().count();
+                    if r.line == 0 || r.line > count {
+                        notes.push(format!(
+                            "quote_exists: {}:{}: the file has {count} lines",
+                            r.path, r.line
+                        ));
+                    } else {
+                        found.insert(format!("{}:{}", r.path.trim_start_matches("./"), r.line));
+                        good.push((r.at, r.path.clone(), r.line, content));
+                    }
+                }
+                Err(why) => notes.push(format!("quote_exists: {}:{}: {why}", r.path, r.line)),
+            }
+        }
+        for c in quote_spans().captures_iter(text) {
+            let whole = c.get(0).expect("match");
+            let quote = squash(
+                c.get(1)
                     .or(c.get(2))
                     .or(c.get(3))
-                    .map_or("", |m| m.as_str());
-                let quote = squash(quote);
-                if quote.chars().filter(|c| !c.is_whitespace()).count() < MIN_QUOTE {
-                    continue;
-                }
-                if refs
-                    .iter()
-                    .any(|(p, _)| squash(p) == quote || quote.contains(p))
-                {
-                    continue;
-                }
-                let found = files.iter().any(|(_, n, content)| {
+                    .map_or("", |m| m.as_str()),
+            );
+            if !long_enough(&quote) {
+                continue;
+            }
+            let is_ref = refs
+                .iter()
+                .any(|r| quote == r.path || quote == format!("{}:{}", r.path, r.line));
+            if is_ref {
+                continue;
+            }
+            let at = text[..whole.start()].matches('\n').count();
+            let anchors: Vec<&Ref> = refs
+                .iter()
+                .filter(|r| r.at == at || r.at + 1 == at)
+                .collect();
+            if anchors.is_empty() {
+                notes.push(format!(
+                    "quote_exists: {quote:?} has no file:line on its line or the line before"
+                ));
+                continue;
+            }
+            let hit = good.iter().any(|(ref_at, _, n, content)| {
+                (*ref_at == at || ref_at + 1 == at) && {
                     let lines: Vec<&str> = content.lines().collect();
                     let lo = n.saturating_sub(self.window + 1);
                     let hi = (n + self.window).min(lines.len());
                     squash(&lines[lo..hi].join("\n")).contains(&quote)
-                });
-                if !found && !files.is_empty() {
-                    let at: Vec<String> =
-                        files.iter().map(|(p, n, _)| format!("{p}:{n}")).collect();
-                    notes.push(format!(
-                        "quote_exists: {quote:?} is not within {} lines of {}",
-                        self.window,
-                        at.join(", ")
-                    ));
                 }
+            });
+            if hit {
+                found.insert(format!("\"{quote}\""));
+            } else {
+                let at: Vec<String> = anchors
+                    .iter()
+                    .map(|r| format!("{}:{}", r.path, r.line))
+                    .collect();
+                notes.push(format!(
+                    "quote_exists: {quote:?} is not within {} lines of {}",
+                    self.window,
+                    at.join(", ")
+                ));
             }
         }
-        notes
+        (found.into_iter().collect(), notes)
     }
 
-    /// The text of `rel` inside the workspace, refusing anything that is
-    /// absolute, climbs with `..`, resolves outside it, is not a regular
-    /// file or is larger than `max_bytes`.
-    fn read(&self, rel: &str) -> Result<String, String> {
+    /// `rel` resolved inside the workspace, refusing anything absolute,
+    /// climbing with `..` or resolving outside it.
+    fn resolve(&self, rel: &str) -> Result<PathBuf, String> {
         let Some(root) = &self.workspace else {
             return Err("no workspace to check against".into());
         };
@@ -223,18 +328,30 @@ impl Verifiers {
         if !full.starts_with(&root) {
             return Err("resolves outside the workspace".into());
         }
-        let meta = std::fs::metadata(&full).map_err(|e| e.to_string())?;
+        Ok(full)
+    }
+
+    /// The text of `rel` inside the workspace: a regular file of at most
+    /// `max_bytes`, read through a bounded reader.
+    fn read(&self, rel: &str) -> Result<String, String> {
+        use std::io::Read;
+        let full = self.resolve(rel)?;
+        let file = std::fs::File::open(&full).map_err(|e| e.to_string())?;
+        let meta = file.metadata().map_err(|e| e.to_string())?;
         if !meta.is_file() {
             return Err("not a regular file".into());
         }
+        let over = |n: u64| format!("{n} bytes is over the {} byte cap", self.max_bytes);
         if meta.len() > self.max_bytes {
-            return Err(format!(
-                "{} bytes is over the {} byte cap",
-                meta.len(),
-                self.max_bytes
-            ));
+            return Err(over(meta.len()));
         }
-        let bytes = std::fs::read(&full).map_err(|e| e.to_string())?;
+        let mut bytes = Vec::new();
+        file.take(self.max_bytes + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > self.max_bytes {
+            return Err(over(bytes.len() as u64));
+        }
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     }
 }
@@ -349,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn quote_exists_is_vacuous_without_a_location_and_location_requires_one() {
+    fn a_short_quote_without_a_location_is_ignored_and_location_requires_one() {
         let (_d, mut v) = workspace();
         assert!(v.check("`some quote` with no place").ok);
         v.names.push("location".into());
@@ -362,8 +479,98 @@ mod tests {
     #[test]
     fn cites_normalise_locations_quotes_and_seqs() {
         assert_eq!(
-            cites("./a/b.rs:3 and `x  y  zz` (seq 4, #4) \"ab\""),
-            ["\"x y zz\"", "#4", "a/b.rs:3"]
+            cites("./a/b.rs:3 and `xx  yyyy  zzzzzz` (seq 4, #4) \"ab\""),
+            ["\"xx yyyy zzzzzz\"", "#4", "a/b.rs:3"]
+        );
+    }
+
+    #[test]
+    fn an_unanchored_quote_fails_quote_exists() {
+        let (_d, v) = workspace();
+        let bare = v.check("\"it is overstated by far\"");
+        assert!(!bare.ok, "{bare:?}");
+        assert!(bare.notes[0].contains("has no file:line"), "{bare:?}");
+        let next_line = v.check("docs/design.md:10\n`the retry cap is 30 seconds`");
+        assert!(
+            next_line.ok,
+            "a quote on the line after its anchor: {next_line:?}"
+        );
+        let far = v.check("docs/design.md:10\n\n`the retry cap is 30 seconds`");
+        assert!(!far.ok, "two lines down is not anchored");
+        let loose = Verifiers::default().check("\"it is overstated by far\"");
+        assert!(loose.ok, "form alone stays loose");
+    }
+
+    #[test]
+    fn a_quote_that_merely_contains_the_path_is_checked() {
+        let (_d, v) = workspace();
+        let sneaky = v.check("docs/design.md:10 `docs/design.md says the cap is 10 seconds`");
+        assert!(!sneaky.ok, "{sneaky:?}");
+        assert!(
+            v.check("see `docs/design.md:10`").ok,
+            "a quoted reference is only a reference"
+        );
+    }
+
+    #[test]
+    fn quote_exists_without_form_still_needs_evidence() {
+        let (_d, mut v) = workspace();
+        v.names = vec!["quote_exists".into()];
+        assert!(!v.check("").ok);
+        assert!(!v.check("trust me").ok);
+        assert!(
+            v.check("docs/design.md:10 `the retry cap is 30 seconds`")
+                .ok
+        );
+    }
+
+    #[test]
+    fn trivial_quotes_never_verify_and_only_checked_citations_are_cited() {
+        let (_d, v) = workspace();
+        let short = v.check("docs/design.md:10 `cap is`");
+        assert!(short.ok);
+        assert_eq!(
+            short.cites,
+            ["docs/design.md:10"],
+            "the short quote is not a citation"
+        );
+        let bad = v.check("docs/design.md:10 `the retry cap is 10 seconds`");
+        assert!(
+            !bad.cites.iter().any(|c| c.contains("10 seconds")),
+            "{bad:?}"
+        );
+    }
+
+    #[test]
+    fn host_ports_are_not_files_and_extensionless_files_are() {
+        let (_d, v) = workspace();
+        let ws = v.workspace.clone().unwrap();
+        std::fs::write(ws.join("Makefile"), "all:\n\tcargo build --release\n").unwrap();
+        assert!(
+            v.check("example.com:8080 is the service, http://example.com:8080/x too")
+                .ok
+        );
+        let make = v.check("Makefile:2 `cargo build --release`");
+        assert!(
+            make.ok && make.cites.contains(&"Makefile:2".to_string()),
+            "{make:?}"
+        );
+        assert!(!v.check("Makefile:2 `cargo build --debug-x`").ok);
+        let prose = v.check("ratio step:3 in prose, see docs/design.md:10");
+        assert!(prose.ok, "an extensionless word that is no file: {prose:?}");
+        assert_eq!(prose.cites, ["docs/design.md:10"]);
+    }
+
+    #[test]
+    fn a_multi_line_quote_is_checked_as_a_whole() {
+        let (_d, v) = workspace();
+        assert!(
+            v.check("docs/design.md:10 `line 9\nthe retry cap is 30 seconds`")
+                .ok
+        );
+        assert!(
+            !v.check("docs/design.md:10 `line 9\nthe retry cap is 99 seconds`")
+                .ok
         );
     }
 }
