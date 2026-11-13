@@ -45,7 +45,8 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub evidence: Option<Evidence>,
     /// Why an objection was marked as piling on; such objections stay in
-    /// the room but are never pending and never count toward a concession.
+    /// the room but are never pending. Whether a concession is evidenced
+    /// depends only on the evidence of what it concedes to.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pile_on: Option<String>,
     /// For a conceding answer: the objections conceded to and whether any
@@ -85,6 +86,9 @@ pub struct Rules {
     pub max_objections_per_target: Option<usize>,
     /// Checks the evidence in every objection.
     pub check: Option<EvidenceCheck>,
+    /// Refuse objections that name no target (also implied by `pile_on`
+    /// and a cap).
+    pub require_target: bool,
 }
 
 /// Optional fields of a post.
@@ -257,6 +261,16 @@ impl Room {
                 }),
             seq,
         );
+        if kind == "object"
+            && target.is_none()
+            && (rules.pile_on || rules.max_objections_per_target.is_some() || rules.require_target)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "an objection needs `target`: the label of the item it objects to, or #<seq> \
+                 of the post that made it (or set `re` to that seq)",
+            ));
+        }
         let pile_on = match (&target, kind) {
             (Some(t), "object") => inner.pile_on(seat, t, evidence.as_ref(), &rules),
             _ => None,
@@ -264,9 +278,10 @@ impl Room {
         let concession = (kind == "answer" && extra.concede).then(|| {
             let to_seqs = inner.conceded(seat, &targets, &refs);
             let evidenced = to_seqs.iter().any(|q| {
-                inner.events.get(*q as usize - 1).is_some_and(|e| {
-                    e.pile_on.is_none() && e.evidence.as_ref().is_some_and(|v| v.ok)
-                })
+                inner
+                    .events
+                    .get(*q as usize - 1)
+                    .is_some_and(|e| e.evidence.as_ref().is_some_and(|v| v.ok))
             });
             Concession {
                 to: to_seqs,
@@ -514,14 +529,30 @@ impl Inner {
         evidence: Option<&Evidence>,
         rules: &Rules,
     ) -> Option<String> {
-        let same: Vec<&Event> = self
+        let counted: Vec<&Event> = self
             .events
             .iter()
             .filter(|e| {
-                e.kind == "object" && e.target.as_deref().is_some_and(|t| same_target(t, target))
+                e.kind == "object"
+                    && e.pile_on.is_none()
+                    && e.target.as_deref().is_some_and(|t| same_target(t, target))
             })
             .collect();
-        let mine = same.iter().filter(|e| e.seat == seat).count();
+        let earlier: BTreeSet<&String> = counted
+            .iter()
+            .filter_map(|e| e.evidence.as_ref())
+            .flat_map(|e| &e.cites)
+            .collect();
+        let fresh = evidence.is_some_and(|e| {
+            e.ok && e
+                .cites
+                .iter()
+                .any(|c| !c.starts_with('#') && !earlier.contains(c))
+        });
+        if fresh {
+            return None;
+        }
+        let mine = counted.iter().filter(|e| e.seat == seat).count();
         if let Some(cap) = rules.max_objections_per_target
             && mine >= cap
         {
@@ -532,27 +563,15 @@ impl Inner {
         if !rules.pile_on {
             return None;
         }
-        let counted: Vec<&&Event> = same.iter().filter(|e| e.pile_on.is_none()).collect();
         let first = counted.first()?;
-        if !evidence.is_some_and(|e| e.ok) {
-            return Some(format!(
-                "no verified evidence; {target} already has objection #{}",
-                first.seq
-            ));
-        }
-        let earlier: BTreeSet<&String> = counted
-            .iter()
-            .filter_map(|e| e.evidence.as_ref())
-            .flat_map(|e| &e.cites)
-            .collect();
-        let fresh = evidence.is_some_and(|e| {
-            e.cites
-                .iter()
-                .any(|c| !c.starts_with('#') && !earlier.contains(c))
-        });
-        (!fresh).then(|| {
+        Some(if evidence.is_some_and(|e| e.ok) {
             format!(
                 "no new evidence: cites nothing objection #{} did not already cite",
+                first.seq
+            )
+        } else {
+            format!(
+                "no verified evidence; {target} already has objection #{}",
                 first.seq
             )
         })

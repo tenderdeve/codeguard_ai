@@ -66,9 +66,9 @@ pub fn tools() -> Vec<Tool> {
              until you answer it. Optional: `target` names the item a post or objection is \
              about (its label, or #<seq> of the post that made it), `rank` the rank you claim \
              or propose for it, and `concede: true` on an answer gives in to the objections \
-             it answers. An objection that repeats an earlier one on the same target without \
-             new checkable evidence (a file:line with a quote that is really there) may be \
-             marked pile_on: it stays visible but does not count.",
+             it answers. Depending on the room's rules, an objection may need a `target`, \
+             and one that repeats an earlier objection on the same target without new \
+             evidence may be marked pile_on: it stays visible but is not an open objection.",
             schema(json!({
                 "type": "object",
                 "properties": {
@@ -140,7 +140,10 @@ pub fn call_tool(room: &Room, seat: &str, name: &str, args: &JsonObject) -> Resu
             };
             let event = room
                 .append_with(seat, kind, &body, &to, &re, &extra)
-                .map_err(|e| format!("room write failed: {e}"))?;
+                .map_err(|e| match e.kind() {
+                    std::io::ErrorKind::InvalidInput => e.to_string(),
+                    _ => format!("room write failed: {e}"),
+                })?;
             let mut reply = format!("posted as seq {}", event.seq);
             if let Some(why) = &event.pile_on {
                 reply.push_str(&format!(

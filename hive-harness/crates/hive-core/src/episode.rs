@@ -191,6 +191,7 @@ pub async fn run(
         pile_on: pb.rules.pile_on,
         max_objections_per_target: pb.rules.max_objections_per_target,
         check: Some(Arc::new(move |body: &str| check.check(body))),
+        require_target: pb.rules.concession_needs_evidence,
     });
     let mut slots = BTreeMap::new();
     for spec in &pb.seats {

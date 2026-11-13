@@ -305,6 +305,133 @@ fn objection_targets_are_narrowed_to_known_other_seats() {
     assert_eq!(room.interaction()["object"], 1);
 }
 
+#[test]
+fn under_objection_rules_an_objection_must_name_its_target() {
+    let (_dir, objections) = rules_room(true, None);
+    let room = &objections;
+    post(room, "a", json!({"body": "claim", "target": "X"}));
+    let err = call_tool(
+        room,
+        "b",
+        "room_post",
+        &args(json!({"body": "no", "kind": "object", "to": ["a"]})),
+    )
+    .unwrap_err();
+    assert!(err.contains("an objection needs `target`"), "{err}");
+    assert_eq!(room.len(), 1, "nothing was posted");
+    let via_re = post(
+        room,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"], "re": [1]}),
+    );
+    assert_eq!(via_re, "posted as seq 2", "re names the target");
+    assert_eq!(room.events()[1].target.as_deref(), Some("X"));
+
+    let (_dir2, plain) = crate::room();
+    plain.add_seat("a");
+    plain.add_seat("b");
+    let free = post(
+        &plain,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"]}),
+    );
+    assert_eq!(
+        free, "posted as seq 1",
+        "without rules a target is optional"
+    );
+
+    let (_dir3, strict) = crate::room();
+    strict.add_seat("a");
+    strict.add_seat("b");
+    strict.set_rules(Rules {
+        require_target: true,
+        ..Rules::default()
+    });
+    assert!(
+        call_tool(
+            &strict,
+            "b",
+            "room_post",
+            &args(json!({"body": "no", "kind": "object", "to": ["a"]}))
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn a_fresh_verified_objection_passes_the_cap_and_the_cap_counts_counted_ones() {
+    let (_dir, room) = rules_room(true, Some(1));
+    post(&room, "a", json!({"body": "claim", "target": "X"}));
+    post(
+        &room,
+        "b",
+        json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    let fresh = post(
+        &room,
+        "b",
+        json!({"body": "see doc.md:4", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    assert_eq!(
+        fresh, "posted as seq 3",
+        "new verified evidence beats the cap"
+    );
+    let capped = post(
+        &room,
+        "b",
+        json!({"body": "again", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    assert!(capped.contains("cap: b already made 2"), "{capped}");
+    let still = post(
+        &room,
+        "b",
+        json!({"body": "and again", "kind": "object", "to": ["a"], "target": "X"}),
+    );
+    assert!(
+        still.contains("cap: b already made 2"),
+        "piled objections do not raise the count: {still}"
+    );
+}
+
+#[test]
+fn whether_a_concession_is_evidenced_does_not_depend_on_arrival_order() {
+    for order in [["b", "c"], ["c", "b"]] {
+        let (_dir, room) = rules_room(true, None);
+        post(&room, "a", json!({"body": "claim", "target": "X"}));
+        for seat in order {
+            let body = if seat == "c" { "see doc.md:4" } else { "no" };
+            post(
+                &room,
+                seat,
+                json!({"body": body, "kind": "object", "to": ["a"], "target": "X"}),
+            );
+        }
+        let reply = post(
+            &room,
+            "a",
+            json!({"body": "ok", "kind": "answer", "to": ["b", "c"], "concede": true}),
+        );
+        assert!(reply.contains(": verified evidence)"), "{order:?}: {reply}");
+    }
+    for order in [["b", "c"], ["c", "b"]] {
+        let (_dir, room) = rules_room(true, None);
+        post(&room, "a", json!({"body": "claim", "target": "X"}));
+        for seat in order {
+            post(
+                &room,
+                seat,
+                json!({"body": "no", "kind": "object", "to": ["a"], "target": "X"}),
+            );
+        }
+        let reply = post(
+            &room,
+            "a",
+            json!({"body": "ok", "kind": "answer", "to": ["b", "c"], "concede": true}),
+        );
+        assert!(reply.contains("no verified evidence"), "{order:?}: {reply}");
+    }
+}
+
 /// A check that passes text holding a `file:line` and cites every word
 /// that looks like one.
 fn checker() -> hive_room::EvidenceCheck {
@@ -331,6 +458,7 @@ fn rules_room(pile_on: bool, cap: Option<usize>) -> (tempfile::TempDir, Room) {
         pile_on,
         max_objections_per_target: cap,
         check: Some(checker()),
+        ..Rules::default()
     });
     (dir, room)
 }
@@ -422,7 +550,7 @@ fn a_seat_may_object_to_one_target_only_up_to_the_cap() {
     let again = post(
         &room,
         "b",
-        json!({"body": "still no, doc.md:2", "kind": "object", "to": ["a"], "target": "X"}),
+        json!({"body": "still no", "kind": "object", "to": ["a"], "target": "X"}),
     );
     let other_seat = post(
         &room,
