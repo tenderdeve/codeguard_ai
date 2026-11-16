@@ -784,6 +784,7 @@ def test_pack_checks_scan_the_selected_playbook(tmp_path):
 
 
 QUOTE_MISS = ["quote_exists: src/A.sol:4: quoted text not found within 3 lines"]
+NO_QUOTE = ["quote_required: no checked quote"]
 
 
 def judged_room() -> list[dict]:
@@ -816,7 +817,7 @@ def judged_ledger() -> list[dict]:
              {"event": "objection", "by": "ordering", "evidence_ok": False, "notes": QUOTE_MISS},
              {"event": "restored", "by": "harness", "from": "Low", "to": "High"},
              {"event": "appeal", "by": "math", "phase": "appeal", "evidence": "src/A.sol:3 holds",
-              "evidence_ok": True, "notes": []},
+              "evidence_ok": False, "notes": NO_QUOTE},
              {"event": "ruling", "by": "judge", "phase": "appeal", "applied": True,
               "evidence": quoted, "evidence_ok": True, "notes": []},
              {"event": "ruling", "by": "judge", "phase": "judge", "applied": False,
@@ -856,8 +857,8 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     assert j["objections"] == {"total": 3, "evidence_ok": 1, "pile_on": 1}
     assert j["appeals"] == {"filed": 1, "rulings": 1, "applied": 1}
     assert j["falsify"] == {"held": 1, "broken": 1, "unclear": 1}
-    assert j["evidence"] == {"checked": 9, "ok": 4, "quote_exists_failures": 2,
-                             "pass_rate": 0.44}
+    assert j["evidence"] == {"checked": 9, "ok": 3, "quote_exists_failures": 2,
+                             "no_checked_quote": 1, "pass_rate": 0.33}
     assert j["ranks_outside_order"] == 1 and j["rank_restored"] == 1
 
     target = tmp_path / "target"
@@ -866,7 +867,9 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     meta.update(mode="hive-rs", target=str(target), model="opus", exit_code=0)
     (run_dir / "run.json").write_text(json.dumps(meta))
     run.cmd_collect(SimpleNamespace(run_dir=run_dir))
-    assert "\njudging: objections 3" in (run_dir / "SCORE.md").read_text()
+    score = (run_dir / "SCORE.md").read_text()
+    assert "\njudging: objections 3" in score
+    assert "quote_exists failed 2; no checked quote 1;" in score
 
 
 def test_arm_a_run_gets_no_judging_summary_even_with_history(tmp_path):
