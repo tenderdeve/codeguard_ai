@@ -700,7 +700,7 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
     errors, warnings = errors_and_warnings(done.stderr)
     assert done.returncode == 0 and not errors and not warnings, done.stderr
     out = done.stdout
-    assert ("rules: verifiers=form,quote_exists quote_window=3 quote_max_bytes=1048576 pile_on "
+    assert ("rules: verifiers=form,quote_exists,quote_required quote_window=3 quote_max_bytes=1048576 pile_on "
             "max_objections_per_target=2 concession_needs_evidence rank_floor") in out
     seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
     assert bool(re.search(r"^  judge role=judge ", seat_block, re.MULTILINE)) is arbiter
@@ -891,6 +891,7 @@ C2 -> F-2 Medium (unproven; potential High)
 C3 -> REJECTED: src/A.sol:3 `uint256 public elapsed = block.timestamp - 100;`
 C4 -> SOUND (survived falsification)
 C5 -> REJECTED: src/A.sol:3 `this line is not in the file`
+C6 -> REJECTED: src/A.sol:3
 """
 
 
@@ -909,7 +910,8 @@ def test_judged_accounting_forms_against_the_real_check(tmp_path):
                 "severity": sev}
                for i, (status, sev) in enumerate([("finding", "High"), ("finding", "High"),
                                                   ("finding", "Medium"), ("sound", None),
-                                                  ("finding", "Low")], 1)]
+                                                  ("finding", "Low"), ("finding", "Low")],
+                                                 1)]
     rules = tmp_path / "rules.json"
     rules.write_text(json.dumps([
         {"match": "LEDGER-PROBE", "script": {"op": "echo", "text": json.dumps({"findings": entries})}},
@@ -961,4 +963,4 @@ ledger_prompt = "report_ledger"
     events = [json.loads(line) for line in (tmp_path / "run" / "events.jsonl").read_text()
               .splitlines()]
     (gaps,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
-    assert sorted(g.split()[0] for g in gaps) == ["C2", "C5"], gaps
+    assert sorted(g.split()[0] for g in gaps) == ["C2", "C5", "C6"], gaps

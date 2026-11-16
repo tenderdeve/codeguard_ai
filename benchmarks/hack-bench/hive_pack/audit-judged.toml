@@ -3,7 +3,7 @@ name = "audit-team-judged"
 description = """
 The audit-team playbook with judging: every claim carries a label and a severity in
 the room, evidence is checked against the code (a cited path:line must exist in the
-workspace and any quote given must be found next to it), repeated objections without new checked evidence do not count, a claim
+workspace and evidence must carry a quote found next to it), repeated objections without new checked evidence do not count, a claim
 conceded only to unchecked objections keeps its severity, and the report may not
 rank a claim below the ledger without checked evidence. Optional phases: authors
 appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
@@ -27,7 +27,7 @@ appeals = "none"
 rulings = "none"
 
 [rules]
-verifiers = ["form", "quote_exists"]
+verifiers = ["form", "quote_exists", "quote_required"]
 quote_window = 3
 pile_on = true
 max_objections_per_target = 2
@@ -337,7 +337,7 @@ behaviours, call orders. Reply with ONLY a JSON object, one result per claim:
 {"results": [{"id": "<id>", "outcome": "broken|held|unclear",
   "evidence": "<path:line `quoted line` and the numbered steps that break it, or the sub-cases you ran and the cited lines that stopped each>"}]}
 "broken" counts only with a path:line whose quoted line is really there; "held"
-needs the cited lines that stopped you; anything else is "unclear"."""
+needs the cited, quoted lines that stopped you; anything else is "unclear"."""
 
 judge = """
 Rule on these disputed ledger claims, each with its history:
@@ -362,8 +362,8 @@ Ledger records (the harness's own): status "finding", "rejected" (broken in the 
 with a cited line) or "sound" (a CHECKED-SOUND claim kept for the record); marks
 "survived_falsification", "broken" (a broken sound claim is now a Medium finding) and
 "conceded_without_evidence" (it kept its severity). In histories, "pile_on"
-objections count for nothing, and "evidence_ok" is also true for a bare citation
-with no quote, so read such a line yourself.
+objections count for nothing, and "evidence_ok" is true only for evidence with a
+quoted line the harness found next to its citation.
 
 Judge's rulings: {rulings|none}
 
