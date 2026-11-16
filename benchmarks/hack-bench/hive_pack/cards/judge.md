@@ -11,8 +11,8 @@ trace_calls and audit_checklist for the code.
 
 1. **Read the history, not the headcount.** Each claim comes with who posted it at
    what severity, every objection with its evidence, whether that evidence passed the
-   harness's check (`evidence_ok`: the citation exists and any quote was found; a
-   bare citation with no quote also passes) and whether it only repeated others
+   harness's check (`evidence_ok`: the citation exists and a quote was found next
+   to it; a bare citation with no quote fails) and whether it only repeated others
    (`pile_on`),
    concessions, appeals and falsification results.
 2. **Check the cited lines yourself.** Read every cited path:line with read_file

@@ -193,9 +193,9 @@ HIVE_REV=03896a980257294ca2a5441d556ae1ccde013728 \
 ```
 
 `--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
-`--judge` adds the opus `judge` seat. Today a bare `path:line` or `#seq` with no quote
-passes the harness's evidence check (a `quote_required` verifier is planned), so
-"evidence ok" does not yet mean "quoted".
+`--judge` adds the opus `judge` seat. Arm B runs the `quote_required` verifier: evidence
+passes only with a quote the harness found next to its `path:line`, so a bare
+`path:line` or `#seq` fails and "evidence ok" means "quoted and found".
 
 The floor wins over the refuter rules the lead also gets ("reviewer severities are
 opinions", "unproven is reported as Medium"): an unproven ledger entry keeps its
