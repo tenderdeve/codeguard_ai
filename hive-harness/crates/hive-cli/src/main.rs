@@ -85,6 +85,11 @@ enum Command {
         /// any other Origin is refused.
         #[arg(long = "allow-origin")]
         allowed_origins: Vec<String>,
+        /// TOML or JSON table of operator vars bound into every run (repeatable;
+        /// later files win), readable only by you. Read once at startup; clients
+        /// can never set them and their values are run secrets.
+        #[arg(long = "var-file")]
+        var_files: Vec<PathBuf>,
     },
 }
 
@@ -236,13 +241,14 @@ async fn main() -> ExitCode {
             token,
             allowed_hosts,
             allowed_origins,
+            var_files,
         } => {
             let config = hive_serve::ServeConfig {
                 playbooks,
                 out,
                 workspace_root,
                 max_concurrent,
-                var_files: Vec::new(),
+                var_files,
             };
             let listen = hive_serve::ListenConfig {
                 bind,

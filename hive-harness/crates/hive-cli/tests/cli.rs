@@ -404,6 +404,33 @@ fn serve_mcp_refuses_to_start_without_a_token() {
     assert!(stderr.contains("bearer token is required"), "{stderr}");
 }
 
+#[cfg(unix)]
+#[test]
+fn serve_mcp_refuses_to_start_with_a_shared_or_missing_var_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("server.toml");
+    std::fs::write(&shared, "bridge_bearer = \"srv-cli-secret\"\n").unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let missing = dir.path().join("missing.toml");
+    for (file, needle) in [(&shared, "chmod 600"), (&missing, "missing.toml")] {
+        let out = Command::new(HIVE)
+            .args(["serve-mcp", "--port", "0", "--playbooks"])
+            .arg(dir.path())
+            .arg("--out")
+            .arg(dir.path().join("runs"))
+            .arg("--var-file")
+            .arg(file)
+            .env("HIVE_SERVE_TOKEN", "cli-test-token-0123456789")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{}", file.display());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(needle), "{stderr}");
+        assert!(!stderr.contains("srv-cli-secret"), "{stderr}");
+    }
+}
+
 async fn call_tool(url: &str, token: &str, name: &str, args: Value) -> Value {
     let reply: Value = reqwest::Client::new()
         .post(url)
