@@ -329,3 +329,34 @@ def test_lead_verdict_is_labelled_lead_only(tmp_path):
         "BELOW_SEVERITY",
         "severity: lead only, not a finding low < medium",
     )
+
+
+def judged_sound_entry(marks: list[str]) -> dict:
+    return {
+        "id": "C2",
+        "title": "ToyVault.setCap removal path",
+        "author": "math",
+        "status": "sound",
+        "claim": "a token reverting on zero-value approve is handled by forceApprove",
+        "severity": None,
+        "marks": marks,
+    }
+
+
+def test_judged_ledger_sound_entry_counts_as_checked_sound(tmp_path):
+    run = write_run(tmp_path, "headless")
+    (run / "ledger.json").write_text(json.dumps([*LEDGER, judged_sound_entry([])]))
+    v2 = table(run)["V-2"]
+    (entry,) = v2.stages["ledger"]
+    assert entry.section == "CHECKED-SOUND" and entry.severity is None
+    assert "forceApprove" in entry.excerpt
+    assert (v2.status, v2.lost_at) == ("JUDGED_SOUND", "ledger (judged sound)")
+    assert "C2 ?, sound" in funnel._stage_cell(v2.stages["ledger"], True)
+
+
+def test_judged_ledger_sound_entry_that_was_broken_is_not_sound(tmp_path):
+    run = write_run(tmp_path, "headless")
+    (run / "ledger.json").write_text(json.dumps([*LEDGER, judged_sound_entry(["broken"])]))
+    v2 = table(run)["V-2"]
+    assert v2.stages["ledger"][0].section is None
+    assert v2.status == "NOTICED_DROPPED"

@@ -992,6 +992,9 @@ def cmd_collect(args) -> int:
             f"cost ${meta.get('total_cost_usd')} (plan-billed, list-price estimate)\n"
             f"tool calls: {calls or 'none'}\n"
         )
+        if (meta.get("playbook") or {}).get("name") == "judged" and (
+                meta.get("judging") or {}).get("line"):
+            score += f"judging: {meta['judging']['line']}\n"
     (run_dir / "SCORE.md").write_text(score)
     print(score or graded.stderr)
     return graded.returncode

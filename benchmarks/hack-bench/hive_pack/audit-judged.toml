@@ -1,0 +1,525 @@
+schema = "hive.playbook/1"
+name = "audit-team-judged"
+description = """
+The audit-team playbook with judging: every claim carries a label and a severity in
+the room, evidence is checked against the code (a cited path:line must exist in the
+workspace and any quote given must be found next to it), repeated objections without new checked evidence do not count, a claim
+conceded only to unchecked objections keeps its severity, and the report may not
+rank a claim below the ledger without checked evidence. Optional phases: authors
+appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
+the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on every
+disputed claim before the report (judge).
+
+Run-time values come from a private var file written by hive_rs.py --judged:
+bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
+the flags skeptic, coverage, falsify, appeal, judge and arbiter (off by default;
+arbiter is on when appeal or judge is)."""
+brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
+
+[vars]
+skeptic = "off"
+coverage = "off"
+falsify = "off"
+appeal = "off"
+judge = "off"
+arbiter = "off"
+appeals = "none"
+rulings = "none"
+
+[rules]
+verifiers = ["form", "quote_exists"]
+quote_window = 3
+pile_on = true
+max_objections_per_target = 2
+concession_needs_evidence = true
+rank_floor = true
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+wrap_up = """
+Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
+[defaults.meta.claudeCode.options]
+tools = []
+settingSources = []
+disallowedTools = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[roles.lead]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 3600
+card_files = ["cards/lead.md", "cards/evidence.md"]
+
+[roles.host]
+model = "sonnet"
+card_file = "cards/host.md"
+
+[roles.reviewer]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "sonnet"
+
+[roles.reviewer.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.prover]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_files = ["cards/prover.md", "cards/evidence.md"]
+
+[roles.prover.meta.claudeCode.options]
+disallowedTools = ["mcp__codeguard__generate_report"]
+
+[roles.skeptic]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_files = ["cards/skeptic.md", "cards/evidence.md"]
+
+[roles.skeptic.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.judge]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_files = ["cards/judge.md", "cards/evidence.md"]
+
+[roles.judge.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[[seats]]
+name = "lead"
+role = "lead"
+
+[[seats]]
+name = "host"
+role = "host"
+
+[[seats]]
+name = "ordering"
+role = "reviewer"
+card_files = ["cards/reviewer.md", "cards/reviewer-ordering.md", "cards/evidence.md"]
+
+[[seats]]
+name = "integrations"
+role = "reviewer"
+card_files = ["cards/reviewer.md", "cards/reviewer-integrations.md", "cards/evidence.md"]
+
+[[seats]]
+name = "math"
+role = "reviewer"
+card_files = ["cards/reviewer.md", "cards/reviewer-math.md", "cards/evidence.md"]
+
+[[seats]]
+name = "users"
+role = "reviewer"
+card_files = ["cards/reviewer.md", "cards/reviewer-users.md", "cards/evidence.md"]
+
+[[seats]]
+name = "prover"
+role = "prover"
+
+[[seats]]
+name = "skeptic"
+role = "skeptic"
+when = "skeptic"
+
+[[seats]]
+name = "judge"
+role = "judge"
+when = "arbiter"
+
+[prompts]
+blind = """
+{facet.$seat}
+
+--- Team setup ---
+You are seat "{name}" on a team of AI agents that share one room (tools room_read and
+room_post). Instead of a final message, post your notes to the room with room_post,
+one claim per post, so that every claim can be followed by its label:
+  - each FOUND and each LEAD as its own post (kind "post"), starting with "## FOUND"
+    or "## LEADS", with `target` set to its label "{name}-F1", "{name}-F2", ... and
+    `rank` set to its severity, exactly one of the words Critical, High, Medium,
+    Low or Informational (nothing else in `rank`);
+  - then one post (kind "post", `target` "{name}-notes") with the sections
+    ## FUNCTIONS, ## CHECKED-SOUND and ## NOT REACHED, every CHECKED-SOUND line
+    starting with its own label "{name}-S1", "{name}-S2", ...
+Cite every line you rely on as the evidence rule in your card says. Then reply "done"."""
+
+coverage = """
+Before the room opens, finish your coverage. Look at the coverage table you built
+(contract x class x named sub-case). For every cell you marked "not reached", or
+marked sound without naming the exact sub-case you ran, work it now against the
+code. Then post an ADDENDUM with room_post: each new FOUND or LEAD as its own post
+(kind "post", the next free "{name}-F<n>" label as `target`, its severity as `rank`),
+and one post (kind "post", `target` "{name}-notes") with corrected CHECKED-SOUND lines,
+each with the next free "{name}-S<n>" label, naming the sub-case run and the line read.
+Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
+
+cross = """
+You are seat "{name}". The blind round is over. Call room_read with since=0 (page by page until it says END) and read every other reviewer's notes ({peers.$seat}).
+
+Cross-review them. For EVERY finding another reviewer posted, re-check it against
+the code and post one room_post addressed to its author (`to`: [author], `target`:
+the claim's label, e.g. "<seat>-F2"):
+  - kind "object" if the trigger, the guard analysis or the severity is wrong: cite
+    the path:line and quote the line, or give the numbers, that break it, and set
+    `rank` to the severity you think it deserves;
+  - kind "support" if it holds: add your own evidence, and say if you would rank it
+    higher or lower and why.
+Also check their CHECKED-SOUND claims that touch your slice ("<seat>-S<n>" labels):
+object to any that rest on "by design", "standard", "admin only" or "unlikely",
+with the claim's label as `target` and the severity of the defect as `rank`. One
+objection per claim is enough: repeating another seat's objection without a new
+cited line does not count. If reading their notes gives you a new finding (two notes
+combining into one bug counts), post it as kind "post" with the next free
+"{name}-F<n>" label as `target` and its severity as `rank`. Then reply "done"."""
+
+skeptic = """
+You are seat "{name}", the skeptic. Call room_read with since=0 (page by page
+until it says END) and read every reviewer's notes ({roster.reviewer}).
+
+Your only job: break CHECKED-SOUND and N/A claims. For each one, list the sub-cases
+its checklist class names (call audit_checklist) and ask which sub-case the reviewer
+actually ran. Re-run the ones they skipped against the code. When a sub-case breaks
+the claim, post kind "object" addressed to the author (`to`: [author], `target`: the
+claim's label, e.g. "<seat>-S3", `rank`: the severity of the defect) citing the
+path:line, quoting the line, and naming the sub-case; when a claim rests on "by
+design", "standard", "admin only" or "unlikely", object to it too, with the line
+that shows what it misses. One post per claim, so each carries its own target.
+Then reply "done"."""
+
+host = """
+You are the host of an audit discussion between AI agents. You do not audit;
+you decide who speaks next and when the discussion is done. Seats: {seats}.
+Call room_read with since={since} (page by page until it says END) to see what is new (you have read everything
+before that).
+
+Open objections (the conductor schedules these seats automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
+{"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+  "stop": false, "reason": "<one sentence>"}
+Rules:
+- at most {width} seats in "next", besides those the conductor adds;
+- prefer reviewers over the prover while a claim is contested: when two reviewers
+  disagree, ask a third reviewer to settle it from the code;
+- send the prover only claims that survived cross-review (supported, or objections
+  answered) and are rated High/Medium or contested on severity;
+- name the claim (seat + seq + number) in every instruction;
+- "stop": true only when no objection is open, every High/Medium claim has been
+  supported or proven, and the last round added nothing new.
+Turn {tick} of at most {max_ticks}."""
+
+turn = """
+You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending_note}
+Call room_read with since={since} (page by page until it says END) to see what is new. Act on the instruction. Use
+room_post with `to` set to the seat you are replying to and `target` set to the
+label of the claim it is about: kind "answer" to answer an objection against you
+(defend with a cited path:line and its quoted line, or numbers; or concede with
+`concede`: true and say what changes), "object" to challenge a claim (cite and quote
+the line that breaks it, `rank` = the severity you propose), "support" to back one
+with your own evidence, "post" for a new finding (the next free "{name}-F<n>" label
+as `target`, its severity as `rank`), "pass" if you have nothing. Then reply "done"."""
+
+pending = """
+Open objections against you (answer each, kind "answer", `re` = its seq): seq {pending}
+Concede (`concede`: true) only when the objection's cited line is really in the code
+and really breaks your claim; otherwise defend it with your own cited line. A
+concession to an objection whose citation does not check out does not lower your
+claim.
+"""
+
+prover = """
+
+
+Context: this is an authorized audit of code the requester owns, run on a
+local copy; nothing is deployed. Your job is verification. For each claim the host
+names: call match_historical_exploits with a plain-language hypothesis of the bug
+class; write a Foundry test under test/auditagent/proof-of-code/ with
+create_proof_of_code_and_test that passes only if the defect exists (deploy local
+mocks; no mainnet fork); for any claim that would rank Critical/High, call
+verify_finding. Post each result to the room addressed to the claim's author: PASS or
+FAIL, the test name, whether it genuinely executed, the numbers it observed, the
+precedent echo. A claim you cannot reproduce is FAIL with the reason."""
+
+ledger = """
+The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
+ledger: one entry per distinct claim (merge duplicates of the same root cause and
+list every label merged into it under "source"). Give each entry a status:
+  - "finding": every FOUND or LEAD anyone posted that still stands, and every
+    CHECKED-SOUND claim that was overturned (its author conceded to an objection
+    that cites and quotes a line, or never answered one);
+  - "rejected": a finding the room broke: its author conceded to an objection that
+    cites and quotes a line, or such an objection was never answered;
+  - "sound": the CHECKED-SOUND claims still standing on functions that move value or
+    write a tracked total, at most 12, weakest first (no sub-case named, no line
+    quoted, or resting on convention); copy the claim as written into "claim" and
+    give no severity (null).
+Severity is the one the supporters converged on; an objection whose cited line does
+not check out lowers nothing. When a finding's first post has no rank, put the
+severity its author first stated in "initial_severity". "severity" and
+"initial_severity" are exactly one of the words Critical, High, Medium, Low or
+Informational (or null). "author" is exactly one seat name, the seat that first
+posted the claim: one of {roster.reviewer}, prover or skeptic.
+Reply with ONLY a JSON object:
+{"findings": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+  "source": ["<label or #seq>", ...], "status": "finding|rejected|sound",
+  "claim": "<for sound: the claim as written>",
+  "severity": "<Critical|High|Medium|Low|Informational, or null for sound>",
+  "initial_severity": "<as above, or null>",
+  "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...]}"""
+
+appeal = """
+You are seat "{name}". These ledger claims you raised were ranked lower than you
+posted them, or rejected:
+{entries}
+
+Each comes with its history: every objection with its evidence and whether the
+harness found the cited line ("evidence_ok"). For each one you still stand by,
+appeal with evidence: a path:line and its exact line in backticks showing that the
+claim holds (for a rejection: why the cited line does not stop it). Leave out the
+ones you accept. Reply with ONLY a JSON object:
+{"appeals": [{"id": "<id>", "rank": "<Critical|High|Medium|Low|Informational>",
+  "evidence": "<path:line `quoted line` and why>"}]}"""
+
+appeal_ruling = """
+You rule on appeals against the claims ledger. Each appeal names a claim, its
+history (who posted it at what severity, every objection with its evidence and
+whether the harness found the cited line) and the appellant's evidence, with whether
+that checked out:
+{appeals}
+
+Read the cited lines yourself with read_file. For each appeal decide "keep" (the
+ledger stands), "restore" (back to the author's severity, lifting a rejection) or
+"other" (a severity you name). Rule only on evidence you checked, never on how many
+seats objected. A ruling that moves a claim needs a path:line and its exact line in
+backticks. Reply with ONLY a JSON object:
+{"rulings": [{"id": "<id>", "decision": "keep|restore|other",
+  "rank": "<severity, for other>", "evidence": "<path:line `quoted line` and why>"}]}"""
+
+falsify = """
+You are seat "{name}". These claims were checked and called sound by another seat;
+none of them is yours:
+{entries}
+
+Try to break each one. Call audit_checklist for the sub-cases its class names, then
+make concrete attempts against the code: specific callers, amounts, states, token
+behaviours, call orders. Reply with ONLY a JSON object, one result per claim:
+{"results": [{"id": "<id>", "outcome": "broken|held|unclear",
+  "evidence": "<path:line `quoted line` and the numbered steps that break it, or the sub-cases you ran and the cited lines that stopped each>"}]}
+"broken" counts only with a path:line whose quoted line is really there; "held"
+needs the cited lines that stopped you; anything else is "unclear"."""
+
+judge = """
+Rule on these disputed ledger claims, each with its history:
+{entries}
+
+Reply with ONLY a JSON object:
+{"rulings": [{"id": "<id>", "decision": "keep|restore|other",
+  "rank": "<severity, for other>", "evidence": "<path:line `quoted line` and why>"}]}"""
+
+report = """
+The discussion is closed. The room holds the reviewers' blind notes, their
+cross-review (objections, support, answers) and the prover's test results: call
+room_read with since=0 (page by page until it says END) and read all of it. Proofs already written are under
+test/auditagent/proof-of-code/. You may write more proofs for strong candidates
+nobody proved.
+
+Now act as the final reviewer and write the report under these rules:
+
+{refute}
+
+Ledger records (the harness's own): status "finding", "rejected" (broken in the room
+with a cited line) or "sound" (a CHECKED-SOUND claim kept for the record); marks
+"survived_falsification", "broken" (a broken sound claim is now a Medium finding) and
+"conceded_without_evidence" (it kept its severity). In histories, "pile_on"
+objections count for nothing, and "evidence_ok" is also true for a bare citation
+with no quote, so read such a line yourself.
+
+Judge's rulings: {rulings|none}
+
+Appeals: {appeals|none}"""
+
+report_ledger = """
+
+
+Claims ledger built from the room, after appeals, falsification and rulings (every
+line must be accounted for):
+{ledger}
+
+Accounting rule: every ledger id must appear in your report: a "finding" as a
+finding, a "sound" entry under "Areas reviewed", a "rejected" entry under "Rejected
+claims" unless you report it after all. A claim two or more seats supported cannot be
+folded into a note, called "convention", "by design" or "worth stating". Ranking a
+claim below its ledger severity, or rejecting it, needs a cited path:line with its
+exact line in backticks that breaks it. Ranking it ABOVE the ledger is allowed and
+expected when the case for the higher severity holds: the ledger is the team's floor,
+not a ceiling.
+The floor overrides the report rules above where they differ: "reviewer severities
+are opinions" and "an unproven candidate is reported as Medium" do not lower a
+ledger entry. An entry whose proof failed or was not attempted keeps its ledger
+severity and is marked unproven (in the report: "Proof: unproven (<reason>)"); only
+a cited, quoted line that breaks it lets you rank it lower.
+End your reply with a section "LEDGER ACCOUNTING", one line per id, one of:
+  C<n> -> F-<k> <Severity>
+  C<n> -> F-<k> <Severity> (unproven)          (the ledger severity, nothing lower)
+  C<n> -> SOUND (survived falsification)      (just "SOUND" if it was not put to falsification)
+  C<n> -> REJECTED: path/File.sol:N `the exact line at N`"""
+
+fix = """
+Your LEDGER ACCOUNTING does not account for: {gaps}.
+For each, either report it as a finding at or above its ledger severity (an unproven
+one keeps its ledger severity, marked unproven), or keep the lower rank or the
+rejection with a cited path:line and its exact line in backticks that breaks it; the
+harness checks that the citation exists and the quote is there. A sound entry is
+`C<n> -> SOUND`. Then call generate_report again with the same filename so the
+report you ship carries the same severities as the accounting. Reply with the
+corrected LEDGER ACCOUNTING section."""
+
+[[phases]]
+kind = "blind"
+id = "blind"
+when = "!coverage"
+roles = ["reviewer"]
+prompt = "blind"
+reveal = "manual"
+
+[[phases]]
+kind = "blind"
+id = "blind"
+when = "coverage"
+roles = ["reviewer"]
+prompt = "blind"
+reveal = "manual"
+followups = ["coverage"]
+
+[[phases]]
+kind = "round"
+id = "cross"
+when = "!skeptic"
+roles = ["reviewer"]
+prompt = "cross"
+min_seats = 2
+
+[[phases]]
+kind = "round"
+id = "cross"
+when = "skeptic"
+roles = ["reviewer", "skeptic"]
+role_prompts = { skeptic = "skeptic" }
+prompt = "cross"
+min_seats = 2
+
+[[phases]]
+kind = "discuss"
+id = "discuss"
+when = "!skeptic"
+host = "host"
+roles = ["reviewer", "prover"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+role_extra = { prover = "prover" }
+max_ticks = 6
+width = 2
+
+[[phases]]
+kind = "discuss"
+id = "discuss"
+when = "skeptic"
+host = "host"
+roles = ["reviewer", "skeptic", "prover"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+role_extra = { prover = "prover" }
+max_ticks = 6
+width = 2
+
+[[phases]]
+kind = "ledger"
+id = "ledger"
+seat = "host"
+prompt = "ledger"
+key = "findings"
+required = ["title", "author"]
+rank_field = "severity"
+rank_order = ["Critical", "High", "Medium", "Low", "Informational"]
+support_field = "supported_by"
+author_field = "author"
+source_field = "source"
+status_field = "status"
+reject_values = ["rejected"]
+restored_status = "finding"
+
+[[phases]]
+kind = "appeal"
+id = "appeal"
+when = "appeal"
+roles = ["reviewer", "prover", "skeptic"]
+prompt = "appeal"
+judge = "judge"
+judge_prompt = "appeal_ruling"
+
+[[phases]]
+kind = "falsify"
+id = "falsify"
+when = "falsify"
+roles = ["reviewer", "skeptic"]
+prompt = "falsify"
+select = { field = "status", values = ["sound"] }
+on_broken = "set"
+broken_rank = "Medium"
+broken_status = "finding"
+
+[[phases]]
+kind = "judge"
+id = "judge"
+when = "judge"
+seat = "judge"
+prompt = "judge"
+apply = true
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "lead"
+prompt = "report"
+ledger_prompt = "report_ledger"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "LEDGER ACCOUNTING"
+reject_marker = "REJECTED"
+min_support = 2

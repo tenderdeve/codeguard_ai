@@ -126,13 +126,14 @@ Role cards live in `hive_pack/cards/` (copied from `hive/cards/`; reviewer seats
 The harness strips the attribution comments before a seat sees a card.
 
 It needs a harness with var files, templated `mcp`, `card_files`, `when` flags, `"@null"`
-and `hive --version` (branch `feat/serve-mcp` until merged):
+and `hive --version`; the pinned harness is hive-harness `main` at
+`2a836e91282ff11fa0682fbcf688e2d3338436b9` (judging merged), which both arms use:
 
 ```bash
 cargo build -p hive-cli --manifest-path $HIVE_HARNESS/Cargo.toml
 python3 hive_rs.py incidents/<id>.toml --dry-run       # hive validate + dry-run, no agents
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=<harness commit> python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
+HIVE_REV=2a836e91282ff11fa0682fbcf688e2d3338436b9 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
 ```
 
 `hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
@@ -178,3 +179,37 @@ checkout). With `HIVE_REV=<7-40 hex>` preflight resolves the pin to a full commi
 refuses unless the binary was built clean from it. `run.json.playbook` holds the
 sha256 of `audit.toml`, of the whole pack (playbook + cards), of the redacted vars,
 and the harness's own `run_sha256` of the playbook it ran.
+
+### Judged arm (B): `--judged`
+
+`hive_pack/audit.toml` stays byte-identical as the control arm (A; a test pins its
+sha256). `hive_pack/audit-judged.toml` is the same team with the harness's judging
+knobs; a drift test keeps the shared sections equal to arm A.
+
+```bash
+python3 hive_rs.py incidents/<id>.toml --judged --falsify --appeal --judge --dry-run
+HIVE_REV=2a836e91282ff11fa0682fbcf688e2d3338436b9 \
+  python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
+```
+
+`--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
+`--judge` adds the opus `judge` seat. Today a bare `path:line` or `#seq` with no quote
+passes the harness's evidence check (a `quote_required` verifier is planned), so
+"evidence ok" does not yet mean "quoted".
+
+The floor wins over the refuter rules the lead also gets ("reviewer severities are
+opinions", "unproven is reported as Medium"): an unproven ledger entry keeps its
+ledger severity, written `C<n> -> F-<k> <Severity> (unproven)`; the real `hive`
+check accepts that form and flags `Medium (unproven; potential High)` under a High
+floor (a fake-agent test runs the check). After fixing accounting lines the fix
+prompt asks the lead to call generate_report again, so the graded report carries
+the same severities.
+
+What can be compared with what:
+
+| Comparison | Fair? | Why |
+|---|---|---|
+| Python hive episode vs arm A | yes, within harness differences listed above | arm A is the port of the Python episode, same prompts and cards |
+| Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
+| arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
+| arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
