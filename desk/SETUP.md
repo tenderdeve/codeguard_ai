@@ -34,9 +34,11 @@ The lead hands a blind multi-reviewer pass to the hive harness (`desk/hive/desk-
 Seats write a candidate ledger and report; proofs stay on the CodeGuard bridge.
 
 Seat scope is not a sandbox: seats get only `Read`/`Grep`/`Glob` plus the hive room (no
-settings, no MCP of their own), but hive auto-approves permission prompts, so they can read any
-file your account can, except the playbook's deny list (desk env file, `~/.claude*`, `~/.ssh`,
-`.env*`, hack-bench archive, `~/Work/held-out-quarantine`, `~/Work/hive-runs`, `audit-report/`).
+settings, no MCP of their own). Hive answers their permission prompts with its `workspace`
+policy (only paths inside the run workspace), but Claude Code reads files without asking, so
+those reads bypass it: seats can read any file your account can, except the playbook's deny
+list (desk env file, `~/.claude*`, `~/.ssh`, `.env*`, hack-bench archive,
+`~/Work/held-out-quarantine`, `~/Work/hive-runs`, `audit-report/`).
 
 Workspaces must sit under `~/Work/hive-targets`, which holds **sanitized targets only**. Before a
 run, copy the target there (e.g. `rsync -a --exclude .git --exclude audit-report
@@ -78,8 +80,8 @@ Seed the OpenCompany secret `mcp/hive/auth` once the app is up:
       -H 'Content-Type: application/json' --data-binary @- -o /dev/null -w '%{http_code}\n' )
 ```
 
-TODO: switch seats to hive's workspace permission policy and add a prover seat once
-`hive serve-mcp --var-file` lands; until then desk hive runs are review-only.
+TODO: add a prover seat (bridge URL and bearer through `hive serve-mcp --var-file`); until
+then desk hive runs are review-only.
 
 ## 3. OpenCompany desktop app (ACP seats)
 ```
