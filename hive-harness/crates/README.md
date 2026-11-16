@@ -182,7 +182,8 @@ turns, cost and the open phase while a run is going.
 
     HIVE_SERVE_TOKEN=<at least 16 chars> cargo run -p hive-cli -- serve-mcp \
         --playbooks examples [--playbooks more/] [--out runs] [--workspace-root ~/work] \
-        [--max-concurrent 1] [--port 8930] [--bind 127.0.0.1] [--allow-host name]
+        [--max-concurrent 1] [--port 8930] [--bind 127.0.0.1] [--allow-host name] \
+        [--var-file server-vars.toml]
 
 A streamable HTTP MCP endpoint at `http://127.0.0.1:8930/mcp` (stateless, JSON
 responses). It will not start without a bearer token (`--token` or
@@ -226,11 +227,45 @@ seat's `mcp`/`env`, or reads as a `when` flag, unless the playbook allows it:
     [serve]
     client_vars = ["desk_key", "skeptic"]
 
-The local `--var` and `--var-file` are not restricted. `--max-concurrent` (default 1) bounds live
-runs. The run list lives in memory, but on startup every directory under `--out`
-with a `run.json` is indexed as a finished run, so status, events and results
-survive a restart (run id = directory name). The first SIGINT/SIGTERM/SIGHUP/SIGQUIT
+The local `--var` and `--var-file` of `hive run` are not restricted.
+`--max-concurrent` (default 1) bounds live runs. The run list lives in memory, but
+on startup every directory under `--out` with a `run.json` is indexed as a finished
+run, so status, events and results survive a restart (run id = directory name). The first SIGINT/SIGTERM/SIGHUP/SIGQUIT
 cancels every live run and waits for its seats to close; a second kills them.
+
+### Server vars
+
+`serve-mcp --var-file <file>` (repeatable; later files win) binds operator vars into
+every run the server starts: credentials a seat needs that no client should hold or
+choose, such as a bridge URL and bearer. Same loader and permission check as
+`hive run --var-file` (TOML or JSON; refused on unix if group or others can read
+it). Files are read once at startup; a missing, unreadable or shared file stops the
+server from starting, and edits take effect only after a restart.
+
+- Precedence: playbook `[vars]` < server var files < the client's allowed `vars`.
+- A client `vars` key that names a server var is refused, by `run_start` and
+  `playbook_validate`, whatever `[serve] client_vars` says.
+- Every string value in the files (inside tables too; not empty strings, flag
+  words such as `true`/`off`, or numbers) is a run secret from the first event:
+  redacted wherever it appears in `acp-*.jsonl`, `events.jsonl`, `run.json`, the
+  run's error, and in `run_status`, `run_result` and `playbook_validate` output,
+  also for runs indexed after a restart (as long as the server starts with the
+  same files). The report and ledger files on disk are agent output and are
+  redacted only in `run_result`. Keep plain settings in `[vars]`, not here.
+- `playbook_list` and `playbook_validate` treat server vars as defined.
+
+A desk bridge whose address and token stay on the server:
+
+    # /etc/hive/desk.toml, chmod 600
+    bridge_url = "http://127.0.0.1:8787/mcp"
+    bridge_bearer = "<bridge token>"
+
+    # playbook
+    [defaults]
+    mcp = [{ type = "http", name = "bridge", url = "{bridge_url}",
+             headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+
+    HIVE_SERVE_TOKEN=... hive serve-mcp --playbooks packs/ --var-file /etc/hive/desk.toml
 
 `cargo test --workspace` runs everything with no agent CLI, login or network.
 Live checks: `cargo test -p hive-fake-agent --test live -- --ignored` (two Claude
