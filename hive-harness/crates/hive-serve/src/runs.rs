@@ -29,6 +29,11 @@ pub struct ServeConfig {
     /// When set, every workspace must be inside it.
     pub workspace_root: Option<PathBuf>,
     pub max_concurrent: usize,
+    /// Operator var files (TOML or JSON, owner-only), read once at startup;
+    /// later files win. Their vars are bound into every run, override the
+    /// playbook's `[vars]`, can never be set by a client, and their values
+    /// are run secrets.
+    pub var_files: Vec<PathBuf>,
 }
 
 struct Live {
@@ -49,6 +54,10 @@ struct Entry {
 
 pub struct Runs {
     config: ServeConfig,
+    /// Vars from `var_files`.
+    server_vars: BTreeMap<String, Value>,
+    /// The secret values among `server_vars`.
+    server_secrets: Vec<String>,
     entries: Mutex<BTreeMap<String, Entry>>,
     tasks: Mutex<Vec<JoinHandle<()>>>,
     /// Parent of every run's stop token; cancelled on shutdown.
@@ -90,6 +99,28 @@ fn run_file(dir: &Path, name: &str) -> Option<PathBuf> {
     plain.then(|| dir.join(name)).filter(|p| plain_file(p))
 }
 
+/// Every string in `vars` (inside tables too) except empty ones, flag words
+/// and numbers, which a var file also yields for `true` or `3`.
+fn secret_values(vars: &BTreeMap<String, Value>) -> Vec<String> {
+    fn walk(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::String(s) => {
+                let word = s.trim().to_ascii_lowercase();
+                let flag = ["true", "false", "yes", "no", "on", "off"].contains(&word.as_str());
+                if !word.is_empty() && !flag && word.parse::<f64>().is_err() {
+                    out.push(s.clone());
+                }
+            }
+            Value::Object(map) => map.values().for_each(|v| walk(v, out)),
+            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    vars.values().for_each(|v| walk(v, &mut out));
+    out
+}
+
 fn bounded(chars: Option<usize>, default: usize) -> usize {
     chars.unwrap_or(default).clamp(MIN_CHARS, MAX_CHARS)
 }
@@ -98,6 +129,13 @@ impl Runs {
     /// Canonicalises the configured directories and indexes run directories
     /// already under `out` as finished runs.
     pub fn open(mut config: ServeConfig) -> std::io::Result<Self> {
+        let mut server_vars = BTreeMap::new();
+        for file in &config.var_files {
+            let vars = hive_core::load_var_file(file)
+                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
+            server_vars.extend(vars);
+        }
+        let server_secrets = secret_values(&server_vars);
         let mut roots = Vec::new();
         for root in &config.playbooks {
             let real = root.canonicalize().map_err(|e| {
@@ -125,7 +163,7 @@ impl Runs {
                         id,
                         Entry {
                             dir,
-                            secrets: Secrets::default(),
+                            secrets: Secrets::new(server_secrets.clone()),
                             live: None,
                             summary: None,
                         },
@@ -135,6 +173,8 @@ impl Runs {
         }
         Ok(Self {
             config,
+            server_vars,
+            server_secrets,
             entries: Mutex::new(entries),
             tasks: Mutex::new(Vec::new()),
             stop_all: CancellationToken::new(),
@@ -168,8 +208,10 @@ impl Runs {
     }
 
     pub fn playbook_list(&self) -> Result<Value, String> {
-        let found = playbooks::discover(self.roots()?);
-        Ok(Value::Array(found.iter().map(|f| f.describe()).collect()))
+        let found = playbooks::discover(self.roots()?, &self.server_vars);
+        let mut list = Value::Array(found.iter().map(|f| f.describe()).collect());
+        self.server_redactor().redact_json(&mut list);
+        Ok(list)
     }
 
     pub fn playbook_validate(
@@ -180,17 +222,19 @@ impl Runs {
         let path = playbooks::resolve(self.roots()?, wanted)?;
         Ok(match Playbook::load(&path) {
             Ok(pb) => {
-                let refused = pb.client_var_errors(vars.keys().map(String::as_str));
+                let (vars, refused) = self.client_vars(&pb, vars);
                 let pb = pb.bind(vars);
                 let mut report = hive_core::validate(&pb);
                 report.errors.extend(refused);
-                json!({
+                let mut doc = json!({
                     "name": pb.name,
                     "path": path,
                     "ok": report.is_ok(),
                     "errors": report.errors,
                     "warnings": report.warnings,
-                })
+                });
+                self.server_redactor().redact_json(&mut doc);
+                doc
             }
             Err(e) => json!({
                 "path": path,
@@ -199,6 +243,35 @@ impl Runs {
                 "warnings": [],
             }),
         })
+    }
+
+    fn server_redactor(&self) -> Secrets {
+        Secrets::new(self.server_secrets.clone())
+    }
+
+    /// The server vars with a client's `vars` over them, and why any client
+    /// key is refused: server vars are never the client's, and the playbook
+    /// guards the rest (see [`Playbook::client_var_errors`]).
+    fn client_vars(
+        &self,
+        pb: &Playbook,
+        vars: BTreeMap<String, Value>,
+    ) -> (BTreeMap<String, Value>, Vec<String>) {
+        let mut refused: Vec<String> = vars
+            .keys()
+            .filter(|k| self.server_vars.contains_key(*k))
+            .map(|k| format!("var {k:?} is set by the server; a client may not set it"))
+            .collect();
+        refused.extend(
+            pb.client_var_errors(
+                vars.keys()
+                    .filter(|k| !self.server_vars.contains_key(*k))
+                    .map(String::as_str),
+            ),
+        );
+        let mut bound = self.server_vars.clone();
+        bound.extend(vars);
+        (bound, refused)
     }
 
     // ---- runs ----
@@ -255,20 +328,24 @@ impl Runs {
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
         let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
-        let refused = pb.client_var_errors(vars.keys().map(String::as_str));
+        let (vars, refused) = self.client_vars(&pb, vars);
         if !refused.is_empty() {
             return Err(refused.join("\n"));
         }
         let pb = pb.bind(vars);
         let report = hive_core::validate(&pb);
         if !report.is_ok() {
-            return Err(format!(
+            return Err(self.server_redactor().redact_text(&format!(
                 "playbook {} is not valid:\n{}",
                 path.display(),
                 report.errors.join("\n")
-            ));
+            )));
         }
-        let secrets = Secrets::new(pb.launch_secrets());
+        let secrets = Secrets::new(
+            pb.launch_secrets()
+                .into_iter()
+                .chain(self.server_secrets.iter().cloned()),
+        );
         let stop = self.stop_all.child_token();
         let force = self.force_all.child_token();
         let mut tasks = lock(&self.tasks);
@@ -314,7 +391,7 @@ impl Runs {
             run_dir: run_dir.clone(),
             brief,
             vars: BTreeMap::new(),
-            secrets: Vec::new(),
+            secrets: self.server_secrets.clone(),
             echo: false,
             force,
         };
@@ -636,6 +713,7 @@ mod tests {
                 out: dir.join("runs"),
                 workspace_root: None,
                 max_concurrent: 1,
+                var_files: Vec::new(),
             })
             .unwrap(),
         )
@@ -683,6 +761,23 @@ mod tests {
     }
 
     #[test]
+    fn server_secrets_skip_flags_numbers_and_empty_values() {
+        let vars: BTreeMap<String, Value> = [
+            ("token".to_string(), json!("tok-1")),
+            ("on".to_string(), json!("true")),
+            ("off".to_string(), json!("No")),
+            ("rounds".to_string(), json!("3")),
+            ("ratio".to_string(), json!("0.5")),
+            ("blank".to_string(), json!("")),
+            ("seat".to_string(), json!({"a": "seat-a-key", "b": "on"})),
+        ]
+        .into();
+        let mut found = secret_values(&vars);
+        found.sort();
+        assert_eq!(found, vec!["seat-a-key".to_string(), "tok-1".to_string()]);
+    }
+
+    #[test]
     fn run_ids_are_regenerated_until_unused() {
         let dir = tempfile::tempdir().unwrap();
         let taken = dir.path().join("taken");
@@ -719,6 +814,7 @@ mod tests {
                 out: dir.path().join("runs"),
                 workspace_root: None,
                 max_concurrent: 10_000,
+                var_files: Vec::new(),
             })
             .unwrap(),
         );

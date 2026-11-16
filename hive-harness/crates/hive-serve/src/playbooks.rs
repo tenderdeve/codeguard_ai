@@ -1,6 +1,7 @@
 //! Finding playbooks under the configured roots and resolving a client's
 //! name or path to one of them.
 
+use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
 
 use hive_core::Playbook;
@@ -97,8 +98,9 @@ fn declares_schema(path: &Path) -> bool {
 }
 
 /// Every playbook under `roots`, in path order. Files that do not declare
-/// `schema = "hive.playbook/1"` are not playbooks and are skipped.
-pub fn discover(roots: &[PathBuf]) -> Vec<Found> {
+/// `schema = "hive.playbook/1"` are not playbooks and are skipped. Each is
+/// bound with `vars` before it is validated.
+pub fn discover(roots: &[PathBuf], vars: &BTreeMap<String, Value>) -> Vec<Found> {
     let mut files = Vec::new();
     for root in roots {
         toml_files(root, root, 0, &mut files);
@@ -108,7 +110,7 @@ pub fn discover(roots: &[PathBuf]) -> Vec<Found> {
         .filter(|p| declares_schema(p))
         .map(|path| Found {
             loaded: Playbook::load(&path)
-                .map(|pb| pb.bind(Default::default()))
+                .map(|pb| pb.bind(vars.clone()))
                 .map_err(|e| e.to_string()),
             path,
         })
@@ -144,7 +146,7 @@ pub fn resolve(roots: &[PathBuf], wanted: &str) -> Result<PathBuf, String> {
             "playbook {wanted:?} is not a file under the playbook roots"
         ));
     }
-    let matches: Vec<PathBuf> = discover(roots)
+    let matches: Vec<PathBuf> = discover(roots, &BTreeMap::new())
         .into_iter()
         .filter(|f| f.name() == wanted)
         .filter_map(|f| f.path.canonicalize().ok())

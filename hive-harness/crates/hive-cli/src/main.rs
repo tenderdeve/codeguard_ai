@@ -242,6 +242,7 @@ async fn main() -> ExitCode {
                 out,
                 workspace_root,
                 max_concurrent,
+                var_files: Vec::new(),
             };
             let listen = hive_serve::ListenConfig {
                 bind,
