@@ -17,11 +17,13 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
-use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, deep_merge};
+use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge};
 use crate::telemetry::{GIT_REV, RUN_SCHEMA, Telemetry, rfc3339};
 use crate::template::Context;
+use crate::verify::Verifiers;
 
 const REPLY_PREVIEW: usize = 160;
 const DEFAULT_INSTRUCTION: &str = "respond to what is new in the room";
@@ -139,8 +141,17 @@ struct Turn {
     text: String,
 }
 
+/// The current ledger: its spec, its entries and the file it is kept in.
+#[derive(Debug, Clone)]
+struct LedgerState {
+    spec: LedgerSpec,
+    entries: Vec<Value>,
+    file: String,
+}
+
 struct Episode<'a> {
     pb: &'a Playbook,
+    verifiers: Verifiers,
     opts: RunOptions,
     dir: PathBuf,
     room: Arc<Room>,
@@ -148,7 +159,7 @@ struct Episode<'a> {
     slots: BTreeMap<String, Slot>,
     tel: Telemetry,
     vars: Mutex<BTreeMap<String, Value>>,
-    ledger: Mutex<Option<(LedgerSpec, Vec<Value>)>>,
+    ledger: Mutex<Option<LedgerState>>,
     report: Mutex<Option<(String, PathBuf, String)>>,
     /// Variables whose values are secrets once rendered into `mcp`/`env`.
     secret_roots: BTreeSet<String>,
@@ -174,6 +185,14 @@ pub async fn run(
     let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
     let tel = Telemetry::open(&dir, opts.echo).map_err(setup)?;
+    let verifiers = pb.rules.verifiers(Some(&opts.workspace));
+    let check = verifiers.clone();
+    room.set_rules(hive_room::Rules {
+        pile_on: pb.rules.pile_on,
+        max_objections_per_target: pb.rules.max_objections_per_target,
+        check: Some(Arc::new(move |body: &str| check.check(body))),
+        require_target: pb.rules.concession_needs_evidence,
+    });
     let mut slots = BTreeMap::new();
     for spec in &pb.seats {
         let Some(seat) = pb.resolve_seat(&spec.name) else {
@@ -215,6 +234,7 @@ pub async fn run(
     tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
     let episode = Episode {
         pb,
+        verifiers,
         dir: dir.clone(),
         room_url: server.url(),
         room,
@@ -283,6 +303,7 @@ impl Episode<'_> {
             let phase = &self.pb.phases[i];
             let id = self.pb.phase_id(i);
             lock(&self.vars).insert("phase".into(), Value::String(id.clone()));
+            self.room.set_phase(Some(&id));
             self.tel.phase_start(&id, &phase.kind);
             self.write_run_json(StopReason::Running, None, None);
             let outcome = match phase.kind.as_str() {
@@ -293,6 +314,9 @@ impl Episode<'_> {
                 "ledger" => self.ledger_phase(&id, phase).await,
                 "report" => self.report_phase(&id, phase).await,
                 "check" => self.check_phase(&id, phase).await,
+                "appeal" => self.appeal_phase(&id, phase).await,
+                "falsify" => self.falsify_phase(&id, phase).await,
+                "judge" => self.judge_phase(&id, phase).await,
                 other => Err(format!("unknown phase kind {other:?}")),
             };
             match outcome {
@@ -978,23 +1002,543 @@ impl Episode<'_> {
             parsed = ledger::parse(&again, &spec);
         }
         let outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
-        let parsed = parsed.unwrap_or_default();
+        let mut parsed = parsed.unwrap_or_default();
+        for entry in &mut parsed.entries {
+            let named = entry
+                .get(&spec.author_field)
+                .and_then(Value::as_str)
+                .and_then(|a| {
+                    self.slots
+                        .keys()
+                        .find(|s| s.eq_ignore_ascii_case(a.trim()))
+                        .cloned()
+                });
+            if let (Some(seat), Some(map)) = (named, entry.as_object_mut()) {
+                map.insert(spec.author_field.clone(), json!(seat));
+            }
+        }
+        history::build(
+            &mut parsed.entries,
+            &spec,
+            &self.room.events(),
+            &seat,
+            id,
+            &self.pb.rules,
+        );
+        let restored: Vec<String> = parsed
+            .entries
+            .iter()
+            .filter(|e| history::steps(e).iter().any(|s| s["event"] == "restored"))
+            .filter_map(|e| ledger::id_of(e, &spec))
+            .collect();
         let output = phase.output.as_deref().unwrap_or("ledger.json");
-        let text = serde_json::to_string_pretty(&parsed.entries).unwrap_or_default();
-        std::fs::write(self.dir.join(output), &text).map_err(|e| format!("{output}: {e}"))?;
         self.tel.event(
             id,
             Some(&seat),
             "ledger",
             json!({"entries": parsed.entries.len(), "dropped": parsed.dropped, "file": output}),
         );
-        {
-            let mut vars = lock(&self.vars);
-            vars.insert("ledger".into(), Value::Array(parsed.entries.clone()));
-            vars.insert("ledger_count".into(), json!(parsed.entries.len()));
+        if !restored.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "rank_restored",
+                json!({"ids": restored, "reason": history::CONCEDED_WITHOUT_EVIDENCE}),
+            );
         }
-        *lock(&self.ledger) = Some((spec, parsed.entries));
+        *lock(&self.ledger) = Some(LedgerState {
+            spec,
+            entries: parsed.entries,
+            file: output.to_string(),
+        });
+        self.save_ledger()?;
         Ok(outcome)
+    }
+
+    /// Writes the ledger file with every entry's `final` step and refreshes
+    /// `{ledger}` and `{ledger_count}`.
+    fn save_ledger(&self) -> Result<(), String> {
+        let mut guard = lock(&self.ledger);
+        let Some(state) = guard.as_mut() else {
+            return Ok(());
+        };
+        history::finalize(&mut state.entries, &state.spec);
+        let text = serde_json::to_string_pretty(&state.entries).unwrap_or_default();
+        std::fs::write(self.dir.join(&state.file), &text)
+            .map_err(|e| format!("{}: {e}", state.file))?;
+        let mut vars = lock(&self.vars);
+        let shown = if self.pb.rules.is_default() && state.spec.source_field.is_none() {
+            history::bare(&state.entries)
+        } else {
+            history::view(&state.entries, &state.spec)
+        };
+        vars.insert("ledger".into(), shown);
+        vars.insert("ledger_count".into(), json!(state.entries.len()));
+        Ok(())
+    }
+
+    /// One turn whose reply should hold a JSON list under `key`; one
+    /// repair turn when it does not. `None` when neither parses.
+    async fn list_turn(
+        &self,
+        phase: &str,
+        seat: &str,
+        text: &str,
+        key: &str,
+        repair: Option<&String>,
+        extra: Option<Map<String, Value>>,
+    ) -> Option<Vec<Value>> {
+        let reply = self.turn(phase, seat, text).await.text;
+        if let Some(items) = jsonscan::list_under(&reply, key) {
+            return Some(items);
+        }
+        self.tel.event(
+            phase,
+            Some(seat),
+            "reply_unparsed",
+            json!({"key": key, "reply": preview(&reply), "retry": true}),
+        );
+        let repair = match repair {
+            Some(name) => self.render(name, &self.seat_ctx(seat, &[], extra)),
+            None => crate::playbook::DEFAULT_REPAIR.to_string(),
+        };
+        let again = self.turn(phase, seat, &repair).await.text;
+        let items = jsonscan::list_under(&again, key);
+        if items.is_none() {
+            self.tel.event(
+                phase,
+                Some(seat),
+                "reply_unparsed",
+                json!({"key": key, "reply": preview(&again), "retry": false}),
+            );
+        }
+        items
+    }
+
+    /// The ledger, or an error naming the phase kind that needs it.
+    fn ledger_state(&self, kind: &str) -> Result<LedgerState, String> {
+        lock(&self.ledger)
+            .clone()
+            .ok_or_else(|| format!("{kind} needs a ledger"))
+    }
+
+    fn picked(state: &LedgerState, select: &Select) -> Vec<Value> {
+        state
+            .entries
+            .iter()
+            .filter(|e| history::matches(e, &state.spec, select))
+            .cloned()
+            .collect()
+    }
+
+    /// Replaces the ledger's entries and saves it.
+    fn store_ledger(&self, entries: Vec<Value>) -> Result<(), String> {
+        if let Some(state) = lock(&self.ledger).as_mut() {
+            state.entries = entries;
+        }
+        self.save_ledger()
+    }
+
+    async fn appeal_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("appeal")?;
+        let spec = &state.spec;
+        let select = phase.select.clone().unwrap_or(Select {
+            lowered: true,
+            rejected: true,
+            ..Select::default()
+        });
+        let named = self.pb.select(phase);
+        let mut by_seat: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+        let mut skipped = Vec::new();
+        for entry in Self::picked(&state, &select) {
+            let author = entry.get(&spec.author_field).and_then(Value::as_str);
+            let seat = match author {
+                Some(a)
+                    if self.slots.contains_key(a)
+                        && (named.is_empty() || named.iter().any(|n| n == a)) =>
+                {
+                    Some(a.to_string())
+                }
+                _ => named.first().cloned(),
+            };
+            match seat {
+                Some(seat) if self.alive(&seat) => by_seat.entry(seat).or_default().push(entry),
+                _ => skipped.extend(ledger::id_of(&entry, spec)),
+            }
+        }
+        if !skipped.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "appeal_skipped",
+                json!({"ids": skipped, "reason": "no running seat to appeal for these entries"}),
+            );
+        }
+        if by_seat.is_empty() {
+            self.tel
+                .event(id, None, "appeal", json!({"appealed": [], "rulings": []}));
+            lock(&self.vars).insert("appeals".into(), json!([]));
+            return Ok("none");
+        }
+        let prompt = phase.prompt.as_deref().unwrap_or_default();
+        let filed: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+        let (filed_ref, spec_ref) = (&filed, spec);
+        let turns = by_seat.iter().map(|(seat, entries)| async move {
+            let mut extra = Map::new();
+            extra.insert("entries".into(), history::view(entries, spec_ref));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra.clone())));
+            let items = self
+                .list_turn(
+                    id,
+                    seat,
+                    &text,
+                    "appeals",
+                    phase.repair_prompt.as_ref(),
+                    Some(extra),
+                )
+                .await
+                .unwrap_or_default();
+            let mine: Vec<String> = entries
+                .iter()
+                .filter_map(|e| ledger::id_of(e, spec_ref))
+                .collect();
+            for item in items {
+                let Some(entry_id) = ledger::id_of(&item, spec_ref) else {
+                    continue;
+                };
+                if mine.contains(&entry_id) {
+                    lock(filed_ref).push((seat.clone(), item));
+                }
+            }
+        });
+        self.each(turns.collect(), phase.width).await;
+        let mut filed = filed.into_inner().unwrap_or_else(|e| e.into_inner());
+        let order: Vec<Option<String>> = state
+            .entries
+            .iter()
+            .map(|e| ledger::id_of(e, spec))
+            .collect();
+        filed.sort_by_key(|(_, item)| {
+            let at = ledger::id_of(item, spec);
+            order.iter().position(|o| *o == at)
+        });
+
+        let judge = phase.judge.clone().unwrap_or_default();
+        let mut seen = BTreeSet::new();
+        filed.retain(|(_, item)| seen.insert(ledger::id_of(item, spec)));
+        let mut entries = state.entries.clone();
+        let mut appeals = Vec::new();
+        let mut recused = Vec::new();
+        let mut backing: BTreeMap<String, bool> = BTreeMap::new();
+        for (seat, item) in &filed {
+            let entry_id = ledger::id_of(item, spec).unwrap_or_default();
+            if entries.iter().any(|e| {
+                ledger::id_of(e, spec).as_deref() == Some(&entry_id) && authored_by(e, spec, &judge)
+            }) {
+                recused.push(entry_id);
+                continue;
+            }
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id))
+            else {
+                continue;
+            };
+            let evidence = text_field(item, "evidence");
+            let verdict = self.verifiers.check(&evidence);
+            let from = spec
+                .rank_field
+                .as_ref()
+                .and_then(|f| entry.get(f))
+                .cloned()
+                .unwrap_or(Value::Null);
+            let wanted = item
+                .get("rank")
+                .filter(|r| !r.is_null())
+                .cloned()
+                .unwrap_or_else(|| history::initial_value(entry));
+            history::push(
+                entry,
+                json!({"event": "appeal", "by": seat, "phase": id, "from": from, "to": wanted,
+                       "evidence": evidence.chars().take(240).collect::<String>(),
+                       "evidence_ok": verdict.ok, "notes": verdict.notes}),
+            );
+            *backing.entry(entry_id.clone()).or_default() |= verdict.ok;
+            appeals.push(json!({
+                "id": entry_id, "by": seat, "requested": wanted, "evidence": evidence,
+                "evidence_ok": verdict.ok, "notes": verdict.notes,
+                "entry": history::view(std::slice::from_ref(entry), spec)[0],
+            }));
+        }
+        if appeals.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "appeal",
+                json!({"appealed": [], "rulings": [], "recused": recused}),
+            );
+            lock(&self.vars).insert("appeals".into(), json!([]));
+            self.store_ledger(entries)?;
+            return Ok("no_appeals");
+        }
+        let mut extra = Map::new();
+        extra.insert("appeals".into(), Value::Array(appeals.clone()));
+        let text = self.render(
+            phase.judge_prompt.as_deref().unwrap_or_default(),
+            &self.seat_ctx(&judge, &[], Some(extra.clone())),
+        );
+        let rulings = self
+            .list_turn(
+                id,
+                &judge,
+                &text,
+                "rulings",
+                phase.repair_prompt.as_ref(),
+                Some(extra),
+            )
+            .await
+            .unwrap_or_default();
+        let mut outcome = Vec::new();
+        for appeal in &appeals {
+            let entry_id = appeal["id"].as_str().unwrap_or_default();
+            let ruling = rulings
+                .iter()
+                .find(|r| ledger::id_of(r, spec).as_deref() == Some(entry_id));
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(entry_id))
+            else {
+                continue;
+            };
+            let record = match ruling {
+                Some(r) => {
+                    let done = history::apply_ruling(
+                        entry,
+                        spec,
+                        r,
+                        &judge,
+                        id,
+                        &self.verifiers,
+                        backing.get(entry_id).copied().unwrap_or(false),
+                        true,
+                    );
+                    let mut step = done.step;
+                    step["id"] = json!(entry_id);
+                    step
+                }
+                None => json!({"id": entry_id, "decision": null, "applied": false,
+                               "problem": "no ruling"}),
+            };
+            outcome.push(record);
+        }
+        let summary: Vec<Value> = outcome
+            .iter()
+            .map(|r| {
+                json!({"id": r["id"], "decision": r["decision"], "applied": r["applied"],
+                            "to": r["to"], "problem": r["problem"]})
+            })
+            .collect();
+        self.tel.event(
+            id,
+            Some(&judge),
+            "appeal",
+            json!({"appealed": appeals.iter().map(|a| a["id"].clone()).collect::<Vec<_>>(),
+                   "rulings": summary, "recused": recused}),
+        );
+        lock(&self.vars).insert("appeals".into(), Value::Array(outcome));
+        self.store_ledger(entries)?;
+        Ok("ok")
+    }
+
+    async fn falsify_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("falsify")?;
+        let spec = &state.spec;
+        let picked = Self::picked(&state, &phase.select.clone().unwrap_or_default());
+        let ids: Vec<String> = picked
+            .iter()
+            .filter_map(|e| ledger::id_of(e, spec))
+            .collect();
+        let prompt = phase.prompt.as_deref().unwrap_or_default();
+        let falsifiers = self.pb.select(phase);
+        let tries: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
+        let (tries_ref, picked_ref) = (&tries, &picked);
+        let turns = falsifiers.iter().map(|seat| async move {
+            let own = |e: &&Value| authored_by(e, spec, seat);
+            let mine: Vec<Value> = picked_ref.iter().filter(|e| !own(e)).cloned().collect();
+            if mine.is_empty() {
+                return;
+            }
+            let mut extra = Map::new();
+            extra.insert("entries".into(), history::view(&mine, spec));
+            let text = self.render(prompt, &self.seat_ctx(seat, &[], Some(extra.clone())));
+            let items = self
+                .list_turn(
+                    id,
+                    seat,
+                    &text,
+                    "results",
+                    phase.repair_prompt.as_ref(),
+                    Some(extra),
+                )
+                .await
+                .unwrap_or_default();
+            let allowed: Vec<String> = mine.iter().filter_map(|e| ledger::id_of(e, spec)).collect();
+            for item in items {
+                if ledger::id_of(&item, spec).is_some_and(|i| allowed.contains(&i)) {
+                    lock(tries_ref).push((seat.clone(), item));
+                }
+            }
+        });
+        self.each(turns.collect(), phase.width).await;
+        let mut tries = tries.into_inner().unwrap_or_else(|e| e.into_inner());
+        tries.sort_by(|a, b| a.0.cmp(&b.0));
+
+        let mut entries = state.entries.clone();
+        let on_broken = phase.on_broken.as_deref().unwrap_or("flag");
+        let mut outcome: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+        for entry_id in &ids {
+            let attempts: Vec<history::Attempt> = tries
+                .iter()
+                .filter(|(_, item)| ledger::id_of(item, spec).as_deref() == Some(entry_id))
+                .map(|(seat, item)| {
+                    let evidence = text_field(item, "evidence");
+                    history::Attempt {
+                        by: seat.clone(),
+                        outcome: text_field(item, "outcome"),
+                        verdict: self.verifiers.check(&evidence),
+                        evidence,
+                    }
+                })
+                .collect();
+            let Some(entry) = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(entry_id))
+            else {
+                continue;
+            };
+            let result = if attempts.is_empty() {
+                "untested"
+            } else {
+                history::apply_falsify(
+                    entry,
+                    spec,
+                    &attempts,
+                    id,
+                    on_broken,
+                    &history::Broken {
+                        rank: phase.broken_rank.clone(),
+                        status: phase.broken_status.clone(),
+                    },
+                )
+            };
+            outcome.entry(result).or_default().push(entry_id.clone());
+        }
+        self.tel.event(id, None, "falsify", json!(outcome));
+        self.store_ledger(entries)?;
+        Ok(if ids.is_empty() { "none" } else { "ok" })
+    }
+
+    async fn judge_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
+        let state = self.ledger_state("judge")?;
+        let spec = &state.spec;
+        let seat = self.pb.select(phase).into_iter().next().unwrap_or_default();
+        let select = phase.select.clone().unwrap_or(Select {
+            disputed: true,
+            ..Select::default()
+        });
+        let (picked, recused): (Vec<Value>, Vec<Value>) = Self::picked(&state, &select)
+            .into_iter()
+            .partition(|e| !authored_by(e, spec, &seat));
+        let recused: Vec<String> = recused
+            .iter()
+            .filter_map(|e| ledger::id_of(e, spec))
+            .collect();
+        if picked.is_empty() {
+            lock(&self.vars).insert("rulings".into(), json!([]));
+            self.tel.event(
+                id,
+                Some(&seat),
+                "judge",
+                json!({"ruled": [], "unruled": [], "recused": recused}),
+            );
+            return Ok("none");
+        }
+        let mut extra = Map::new();
+        extra.insert("entries".into(), history::view(&picked, spec));
+        let text = self.render(
+            phase.prompt.as_deref().unwrap_or_default(),
+            &self.seat_ctx(&seat, &[], Some(extra.clone())),
+        );
+        let rulings = self
+            .list_turn(
+                id,
+                &seat,
+                &text,
+                "rulings",
+                phase.repair_prompt.as_ref(),
+                Some(extra),
+            )
+            .await
+            .unwrap_or_default();
+        let mut entries = state.entries.clone();
+        let mut records = Vec::new();
+        let mut unruled = Vec::new();
+        for entry_id in picked.iter().filter_map(|e| ledger::id_of(e, spec)) {
+            let ruling = rulings
+                .iter()
+                .find(|r| ledger::id_of(r, spec).as_deref() == Some(&entry_id));
+            let entry = entries
+                .iter_mut()
+                .find(|e| ledger::id_of(e, spec).as_deref() == Some(&entry_id));
+            match (ruling, entry) {
+                (Some(r), Some(entry)) => {
+                    let done = history::apply_ruling(
+                        entry,
+                        spec,
+                        r,
+                        &seat,
+                        id,
+                        &self.verifiers,
+                        false,
+                        phase.apply.unwrap_or(true),
+                    );
+                    let mut record = done.step;
+                    record["id"] = json!(entry_id);
+                    if let Some(map) = record.as_object_mut() {
+                        map.remove("event");
+                        map.remove("by");
+                        map.remove("phase");
+                    }
+                    records.push(record);
+                }
+                _ => unruled.push(entry_id),
+            }
+        }
+        let ruled: Vec<Value> = records
+            .iter()
+            .map(|r| {
+                json!({"id": r["id"], "decision": r["decision"], "applied": r["applied"],
+                            "to": r["to"], "problem": r["problem"]})
+            })
+            .collect();
+        self.tel.event(
+            id,
+            Some(&seat),
+            "judge",
+            json!({"ruled": ruled, "unruled": unruled, "recused": recused}),
+        );
+        lock(&self.vars).insert("rulings".into(), Value::Array(records));
+        self.store_ledger(entries)?;
+        if !self.alive(&seat) {
+            self.tel.event(
+                id,
+                Some(&seat),
+                "warning",
+                json!({"reason": format!("seat {seat} is not running; disputed entries left unruled")}),
+            );
+            return Ok("unruled");
+        }
+        Ok(if unruled.is_empty() { "ok" } else { "unruled" })
     }
 
     async fn report_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
@@ -1003,7 +1547,7 @@ impl Episode<'_> {
         let mut prompt = self.render(phase.prompt.as_deref().unwrap_or_default(), &ctx);
         let has_ledger = lock(&self.ledger)
             .as_ref()
-            .is_some_and(|(_, entries)| !entries.is_empty());
+            .is_some_and(|l| !l.entries.is_empty());
         if let (true, Some(extra)) = (has_ledger, &phase.ledger_prompt) {
             prompt.push_str(&self.render(extra, &ctx));
         }
@@ -1035,7 +1579,7 @@ impl Episode<'_> {
     }
 
     async fn check_phase(&self, id: &str, phase: &PhaseSpec) -> Result<&'static str, String> {
-        let Some((spec, entries)) = lock(&self.ledger).clone() else {
+        let Some(LedgerState { spec, entries, .. }) = lock(&self.ledger).clone() else {
             return Err("no ledger to check".into());
         };
         let Some((report_seat, path, text)) = lock(&self.report).clone() else {
@@ -1047,7 +1591,11 @@ impl Episode<'_> {
             .into_iter()
             .next()
             .unwrap_or(report_seat);
-        let check = CheckSpec::from_phase(phase);
+        let check = CheckSpec {
+            verifiers: self.verifiers.clone(),
+            floor: self.pb.rules.rank_floor,
+            ..CheckSpec::from_phase(phase)
+        };
         let gaps = ledger::gaps(&entries, &text, &spec, &check);
         self.tel
             .event(id, Some(&seat), "check", json!({"gaps": gaps}));
@@ -1137,6 +1685,23 @@ impl Episode<'_> {
         if std::fs::write(&tmp, text).is_ok() {
             let _ = std::fs::rename(&tmp, self.dir.join("run.json"));
         }
+    }
+}
+
+/// True when `seat` raised `entry`.
+fn authored_by(entry: &Value, spec: &LedgerSpec, seat: &str) -> bool {
+    entry
+        .get(&spec.author_field)
+        .and_then(Value::as_str)
+        .is_some_and(|a| a.trim().eq_ignore_ascii_case(seat))
+}
+
+/// A field as text: strings as they are, anything else as JSON.
+fn text_field(item: &Value, key: &str) -> String {
+    match item.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) => String::new(),
+        Some(other) => other.to_string(),
     }
 }
 

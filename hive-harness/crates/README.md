@@ -29,8 +29,11 @@ JSON examples need no escaping) and an ordered list of phases. Settings resolve
 | `round` | every selected seat gets one turn, `width` bounds concurrency, `role_prompts` per role, `min_seats` | cross-review + skeptic |
 | `discuss` | a host picks speakers each tick (JSON `next`/`instructions`/`stop`); seats with open objections are forced in and stop is refused while any are open; two bad host replies fall back to round robin | `Episode.discuss` |
 | `ledger` | a seat emits a JSON list under `key`; parsed with a raw-decode scan, entries checked for `required` fields and duplicate ids, sorted by `rank_field`/`rank_order`; one repair prompt if nothing parses | `LEDGER` |
+| `appeal` | ledger entries ranked below their author's claim or rejected (or `select`) go back to their author (or the first of `seat`/`seats`/`roles`) with `{entries}`; replies `{"appeals": [{id, rank, evidence}]}`; the `judge` seat gets `{appeals}` and replies `{"rulings": [{id, decision: keep\|restore\|other, rank, evidence}]}`; later prompts get `{appeals}` | — |
+| `falsify` | the `select`ed entries go to every selected seat except their author with `{entries}`; replies `{"results": [{id, outcome: broken\|held\|unclear, evidence}]}`; a break counts only with evidence that passes the verifiers, a hold only with at least `form` evidence; held entries are marked `survived_falsification`, broken ones `broken`, then `on_broken`: `flag` (default) leaves them, `lower` moves one rank down (or to `broken_rank` if that is lower; never up), `set` sets `broken_rank` (may raise) and/or `broken_status` | — |
+| `judge` | one seat rules on every disputed entry (an objection or a rank change; or `select`) with `{entries}`, never on entries it wrote, and may not be the report writer; same rulings JSON; `apply = false` makes rulings advisory (recorded with `advisory: true`, ledger untouched); later prompts get `{rulings}` | — |
 | `report` | a seat writes the final artifact (`output`); `ledger_prompt` is appended when the ledger has entries | `LEAD_REPORT` + `LEDGER_RULE` |
-| `check` | every ledger id must appear in the report (after `section`); rejections need evidence; demotions below the ledger rank need evidence when `support_field` names `min_support`+ seats; one fix prompt on gaps. Evidence is a quote (backticks or double quotes), a `file:line`, or a room seq (`#N`, `seq N`); a bare number no longer counts | `ledger_gaps` + `LEDGER_FIX` |
+| `check` | every ledger id must appear in the report (after `section`); rejections need evidence; demotions below the ledger rank need evidence when `support_field` names `min_support`+ seats (any demotion under `rules.rank_floor`); one fix prompt on gaps. Evidence must pass the `[rules]` verifiers (default `form`: a quote in backticks or double quotes, a `file:line`, or a room seq `#N`/`seq N`; a bare number does not count) | `ledger_gaps` + `LEDGER_FIX` |
 
 Every turn goes through one wrapper: per-seat timeout -> `session/cancel` -> one
 wrap-up prompt with its own timeout. A seat that ignores the cancel is killed and
@@ -79,8 +82,81 @@ off, or names a role no seat has. `card_files = ["a.md", "b.md"]` joins files wi
 most specific layer that sets `card`, `card_files` or `card_file` wins, and `<!-- -->`
 comments are stripped from every card before it is sent.
 
-Examples: `examples/review.toml` (independent review, challenge, discussion, judge)
-and `examples/episode.toml` (the Python episode shape in neutral wording).
+Examples: `examples/review.toml` (independent review, challenge, discussion, judge),
+`examples/review-judged.toml` (the same with `[rules]`, appeal, falsify and an
+arbiter) and `examples/episode.toml` (the Python episode shape in neutral wording).
+
+### Judging
+
+Multi-seat review has a failure mode: several seats pile objections on one item
+without new evidence, its author concedes to volume, the ledger records the lower
+rank, "checked, nothing there" claims go untested, and the final writer can demote
+items without quoting anything. These knobs let a playbook counter it:
+
+    [rules]
+    verifiers = ["form", "quote_exists"]   # default ["form"]; also "location"
+    quote_window = 3                       # quote_exists: lines either side
+    quote_max_bytes = 1048576              # quote_exists: largest file read
+    pile_on = true
+    max_objections_per_target = 2
+    concession_needs_evidence = true
+    rank_floor = true
+
+- **Verifiers** check evidence text. `form` (a quote, `file:line` or room seq) always
+  runs, listed or not; alone it is the loose mode. `quote_exists` resolves every
+  `file:line` inside the workspace (relative, no `..`, no symlink leading out, read
+  through a reader capped at `quote_max_bytes`) and needs every quote of 12+
+  non-space characters to have a `file:line` on its own line of text or the line
+  before, and to appear (whitespace-squashed, multi-line allowed) within
+  `quote_window` lines of it. An unanchored quote fails; shorter quotes are neither
+  checked nor cited. `Makefile:2`-style names count when that file exists;
+  `example.com:8080` is a host. Under `quote_exists` only checked-and-found
+  citations count as cites (and so as new evidence for pile-on). `location` needs at
+  least one `file:line`. Objections, appeals, rulings, falsification results and the
+  check phase's rejections and demotions all go through the same set.
+- **Room**: `room_post` takes `target` (an item label, or `#seq` of the post that
+  made it, resolved to that post's target), `rank` (claimed on a post, proposed on
+  an object) and `concede` (on an answer). Every event records its `phase` and every
+  objection its `evidence`. With `pile_on`, a cap or `concession_needs_evidence`, an
+  objection must name its target (`target`, or `re` pointing at the claim) or the
+  tool refuses it. An objection with fresh verified evidence always counts. Otherwise,
+  past `max_objections_per_target` counted objections from one seat it is marked
+  `pile_on`, and with `pile_on` so is any later objection to a target that already
+  has one. Marked objections stay readable but are never pending. A conceding answer
+  records which objections it gave in to and whether any carried verified evidence;
+  that depends only on their evidence, not on marking or arrival order, so
+  unevidenced objections never make a concession count.
+- **Ledger history**: the ledger phase can name `author_field` (default `author`),
+  `source_field` (room labels or `#seq`s the entry came from), `status_field` and
+  `reject_values` (and `restored_status`, default `"restored"`, the status a lifted
+  rejection gets). Authors match seats in any case and are normalised to the seat
+  name. Every entry then carries `history` (initial rank from its author's room
+  claim; else `initial_<rank_field>` if the ledger seat states one in the rank
+  order, `source: "ledger_stated"`; else the ledger's value; each objection with
+  proposed rank, evidence,
+  `evidence_ok` and `pile_on`; concessions; the ledger's change; appeals, rulings,
+  falsification; `final`) and `marks` (always the harness's own; `history`/`marks`
+  may not be used as any ledger field name). With `[rules]` or a `source_field`,
+  `{ledger}` shows history for disputed entries; otherwise it looks as it did before.
+  With `concession_needs_evidence`, an entry whose author conceded only to
+  unevidenced objections is marked `conceded_without_evidence` and, unless some
+  objection on it carried verified evidence, keeps its initial rank (a
+  `rank_restored` event).
+- **Rank floor**: with `rank_floor`, the check phase treats the ledger rank (after
+  appeals, falsification and rulings) as a floor: ranking an entry lower in the
+  report without verified evidence is a gap and gets the fix prompt. The rank is read
+  after `->`; a kept line with no known rank is a gap. Only the ledger's ids are
+  blanked from accounting lines, never text inside quotes or `name:N` tokens.
+- `select` (appeal, falsify, judge) picks entries matching any of `ranks`,
+  `field` + `values`, `lowered`, `rejected`, `disputed`.
+
+A ruling `keep` changes nothing; `restore` returns the entry to its initial rank
+(lifting a rejection) and needs verified evidence in the ruling or in the appeal it
+answers;
+`other` sets `rank` and needs verified evidence in the ruling. Refused rulings are
+recorded with `applied: false` and a `problem`. An appeal counts once per entry, and
+an appeal judge does not rule on entries it wrote. Repair prompts render with the
+same `{entries}`/`{appeals}` as the turn they repair.
 
 ## Run
 

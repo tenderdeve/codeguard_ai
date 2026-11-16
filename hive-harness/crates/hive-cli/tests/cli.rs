@@ -62,7 +62,7 @@ fn snapshot(name: &str, actual: &str) {
 
 #[test]
 fn dry_run_output_is_stable() {
-    for example in ["review", "episode"] {
+    for example in ["review", "episode", "review-judged"] {
         let out = Command::new(HIVE)
             .current_dir(root())
             .args(["dry-run", &format!("examples/{example}.toml")])

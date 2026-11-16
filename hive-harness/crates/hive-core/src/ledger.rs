@@ -6,8 +6,9 @@ use serde_json::Value;
 
 use crate::jsonscan;
 use crate::playbook::PhaseSpec;
+use crate::verify::Verifiers;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct LedgerSpec {
     pub key: String,
     pub id_field: String,
@@ -16,6 +17,15 @@ pub struct LedgerSpec {
     /// Highest first, compared case-insensitively.
     pub rank_order: Vec<String>,
     pub support_field: Option<String>,
+    /// Names the seat that raised an entry.
+    pub author_field: String,
+    /// Holds the room labels or `#seq`s an entry came from.
+    pub source_field: Option<String>,
+    pub status_field: Option<String>,
+    /// Lower-cased status values that mean rejected.
+    pub reject_values: Vec<String>,
+    /// The status a lifted rejection gets.
+    pub restored_status: String,
 }
 
 impl LedgerSpec {
@@ -27,10 +37,25 @@ impl LedgerSpec {
             rank_field: phase.rank_field.clone(),
             rank_order: phase.rank_order.iter().map(|r| r.to_lowercase()).collect(),
             support_field: phase.support_field.clone(),
+            author_field: phase
+                .author_field
+                .clone()
+                .unwrap_or_else(|| "author".into()),
+            source_field: phase.source_field.clone(),
+            status_field: phase.status_field.clone(),
+            reject_values: phase
+                .reject_values
+                .iter()
+                .map(|r| r.trim().to_lowercase())
+                .collect(),
+            restored_status: phase
+                .restored_status
+                .clone()
+                .unwrap_or_else(|| "restored".into()),
         }
     }
 
-    fn rank_of(&self, word: &str) -> Option<usize> {
+    pub(crate) fn rank_of(&self, word: &str) -> Option<usize> {
         let word = word.to_lowercase();
         self.rank_order.iter().position(|r| *r == word)
     }
@@ -100,11 +125,16 @@ pub fn parse(text: &str, spec: &LedgerSpec) -> Option<Parsed> {
     Some(parsed)
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct CheckSpec {
     pub section: Option<String>,
     pub reject_marker: Option<String>,
     pub min_support: usize,
+    /// What a rejection's or demotion's evidence must pass.
+    pub verifiers: Verifiers,
+    /// Every demotion below the ledger rank needs passing evidence,
+    /// whatever its support.
+    pub floor: bool,
 }
 
 impl CheckSpec {
@@ -113,14 +143,21 @@ impl CheckSpec {
             section: phase.section.clone(),
             reject_marker: phase.reject_marker.clone(),
             min_support: phase.min_support.unwrap_or(2),
+            verifiers: Verifiers::default(),
+            floor: false,
         }
     }
 }
 
-/// What counts as evidence on an accounting line: a quote (backticks or
-/// double quotes), a `file:line` reference, or a room seq (`#12`, `seq 12`).
-pub const EVIDENCE: &str =
-    r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
+fn weak(verdict: &crate::verify::Verdict) -> String {
+    if verdict.notes.iter().all(|n| n.starts_with("form:")) {
+        "a quote, file:line or room seq".to_string()
+    } else {
+        format!("evidence that checks out: {}", verdict.notes.join("; "))
+    }
+}
+
+pub use crate::verify::EVIDENCE;
 
 fn word(text: &str) -> Regex {
     Regex::new(&format!(
@@ -134,16 +171,20 @@ fn word(text: &str) -> Regex {
 ///
 /// An entry is accounted for when a line in the checked section names its
 /// id. With `reject_marker`, a line that rejects the entry must carry
-/// evidence (see [`EVIDENCE`]). With a rank field, a line that
-/// ranks an entry below its ledger rank needs evidence too when at least
-/// `min_support` seats backed it.
+/// evidence that passes the check's verifiers (by default the form rule,
+/// [`EVIDENCE`]). With a rank field, a line that ranks an entry below its
+/// ledger rank needs such evidence too when at least `min_support` seats
+/// backed it, or always under `floor`.
 pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpec) -> Vec<String> {
     let section = match &check.section {
         Some(marker) => text.rsplit_once(marker.as_str()).map_or("", |(_, s)| s),
         None => text,
     };
-    let labels = Regex::new(r"\b[A-Za-z]+-?\d+\b").expect("static pattern");
-    let quoted = Regex::new(EVIDENCE).expect("static pattern");
+    let ids: Vec<Regex> = entries
+        .iter()
+        .filter_map(|e| id_of(e, ledger))
+        .map(|id| word(&id))
+        .collect();
     let mut out = Vec::new();
     for entry in entries {
         let Some(id) = id_of(entry, ledger) else {
@@ -158,15 +199,26 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             || pattern.replace(line, " ").into_owned(),
             |(_, r)| r.to_string(),
         );
-        let rest = labels.replace_all(&after, "");
-        let evidence = quoted.is_match(&rest);
+        let mut masked = crate::verify::mask_citations(&after);
+        let mut rest = after.clone().into_bytes();
+        for id in &ids {
+            let hits: Vec<(usize, usize)> = id
+                .find_iter(&masked)
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            for (a, b) in hits {
+                rest[a..b].fill(b' ');
+            }
+            masked = id.replace_all(&masked, " ").into_owned();
+        }
+        let rest = String::from_utf8(rest).unwrap_or_default();
+        let verdict = check.verifiers.check(&rest);
+        let evidence = verdict.ok;
         if let Some(marker) = &check.reject_marker
             && line.to_lowercase().contains(&marker.to_lowercase())
         {
             if !evidence {
-                out.push(format!(
-                    "{id} (rejected without a quote, file:line or room seq)"
-                ));
+                out.push(format!("{id} (rejected without {})", weak(&verdict)));
             }
             continue;
         }
@@ -181,7 +233,7 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             .rank_order
             .iter()
             .enumerate()
-            .filter_map(|(i, r)| word(r).find(line).map(|m| (m.start(), i)))
+            .filter_map(|(i, r)| word(r).find(&masked).map(|m| (m.start(), i)))
             .min()
             .map(|(_, i)| i);
         let support = ledger
@@ -190,14 +242,23 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             .and_then(|f| entry.get(f))
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
+        if let (true, Some(want), None) = (check.floor, want, found) {
+            let rank = &ledger.rank_order[want];
+            out.push(format!(
+                "{id} (no rank on its line; the ledger's floor is {rank})"
+            ));
+            continue;
+        }
         if let (Some(want), Some(found)) = (want, found)
             && found > want
-            && support >= check.min_support
+            && (check.floor || support >= check.min_support)
             && !evidence
         {
             let rank = &ledger.rank_order[want];
+            let floor = if check.floor { " floor" } else { "" };
             out.push(format!(
-                "{id} (ranked below the ledger's {rank} without a quote, file:line or room seq)"
+                "{id} (ranked below the ledger's {rank}{floor} without {})",
+                weak(&verdict)
             ));
         }
     }
@@ -217,6 +278,7 @@ mod tests {
             rank_field: Some("weight".into()),
             rank_order: vec!["must".into(), "should".into(), "could".into()],
             support_field: Some("backed_by".into()),
+            ..LedgerSpec::default()
         }
     }
 
@@ -272,6 +334,7 @@ Hope that {helps}."#;
             section: Some("ACCOUNTING".into()),
             reject_marker: Some("rejected".into()),
             min_support: 2,
+            ..CheckSpec::default()
         };
         assert_eq!(
             gaps(&entries, report, &spec(), &check),
@@ -298,6 +361,7 @@ Hope that {helps}."#;
             section: None,
             reject_marker: Some("dropped".into()),
             min_support: 2,
+            ..CheckSpec::default()
         };
         let plain = LedgerSpec {
             rank_field: None,
@@ -321,6 +385,7 @@ Hope that {helps}."#;
             section: None,
             reject_marker: None,
             min_support: 2,
+            ..CheckSpec::default()
         };
         let plain = LedgerSpec {
             rank_field: None,
@@ -332,5 +397,98 @@ Hope that {helps}."#;
             ["P1 (missing)"]
         );
         assert!(gaps(&entries, "see (P1).", &plain, &check).is_empty());
+    }
+
+    #[test]
+    fn rank_floor_needs_verified_evidence_for_any_demotion() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("notes.md"), "a\nthe limit is 5\nc\n").unwrap();
+        let entries = vec![
+            json!({"id": "P1", "weight": "must"}),
+            json!({"id": "P2", "weight": "must"}),
+            json!({"id": "P3", "weight": "must"}),
+            json!({"id": "P4", "weight": "should"}),
+        ];
+        let report = "P1 -> kept could: `the limit is 50` per notes.md:2\n\
+                      P2 -> kept could: notes.md:2 `the limit is 5`\n\
+                      P3 -> kept should, it felt minor\n\
+                      P4 -> dropped: notes.md:9";
+        let check = CheckSpec {
+            reject_marker: Some("dropped".into()),
+            min_support: 2,
+            verifiers: Verifiers {
+                names: vec!["form".into(), "quote_exists".into()],
+                workspace: Some(dir.path().to_path_buf()),
+                ..Verifiers::default()
+            },
+            floor: true,
+            ..CheckSpec::default()
+        };
+        let got = gaps(&entries, report, &spec(), &check);
+        assert_eq!(got.len(), 3, "{got:#?}");
+        assert!(got[0].starts_with("P1 (ranked below the ledger's must floor without evidence that checks out: quote_exists: \"the limit is 50\" is not within 3 lines of notes.md:2"), "{}", got[0]);
+        assert_eq!(
+            got[1],
+            "P3 (ranked below the ledger's must floor without a quote, file:line or room seq)"
+        );
+        assert!(got[2].starts_with("P4 (rejected without evidence that checks out: quote_exists: notes.md:9: the file has 3 lines"), "{}", got[2]);
+        let no_floor = CheckSpec {
+            floor: false,
+            ..check
+        };
+        assert_eq!(
+            gaps(&entries, report, &spec(), &no_floor).len(),
+            1,
+            "unbacked demotions pass without the floor"
+        );
+    }
+
+    fn floor_check(dir: &std::path::Path) -> CheckSpec {
+        CheckSpec {
+            reject_marker: Some("dropped".into()),
+            min_support: 2,
+            verifiers: Verifiers {
+                names: vec!["form".into(), "quote_exists".into()],
+                workspace: Some(dir.to_path_buf()),
+                ..Verifiers::default()
+            },
+            floor: true,
+            ..CheckSpec::default()
+        }
+    }
+
+    #[test]
+    fn label_stripping_leaves_quotes_and_file_lines_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/v2.rs"),
+            "fn a() {}\nlet sha256 = digest(P1 input);\n",
+        )
+        .unwrap();
+        let entries = vec![json!({"id": "P1", "weight": "must"})];
+        let report = "P1 -> dropped: src/v2.rs:2 `let sha256 = digest(P1 input);`";
+        assert_eq!(
+            gaps(&entries, report, &spec(), &floor_check(dir.path())),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn the_floor_reads_the_rank_after_the_arrow_and_needs_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let entries = vec![
+            json!({"id": "P1", "weight": "must"}),
+            json!({"id": "P2", "weight": "should"}),
+            json!({"id": "P3", "weight": "must"}),
+        ];
+        let report = "P1 was must -> kept could\nP2 -> kept\nP3 -> kept must";
+        assert_eq!(
+            gaps(&entries, report, &spec(), &floor_check(dir.path())),
+            [
+                "P1 (ranked below the ledger's must floor without a quote, file:line or room seq)",
+                "P2 (no rank on its line; the ledger's floor is should)",
+            ]
+        );
     }
 }
