@@ -189,8 +189,9 @@ Cross-review them. For EVERY finding another reviewer posted, re-check it agains
 the code and post one room_post addressed to its author (`to`: [author], `target`:
 the claim's label, e.g. "<seat>-F2"):
   - kind "object" if the trigger, the guard analysis or the severity is wrong: cite
-    the path:line and quote the line, or give the numbers, that break it, and set
-    `rank` to the severity you think it deserves;
+    the path:line and quote the line that breaks it (numbers may go with the
+    quote, never instead of it), and set `rank` to the severity you think it
+    deserves;
   - kind "support" if it holds: add your own evidence, and say if you would rank it
     higher or lower and why.
 Also check their CHECKED-SOUND claims that touch your slice ("<seat>-S<n>" labels):
@@ -243,8 +244,8 @@ You are seat "{name}" ({role}). The host gives you this turn: {instruction}
 Call room_read with since={since} (page by page until it says END) to see what is new. Act on the instruction. Use
 room_post with `to` set to the seat you are replying to and `target` set to the
 label of the claim it is about: kind "answer" to answer an objection against you
-(defend with a cited path:line and its quoted line, or numbers; or concede with
-`concede`: true and say what changes), "object" to challenge a claim (cite and quote
+(defend with a cited path:line and its quoted line, numbers only alongside it; or
+concede with `concede`: true and say what changes), "object" to challenge a claim (cite and quote
 the line that breaks it, `rank` = the severity you propose), "support" to back one
 with your own evidence, "post" for a new finding (the next free "{name}-F<n>" label
 as `target`, its severity as `rank`), "pass" if you have nothing. Then reply "done"."""

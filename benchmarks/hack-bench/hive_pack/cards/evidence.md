@@ -35,6 +35,10 @@ remove a claim, and conceding to it does not count.
 
 ## What counts
 
+- Numbers, steps and arguments go alongside a cited, quoted line, never instead of
+  it. In this run this rule overrides any wording in your other cards that accepts
+  "the numbers" or "a line or numbers" on their own.
+
 - One cited line on the path beats any number of seats agreeing. "I checked" is not
   evidence; the cited, quoted line is.
 - Repeating an objection another seat already made counts only with a new cited

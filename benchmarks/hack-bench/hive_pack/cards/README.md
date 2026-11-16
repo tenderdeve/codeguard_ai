@@ -67,6 +67,7 @@ text (MIT only); "ideas" means rewritten in our own words.
 | host.md | Instructions ask to test, never to confirm; ledger floor | F3, F4 | own |
 | evidence.md | Cite `path:line` as the bridge gives it (line numbers from trace_calls), quoted line in backticks next to it; citations that do not check out, or carry no quote, count for nothing | F3, F4 | own; the citation shape the harness's `quote_exists` verifier resolves (judged arm only) |
 | evidence.md | Backticks/double quotes only for code within 3 lines of the cited line; identifiers named plainly; never quote the claim objected to (one bad quote fails the whole post) | F3 | own; follows how `quote_exists` fails a post on any unanchored or missing quote (judged arm only) |
+| evidence.md | Numbers only alongside a cited, quoted line; overrides card wording that accepts numbers alone | F3 | own; follows the harness's `quote_required` verifier (judged arm only) |
 | evidence.md | Room labels `<seat>-F<n>` / `<seat>-S<n>` as `target`; repeats without a new cited line do not count | F2, F3 | own; matches the harness's `pile_on` / `max_objections_per_target` rules (judged arm only) |
 | judge.md | Rule on checked lines, never on objection count; `pile_on` and `evidence_ok: false` objections count for nothing; conceded-without-evidence keeps its severity | F3, F4 | own; mirrors lead.md calibration and the harness's appeal/judge phases (judged arm only) |
 
