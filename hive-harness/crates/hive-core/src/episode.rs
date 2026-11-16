@@ -38,6 +38,9 @@ pub struct RunOptions {
     pub brief: Option<String>,
     /// Added to (and overriding) the playbook's `[vars]`.
     pub vars: BTreeMap<String, Value>,
+    /// Values redacted from every run file and from the run's error, wherever
+    /// they appear, besides the run-time values rendered into `mcp`/`env`.
+    pub secrets: Vec<String>,
     /// Echo each event to stderr.
     pub echo: bool,
     /// Once cancelled, seats still closing are killed at once instead of
@@ -232,6 +235,7 @@ pub async fn run(
     vars.insert("roster".into(), pb.roster());
     let secret_roots: BTreeSet<String> = pb.bound.iter().chain(opts.vars.keys()).cloned().collect();
     tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
+    tel.add_secrets(&opts.secrets);
     let episode = Episode {
         pb,
         verifiers,

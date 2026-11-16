@@ -314,6 +314,7 @@ impl Runs {
             run_dir: run_dir.clone(),
             brief,
             vars: BTreeMap::new(),
+            secrets: Vec::new(),
             echo: false,
             force,
         };

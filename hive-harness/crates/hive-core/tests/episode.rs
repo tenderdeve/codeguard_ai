@@ -62,6 +62,7 @@ fn options(dir: &Path) -> RunOptions {
         run_dir: dir.join("run"),
         brief: None,
         vars: BTreeMap::new(),
+        secrets: Vec::new(),
         echo: false,
         force: CancellationToken::new(),
     }
@@ -1419,6 +1420,47 @@ prompt = "p"
     for file in ["run.json", "events.jsonl", "acp-a.jsonl"] {
         let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
         assert!(!text.contains("tok-in-error-789"), "{file}: {text}");
+    }
+}
+
+#[tokio::test]
+async fn extra_run_secrets_are_redacted_outside_launch_templates_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "extra"
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "Use {note} now"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap()
+    .bind(BTreeMap::from([(
+        "note".to_string(),
+        json!("note-secret-42"),
+    )]));
+    let scripts = BTreeMap::from([("a", json!([rule("Use", echo("I saw note-secret-42"))]))]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let mut opts = options(dir.path());
+    opts.secrets = vec!["note-secret-42".into()];
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let acp = std::fs::read_to_string(run_dir.join("acp-a.jsonl")).unwrap();
+    assert!(acp.contains("Use [REDACTED] now"), "{acp}");
+    for file in ["acp-a.jsonl", "events.jsonl", "run.json"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert!(!text.contains("note-secret-42"), "{file}: {text}");
     }
 }
 

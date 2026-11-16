@@ -220,6 +220,7 @@ async fn main() -> ExitCode {
                 run_dir,
                 brief,
                 vars: BTreeMap::new(),
+                secrets: Vec::new(),
                 echo: !quiet,
                 force: CancellationToken::new(),
             };
