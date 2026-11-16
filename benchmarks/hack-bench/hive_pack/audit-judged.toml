@@ -3,8 +3,9 @@ name = "audit-team-judged"
 description = """
 The audit-team playbook with judging: every claim carries a label and a severity in
 the room, evidence is checked against the code (a cited path:line must exist in the
-workspace and evidence must carry a quote found next to it), repeated objections without new checked evidence do not count, a claim
-conceded only to unchecked objections keeps its severity, and the report may not
+workspace and evidence must carry a quote found next to it), repeated objections
+without new checked evidence do not count, a claim conceded only to unchecked
+objections keeps its severity, and the report may not
 rank a claim below the ledger without checked evidence. Optional phases: authors
 appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
 the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on every
@@ -315,7 +316,7 @@ ones you accept. Reply with ONLY a JSON object:
 appeal_ruling = """
 You rule on appeals against the claims ledger. Each appeal names a claim, its
 history (who posted it at what severity, every objection with its evidence and
-whether the harness found the cited line) and the appellant's evidence, with whether
+whether the harness found its quoted line) and the appellant's evidence, with whether
 that checked out:
 {appeals}
 
