@@ -63,6 +63,20 @@ fn squash(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// `text` with every quote and every `name:N` token blanked out (same byte
+/// length), so words inside them are not read as labels or ranks.
+pub fn mask_citations(text: &str) -> String {
+    static TOKEN: OnceLock<Regex> = OnceLock::new();
+    let token = TOKEN.get_or_init(|| Regex::new(r"[\w./-]+:\d+").expect("static pattern"));
+    let mut bytes = text.as_bytes().to_vec();
+    for m in quote_spans().find_iter(text).chain(token.find_iter(text)) {
+        for b in &mut bytes[m.start()..m.end()] {
+            *b = b' ';
+        }
+    }
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
 /// True when `text` carries evidence on its face (see [`EVIDENCE`]).
 pub fn has_form(text: &str) -> bool {
     evidence_re().is_match(text)

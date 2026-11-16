@@ -180,7 +180,11 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
         Some(marker) => text.rsplit_once(marker.as_str()).map_or("", |(_, s)| s),
         None => text,
     };
-    let labels = Regex::new(r"\b[A-Za-z]+-?\d+\b").expect("static pattern");
+    let ids: Vec<Regex> = entries
+        .iter()
+        .filter_map(|e| id_of(e, ledger))
+        .map(|id| word(&id))
+        .collect();
     let mut out = Vec::new();
     for entry in entries {
         let Some(id) = id_of(entry, ledger) else {
@@ -195,7 +199,19 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             || pattern.replace(line, " ").into_owned(),
             |(_, r)| r.to_string(),
         );
-        let rest = labels.replace_all(&after, "");
+        let mut masked = crate::verify::mask_citations(&after);
+        let mut rest = after.clone().into_bytes();
+        for id in &ids {
+            let hits: Vec<(usize, usize)> = id
+                .find_iter(&masked)
+                .map(|m| (m.start(), m.end()))
+                .collect();
+            for (a, b) in hits {
+                rest[a..b].fill(b' ');
+            }
+            masked = id.replace_all(&masked, " ").into_owned();
+        }
+        let rest = String::from_utf8(rest).unwrap_or_default();
         let verdict = check.verifiers.check(&rest);
         let evidence = verdict.ok;
         if let Some(marker) = &check.reject_marker
@@ -217,7 +233,7 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             .rank_order
             .iter()
             .enumerate()
-            .filter_map(|(i, r)| word(r).find(line).map(|m| (m.start(), i)))
+            .filter_map(|(i, r)| word(r).find(&masked).map(|m| (m.start(), i)))
             .min()
             .map(|(_, i)| i);
         let support = ledger
@@ -226,6 +242,13 @@ pub fn gaps(entries: &[Value], text: &str, ledger: &LedgerSpec, check: &CheckSpe
             .and_then(|f| entry.get(f))
             .and_then(Value::as_array)
             .map_or(0, Vec::len);
+        if let (true, Some(want), None) = (check.floor, want, found) {
+            let rank = &ledger.rank_order[want];
+            out.push(format!(
+                "{id} (no rank on its line; the ledger's floor is {rank})"
+            ));
+            continue;
+        }
         if let (Some(want), Some(found)) = (want, found)
             && found > want
             && (check.floor || support >= check.min_support)
@@ -417,6 +440,55 @@ Hope that {helps}."#;
             gaps(&entries, report, &spec(), &no_floor).len(),
             1,
             "unbacked demotions pass without the floor"
+        );
+    }
+
+    fn floor_check(dir: &std::path::Path) -> CheckSpec {
+        CheckSpec {
+            reject_marker: Some("dropped".into()),
+            min_support: 2,
+            verifiers: Verifiers {
+                names: vec!["form".into(), "quote_exists".into()],
+                workspace: Some(dir.to_path_buf()),
+                ..Verifiers::default()
+            },
+            floor: true,
+            ..CheckSpec::default()
+        }
+    }
+
+    #[test]
+    fn label_stripping_leaves_quotes_and_file_lines_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        std::fs::write(
+            dir.path().join("src/v2.rs"),
+            "fn a() {}\nlet sha256 = digest(P1 input);\n",
+        )
+        .unwrap();
+        let entries = vec![json!({"id": "P1", "weight": "must"})];
+        let report = "P1 -> dropped: src/v2.rs:2 `let sha256 = digest(P1 input);`";
+        assert_eq!(
+            gaps(&entries, report, &spec(), &floor_check(dir.path())),
+            Vec::<String>::new()
+        );
+    }
+
+    #[test]
+    fn the_floor_reads_the_rank_after_the_arrow_and_needs_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let entries = vec![
+            json!({"id": "P1", "weight": "must"}),
+            json!({"id": "P2", "weight": "should"}),
+            json!({"id": "P3", "weight": "must"}),
+        ];
+        let report = "P1 was must -> kept could\nP2 -> kept\nP3 -> kept must";
+        assert_eq!(
+            gaps(&entries, report, &spec(), &floor_check(dir.path())),
+            [
+                "P1 (ranked below the ledger's must floor without a quote, file:line or room seq)",
+                "P2 (no rank on its line; the ledger's floor is should)",
+            ]
         );
     }
 }
