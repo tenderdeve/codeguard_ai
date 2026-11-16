@@ -80,6 +80,13 @@ def test_desk_review_text_has_no_secret_shaped_strings():
     assert not SECRET_TEXT.search(PLAYBOOK.read_text(encoding="utf-8"))
 
 
+def test_desk_review_seats_answer_permission_requests_by_workspace_policy():
+    playbook = _load(PLAYBOOK)
+    assert playbook["defaults"]["permission"] == "workspace"
+    layers = [*playbook["roles"].values(), *playbook["seats"]]
+    assert all("permission" not in layer for layer in layers)
+
+
 def test_desk_review_denies_secret_and_held_out_paths():
     assert _seat_options()["settings"]["permissions"]["deny"] == [
         "Read(~/Work/.codeguard-desk.env)",

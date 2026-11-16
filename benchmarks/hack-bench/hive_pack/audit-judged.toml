@@ -3,8 +3,9 @@ name = "audit-team-judged"
 description = """
 The audit-team playbook with judging: every claim carries a label and a severity in
 the room, evidence is checked against the code (a cited path:line must exist in the
-workspace and any quote given must be found next to it), repeated objections without new checked evidence do not count, a claim
-conceded only to unchecked objections keeps its severity, and the report may not
+workspace and evidence must carry a quote found next to it), repeated objections
+without new checked evidence do not count, a claim conceded only to unchecked
+objections keeps its severity, and the report may not
 rank a claim below the ledger without checked evidence. Optional phases: authors
 appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
 the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on every
@@ -27,7 +28,7 @@ appeals = "none"
 rulings = "none"
 
 [rules]
-verifiers = ["form", "quote_exists"]
+verifiers = ["form", "quote_exists", "quote_required"]
 quote_window = 3
 pile_on = true
 max_objections_per_target = 2
@@ -189,8 +190,9 @@ Cross-review them. For EVERY finding another reviewer posted, re-check it agains
 the code and post one room_post addressed to its author (`to`: [author], `target`:
 the claim's label, e.g. "<seat>-F2"):
   - kind "object" if the trigger, the guard analysis or the severity is wrong: cite
-    the path:line and quote the line, or give the numbers, that break it, and set
-    `rank` to the severity you think it deserves;
+    the path:line and quote the line that breaks it (numbers may go with the
+    quote, never instead of it), and set `rank` to the severity you think it
+    deserves;
   - kind "support" if it holds: add your own evidence, and say if you would rank it
     higher or lower and why.
 Also check their CHECKED-SOUND claims that touch your slice ("<seat>-S<n>" labels):
@@ -243,8 +245,8 @@ You are seat "{name}" ({role}). The host gives you this turn: {instruction}
 Call room_read with since={since} (page by page until it says END) to see what is new. Act on the instruction. Use
 room_post with `to` set to the seat you are replying to and `target` set to the
 label of the claim it is about: kind "answer" to answer an objection against you
-(defend with a cited path:line and its quoted line, or numbers; or concede with
-`concede`: true and say what changes), "object" to challenge a claim (cite and quote
+(defend with a cited path:line and its quoted line, numbers only alongside it; or
+concede with `concede`: true and say what changes), "object" to challenge a claim (cite and quote
 the line that breaks it, `rank` = the severity you propose), "support" to back one
 with your own evidence, "post" for a new finding (the next free "{name}-F<n>" label
 as `target`, its severity as `rank`), "pass" if you have nothing. Then reply "done"."""
@@ -314,7 +316,7 @@ ones you accept. Reply with ONLY a JSON object:
 appeal_ruling = """
 You rule on appeals against the claims ledger. Each appeal names a claim, its
 history (who posted it at what severity, every objection with its evidence and
-whether the harness found the cited line) and the appellant's evidence, with whether
+whether the harness found its quoted line) and the appellant's evidence, with whether
 that checked out:
 {appeals}
 
@@ -337,7 +339,7 @@ behaviours, call orders. Reply with ONLY a JSON object, one result per claim:
 {"results": [{"id": "<id>", "outcome": "broken|held|unclear",
   "evidence": "<path:line `quoted line` and the numbered steps that break it, or the sub-cases you ran and the cited lines that stopped each>"}]}
 "broken" counts only with a path:line whose quoted line is really there; "held"
-needs the cited lines that stopped you; anything else is "unclear"."""
+needs the cited, quoted lines that stopped you; anything else is "unclear"."""
 
 judge = """
 Rule on these disputed ledger claims, each with its history:
@@ -362,8 +364,8 @@ Ledger records (the harness's own): status "finding", "rejected" (broken in the 
 with a cited line) or "sound" (a CHECKED-SOUND claim kept for the record); marks
 "survived_falsification", "broken" (a broken sound claim is now a Medium finding) and
 "conceded_without_evidence" (it kept its severity). In histories, "pile_on"
-objections count for nothing, and "evidence_ok" is also true for a bare citation
-with no quote, so read such a line yourself.
+objections count for nothing, and "evidence_ok" is true only for evidence with a
+quoted line the harness found next to its citation.
 
 Judge's rulings: {rulings|none}
 

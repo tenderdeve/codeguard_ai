@@ -371,6 +371,9 @@ def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
             "ok": ok,
             "quote_exists_failures": sum(
                 any(str(n).startswith("quote_exists:") for n in notes) for _, notes in checked),
+            "no_checked_quote": sum(
+                any("quote_required: no checked quote" in str(n) for n in notes)
+                for _, notes in checked),
             "pass_rate": round(ok / len(checked), 2) if checked else None,
         },
         "ranks_outside_order": sum(
@@ -392,6 +395,7 @@ def judging_line(s: dict) -> str:
         f"rulings {r['total']} ({r['applied']} applied); falsify held {f['held']} "
         f"broken {f['broken']} unclear {f['unclear']}; evidence ok {e['ok']} of "
         f"{e['checked']} ({rate}); quote_exists failed {e['quote_exists_failures']}; "
+        f"no checked quote {e['no_checked_quote']}; "
         f"ranks outside order {s['ranks_outside_order']}"
     )
 

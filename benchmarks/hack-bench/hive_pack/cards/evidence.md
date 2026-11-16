@@ -1,8 +1,9 @@
 # Evidence rule
 
 The harness checks evidence against the code. A citation that does not check out
-counts for nothing: an objection, appeal, ruling, falsification result or rejection
-resting on it cannot lower or remove a claim, and conceding to it does not count.
+counts for nothing, and so does a citation with no quoted line: an objection,
+appeal, ruling, falsification result or rejection resting on it cannot lower or
+remove a claim, and conceding to it does not count.
 
 ## How to cite
 
@@ -33,6 +34,10 @@ resting on it cannot lower or remove a claim, and conceding to it does not count
   by its label.
 
 ## What counts
+
+- Numbers, steps and arguments go alongside a cited, quoted line, never instead of
+  it. In this run this rule overrides any wording in your other cards that accepts
+  "the numbers" or "a line or numbers" on their own.
 
 - One cited line on the path beats any number of seats agreeing. "I checked" is not
   evidence; the cited, quoted line is.
