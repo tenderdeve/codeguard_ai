@@ -17,6 +17,7 @@ Report what an attacker or an ordinary user could do that loses or locks value."
 agent = "claude"
 turn_timeout = 1800
 wrap_up_timeout = 900
+permission = "workspace"
 
 [defaults.meta.claudeCode.options]
 tools = ["Read", "Grep", "Glob"]
