@@ -11,9 +11,7 @@ finding only counts as Critical/High once a Foundry PoC reproduces it and passes
 - **Desk** = OpenCompany (`github.com/tinyhumansai/opencompany`, separate repo). Desk config
   snapshot lives in THIS repo at `desk/codeguard_audit/` → copy to `opencompany/companies/codeguard_audit/`.
 - **Brain** = all ACP → local Claude Code on the operator's Claude plan ($0 per token). Lead =
-  Opus (`claude-opus-5-5`, harness `lead`); workers Opus/Sonnet. No OpenRouter key needed any more
-  (under the old hybrid, OpenCompany's built_in group chat bypassed the ACP workers, so the
-  Claude seats never actually ran).
+  Opus (`claude-opus-5-5`, harness `lead`); workers Opus/Sonnet. No OpenRouter key needed any more.
 - **Orchestration** = hive harness (`hive serve-mcp` on :8930, playbook `desk/hive/desk-review.toml`).
   The lead starts a blind 4-facet review run, checks in on later turns, and treats every ledger
   entry as a candidate to prove on the bridge. Review-only for now; a prover seat waits on
