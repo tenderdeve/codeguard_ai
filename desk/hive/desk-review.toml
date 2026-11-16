@@ -1,0 +1,301 @@
+schema = "hive.playbook/1"
+name = "desk-review"
+description = """
+Audit desk review pass: four reviewers each own one facet (math, ordering, users,
+integrations) and read the workspace blind, then cross-check each other; a host
+runs the discussion and writes a candidate ledger; the lead writes a candidate
+report that accounts for every ledger entry. Read-only seats, no proofs: the desk
+proves candidates afterwards."""
+brief = """
+Security-review the smart contracts in this workspace. Scope: every contract under
+the workspace except tests, mocks, scripts and vendored libraries. Deployment
+scripts may be read for preconditions. Admin roles are trusted not to act
+maliciously, but an honest admin action that lets an outsider take value counts.
+Report what an attacker or an ordinary user could do that loses or locks value."""
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+
+[defaults.meta.claudeCode.options]
+tools = ["Read", "Grep", "Glob"]
+settingSources = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[defaults.meta.claudeCode.options.settings.permissions]
+deny = [
+  "Read(~/Work/.codeguard-desk.env)",
+  "Read(~/.claude.json)",
+  "Read(~/.claude/**)",
+  "Read(~/.ssh/**)",
+  "Read(**/.env*)",
+  "Read(~/Work/hack-bench-archive-2026-11/**)",
+  "Read(~/Work/held-out-quarantine/**)",
+  "Read(~/Work/hive-runs/**)",
+  "Read(**/audit-report/**)",
+]
+
+[roles.reviewer]
+model = "sonnet"
+fallback_model = "haiku"
+card_file = "cards/reviewer.md"
+
+[roles.host]
+model = "sonnet"
+fallback_model = "haiku"
+card_file = "cards/host.md"
+
+[roles.lead]
+env = { ANTHROPIC_MODEL = "claude-opus-5-5" }
+fallback_model = "sonnet"
+turn_timeout = 3600
+card_file = "cards/lead.md"
+
+[[seats]]
+name = "math"
+role = "reviewer"
+
+[[seats]]
+name = "ordering"
+role = "reviewer"
+
+[[seats]]
+name = "users"
+role = "reviewer"
+
+[[seats]]
+name = "integrations"
+role = "reviewer"
+
+[[seats]]
+name = "host"
+role = "host"
+
+[[seats]]
+name = "lead"
+role = "lead"
+
+[serve]
+client_vars = []
+
+[vars.facet]
+math = """
+Math and rounding. Your defects are numbers; a claim without worked numbers is a LEAD.
+- Money map: for every aggregate (totals, supplies, reserves, debts, indices, rates)
+  list every writer and its direction, and write two or three invariants between them.
+- Division table: for every division on a value-moving path give operands, rounding
+  direction, who it favours, who it should favour, and whether it can reach zero.
+  Shares round down on entry, assets round down on exit, debt and fees round up.
+- Edges: evaluate every conversion at empty supply, 1 wei, dust, normal and maximum
+  size, and after value arrives without the entry point (direct transfer, reported
+  gain or loss). Check intermediate overflow, non-18 decimals and narrowing casts.
+- Round trips: for each pair of inverse operations compute both directions with
+  numbers, then loop 100 times at low supply and report the cumulative drift and
+  who bears it. An error that accumulates is a finding whatever its size per call.
+- Charges: compare every fee or penalty at the smallest and largest action against
+  what the action buys."""
+ordering = """
+Ordering and accounting. Your defects are steps in the wrong order.
+- Step list per function: for every state-changing entry point and every hook that
+  runs when a balance moves, write the ordered steps tagged A (accrual or index
+  update), R (read of a total or balance), W (write), C (shares or claims minted or
+  burned), X (external call or callback), K (checkpoint or notification). For each
+  R and K write the value it sees and the value it should see.
+- Calls mid-sequence: for each X, list state not yet updated at that point and
+  every other public function (in this or another contract, views included) that
+  reads or writes it during the call.
+- Side by side: put entry, exit, holder-to-holder, admin and permissionless variants
+  of each flow in columns. A step present in one and absent in another is a
+  candidate until a quoted line shows the absence is harmless.
+- Writers: for every tracked total list each writer, its direction and its guard.
+- Cohort timing: can someone join just before a distribution and share it, or leave
+  just before a loss and push it onto those who stay? Work it with two actors."""
+users = """
+Users, access and solvency. Your defects are where a user's expectation and the
+code's guarantee diverge, or where two places treat the same change differently.
+- Guard matrix: rows are state that holds user value or gates user actions,
+  columns every function that writes it, cells the guards applied. The function
+  that skips a guard its siblings apply is a candidate.
+- Submission versus execution: for every entry and exit, what can change the amount
+  received between signing and inclusion, and can the user bound it (minimum out,
+  deadline, slippage on the final amount)?
+- Admin variants: diff each privileged function against the user path it mirrors,
+  and ask whether a user can sandwich an admin parameter change.
+- Setters: zero, maximum, same value, repeated set, change with positions open, and
+  when the change takes effect.
+- Limits: name the quantity each cap measures and every write that lowers it.
+- Edge states: zero supply, one participant, first action, last withdrawer, paused,
+  expired, exactly at each threshold. Have every user exit in the worst order: is
+  the last one paid in full?"""
+integrations = """
+Integrations and tokens. Your defects live at the boundary: the code is right about
+itself and wrong about what the other side does.
+- Dependency matrix: one row per external target (token, vault, pool, oracle,
+  router, hook, receiver): calls made into it, its own limits and signals (caps,
+  pause, liquidity, reported losses, return values), the line where the caller
+  consults each one or "not consulted", and what happens when the target is full,
+  paused, reverting, short of liquidity or has lost value. Read the target's code
+  when it is in the workspace; do not assume its behaviour.
+- Token grid: for every function that moves, approves or values a token, name the
+  outcome for missing return values, fee on transfer, rebasing, approval quirks,
+  zero-amount reverts, hooks, blocklists, low and high decimals.
+- Inverse walk: for every add, enable or approve path, walk its inverse once per
+  token behaviour; an inverse that reverts or leaves residue blocks the protocol.
+- Push and pull: every destination value moves into needs a reachable way out.
+- Requested versus actual: the caller must use what the callee reports it did, not
+  what was asked. A value computed before an external call and used after it is
+  suspect until shown stable."""
+
+[vars.peers]
+math = "ordering (step order and accounting), users (access, guards, solvency) and integrations (external targets and tokens)"
+ordering = "math (rounding and arithmetic), users (access, guards, solvency) and integrations (external targets and tokens)"
+users = "math (rounding and arithmetic), ordering (step order and accounting) and integrations (external targets and tokens)"
+integrations = "math (rounding and arithmetic), ordering (step order and accounting) and users (access, guards, solvency)"
+
+[prompts]
+blind = """
+You are seat "{name}", a reviewer on an audit desk of AI agents sharing one room
+(tools room_read and room_post). Do not modify any file.
+
+Brief: {brief}
+
+Your facet:
+{facet.$seat}
+
+The other reviewers cover {peers.$seat}; stay on your facet and go deep.
+
+This is the blind round: you cannot see the others' notes yet. Work from the files
+in the workspace, then call room_post once (kind "post") with your notes:
+FOUND (numbered: title, proposed severity critical/high/medium/low/info, file:line,
+trigger as numbered calls with amounts, who loses and how much), LEADS (what would
+confirm each) and CHECKED-SOUND (one line per cell in the shape your card gives).
+Then reply "done"."""
+
+cross = """
+You are seat "{name}". The blind round is over. Call room_read with since=0 (page by
+page until it says END) and read the notes of {others}.
+
+For every FOUND item another reviewer posted, re-check it from the code and post
+one room_post addressed to its author (`to`: [author]): kind "object" if it does not
+hold (quote the line or give the numbers that break it, name it by seq and number),
+kind "support" only with new evidence (say if you would rate it higher or lower).
+Object to any CHECKED-SOUND line touching your facet that rests on "by design",
+"standard" or "unlikely". A defect that combines two notes goes in as kind "post".
+Then reply "done"."""
+
+host = """
+You host a discussion between AI reviewers. You do not review; you decide who
+speaks next and when the discussion is done. Seats: {seats}.
+Call room_read with since={since} (page by page until it says END) to see what is new.
+
+Open objections (these seats are scheduled automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
+{"next": ["<seat>", ...], "instructions": {"<seat>": "<what to test this turn>"},
+ "stop": false, "reason": "<one sentence>"}
+Pick at most {width} seats. Name the claim (seat + seq + number) in every
+instruction. Set "stop": true only when no objection is open, every claim proposed
+at high or above has been challenged with evidence, and the last turn added nothing.
+Turn {tick} of at most {max_ticks}."""
+
+turn = """
+You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending_note}
+Call room_read with since={since} (page by page until it says END). Act on the
+instruction with room_post, `to` set to the seat you reply to: kind "answer" to
+answer an objection against you (defend with a line or numbers, or concede and say
+what changes), "object", "support" with new evidence, "post" for a new claim, or
+"pass". Then reply "done"."""
+
+pending = """
+Open objections against you (answer each, kind "answer", `re` = its seq): {pending}"""
+
+ledger = """
+The discussion is closed. Call room_read with since=0 (page by page until it says
+END) and build the candidate ledger: one entry per distinct claim (merge
+duplicates), including every CHECKED-SOUND line that was overturned (its author
+conceded or never answered the objection). Reply with ONLY a JSON object:
+{"candidates": [{"id": "C1", "title": "<short>", "author": "<seat>",
+  "seq": <first seq>, "location": "<File.sol:L<n>>",
+  "severity": "critical|high|medium|low|info",
+  "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+  "objection_answered": true}, ...]}"""
+
+report = """
+The discussion is closed. Call room_read with since=0 (page by page until it says
+END) and read the whole room. Write the candidate report in markdown for the
+brief: one section per candidate that survived challenge (proposed severity, file
+and function, root cause at a line, trigger as numbered calls, impact with numbers,
+which seats raised, challenged or supported it), then "Rejected claims" with why
+each fell, then "Areas reviewed", then "Open questions". Nothing here is proven;
+say so once at the top. Reply with the report only."""
+
+report_ledger = """
+
+Candidate ledger built from the room (every line must be accounted for):
+{ledger}
+
+Every ledger id must appear in your report, as a kept candidate or under "Rejected
+claims". A candidate two or more seats supported stays unless you quote the line
+(in backticks), or cite a file:line or room seq (#N), that breaks it. Rating it
+below its ledger severity needs the same evidence; rating it above is allowed.
+End your reply with a section "ACCOUNTING", one line per id:
+`C<n> -> KEPT <severity>` or `C<n> -> REJECTED: <`quoted line`, file:line or #seq>`."""
+
+fix = """
+Your ACCOUNTING does not account for: {gaps}.
+For each, keep it in the report or move it to "Rejected claims" with the `quoted
+line`, file:line or #seq that breaks it. Reply with the corrected ACCOUNTING
+section only."""
+
+[[phases]]
+kind = "blind"
+id = "blind"
+roles = ["reviewer"]
+prompt = "blind"
+
+[[phases]]
+kind = "round"
+id = "cross"
+roles = ["reviewer"]
+prompt = "cross"
+min_seats = 2
+
+[[phases]]
+kind = "discuss"
+id = "discuss"
+host = "host"
+roles = ["reviewer"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+max_ticks = 6
+width = 2
+
+[[phases]]
+kind = "ledger"
+id = "ledger"
+seat = "host"
+prompt = "ledger"
+key = "candidates"
+required = ["title", "author", "severity"]
+rank_field = "severity"
+rank_order = ["critical", "high", "medium", "low", "info"]
+support_field = "supported_by"
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "lead"
+prompt = "report"
+ledger_prompt = "report_ledger"
+output = "report.md"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "ACCOUNTING"
+reject_marker = "REJECTED"
+min_support = 2

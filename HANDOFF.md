@@ -10,8 +10,12 @@ finding only counts as Critical/High once a Foundry PoC reproduces it and passes
 
 - **Desk** = OpenCompany (`github.com/tinyhumansai/opencompany`, separate repo). Desk config
   snapshot lives in THIS repo at `desk/codeguard_audit/` → copy to `opencompany/companies/codeguard_audit/`.
-- **Brain** = hybrid. Lead seat on OpenRouter (cheap DeepSeek, needs OpenRouter key). Worker seats
-  on **ACP → local Claude Code** (Opus/Sonnet on the operator's Claude plan = $0 per token).
+- **Brain** = all ACP → local Claude Code on the operator's Claude plan ($0 per token). Lead =
+  Opus (`claude-opus-5-5`, harness `lead`); workers Opus/Sonnet. No OpenRouter key needed any more.
+- **Orchestration** = hive harness (`hive serve-mcp` on :8930, playbook `desk/hive/desk-review.toml`).
+  The lead starts a blind 4-facet review run, checks in on later turns, and treats every ledger
+  entry as a candidate to prove on the bridge. Review-only for now; a prover seat waits on
+  `hive serve-mcp --var-file`. Setup: `desk/SETUP.md` §2b.
 - **Tools** = MCP bridge `backend/mcp_bridge/server.py` (stdlib python3, shells to Foundry).
   8 tools incl. `list_contracts`, `read_file`, `create_proof_of_code_and_test`, `verify_finding`,
   `match_historical_exploits`, `generate_report`.
@@ -36,12 +40,17 @@ corpus up at the same time.
 1. Clone `codeguard-ai` (branch `feat/audit-desk-proof-verifier`) and `opencompany`
    (`git submodule update --init --recursive`). Copy `desk/codeguard_audit/` into opencompany.
 2. Install: Foundry, Rust (stable via rustup is fine), pnpm, uv, Docker, Claude Code (logged in).
-3. Copy secrets manually (NOT in git): `backend/.env` (OpenRouter key, CLAIM_SECRET,
+3. Copy secrets manually (NOT in git): `backend/.env` (CLAIM_SECRET,
    `EMBEDDING_PROVIDER=local`, `CANONICALIZE_PROVIDER=openrouter`). Pick a new local bearer for the bridge.
 4. Docker stack (backend-dev, Mongo, Qdrant) → precedent endpoint `POST /internal/precedents/match`.
    Corpus must be re-ingested on a new machine (DB doesn't travel) — see "Precedent corpus" below.
 5. MCP bridge on :8900 with `AUDIT_MCP_ROOT=<target repo>` → `claude mcp add --scope user ...`.
-6. OpenCompany desktop app with `OPENCOMPANY_DATA_DIR` set (see `desk/SETUP.md` §3).
+   Hive serve on :8930 (`bash desk/start-hive-serve.sh`, token `HIVE_SERVE_TOKEN` in the desk
+   env file; workspaces only under the sanitized `~/Work/hive-targets`) → register it for the
+   lead (`desk/SETUP.md` §2b). Both before the app. Hive seats can read any file not on the
+   playbook's deny list; never put held-out material under `~/Work/hive-targets`.
+6. OpenCompany desktop app with `OPENCOMPANY_DATA_DIR` set (see `desk/SETUP.md` §3), fresh data
+   dir after a manifest change; seed `mcp/codeguard/auth` and `mcp/hive/auth`.
 7. Dispatch via `POST /api/v1/company/chat`. Re-run every proof yourself with `forge test`.
 
 ## Gotchas (each cost hours before)
@@ -55,7 +64,9 @@ corpus up at the same time.
   (wrong format = server loads but agents get no tools).
 - **Bridge has one fixed `AUDIT_MCP_ROOT`** → restart it per audited repo.
 - Build Rust with `CARGO_INCREMENTAL=0` (incremental cache grows 6-8GB per build). First Tauri build ~800 crates.
-- Lead seat needs a **concrete OpenRouter model id**, not a workload tier name like `chat-v1`.
+- Hive picks a seat model by substring of the ACP picker values (`opus[1m]`, `sonnet`, ...), so a
+  full id like `claude-opus-5-5` as a hive `model` fails to start the seat; the playbook pins
+  the lead through `env = { ANTHROPIC_MODEL = ... }` instead.
 - Desktop host port is random per launch (`lsof -p <pid>`); local auth mode is "none".
 - **Clean-run hygiene** between audits: archive `acp-session.json`, `events.jsonl`, `runs.jsonl`
   (`desk/SETUP.md` §5) or the lead carries memory of the previous target.
