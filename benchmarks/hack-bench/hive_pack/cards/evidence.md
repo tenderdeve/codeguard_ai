@@ -7,18 +7,19 @@ remove a claim, and conceding to it does not count.
 
 ## How to cite
 
-- Cite a location as path:line: the path exactly as list_contracts, read_file and
-  trace_calls give it (relative to the repo root, no leading ./), a colon, and a
-  plain line number. No L prefix, no #L, no line ranges. Example:
+- Cite a location as path:line: the path exactly as read_file's header line
+  (`// <path> (lines ...`) and trace_calls print it (relative to the repo root, no
+  leading ./, never shortened), a colon, and a plain line number. No L prefix, no
+  #L, no line ranges. Example:
 
       src/Example.sol:42 `uint256 elapsed = block.timestamp - startTime;`
 
-- Put the exact text of that line in backticks on the same line as the citation
-  (or on the line right after it). Copy the code as written; only whitespace may
-  differ.
-- Line numbers: trace_calls prints every line it shows as path:line, so take the
-  number from there. read_file does not number lines; to confirm a number, read
-  again with start_line set to the line you cite, so that it is the first line shown.
+- Line numbers: read_file prints every line as `<number>| <code>`; take the number
+  from that left column. trace_calls prints every line as path:line, so take it from
+  there. Never count lines yourself.
+- Put the exact code of that line in backticks on the same line as the citation
+  (or on the line right after it), without the `<number>| ` prefix. Copy the code
+  as written; only whitespace may differ.
 - This replaces the File.sol:L<n> shape anywhere else in your card: write
   "read: src/Example.sol:42" followed by the quoted line instead.
 

@@ -132,7 +132,7 @@ def trace(
 
     def walk(rel: str, line: int, body: str, level: int) -> None:
         pad = "  " * level
-        for offset, row in enumerate(body.splitlines()):
+        for offset, row in enumerate(body.split("\n")):
             calls = [c for c in _CALL.findall(row) if c.split(".")[0].strip() not in {"function", "returns"}]
             if offset == 0:
                 continue
