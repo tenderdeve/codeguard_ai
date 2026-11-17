@@ -1460,6 +1460,92 @@ prompt = "p"
 }
 
 #[tokio::test]
+async fn no_run_file_on_disk_holds_a_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "disk"
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "worker"
+[prompts]
+talk = "Talk."
+read = "Read."
+list = "List the items."
+report = "Report."
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "talk"
+[[phases]]
+kind = "prompt"
+seat = "b"
+prompt = "read"
+[[phases]]
+kind = "ledger"
+seat = "a"
+prompt = "list"
+required = ["title"]
+[[phases]]
+kind = "report"
+seat = "a"
+prompt = "report"
+output = "result.md"
+"#,
+        dir.path(),
+    );
+    let ledger = r#"{"items": [{"id": "A1", "title": "key disk-secret-77 leaked"}]}"#;
+    let read = json!({"op": "room", "calls": [{"name": "room_read", "arguments": {"since": 0}}]});
+    let scripts = BTreeMap::from([
+        (
+            "a",
+            json!([
+                rule("Talk", post("post", &[], "my key is disk-secret-77")),
+                rule("List", echo(ledger)),
+                rule("Report", echo("A1: disk-secret-77 in the report")),
+            ]),
+        ),
+        ("b", json!([rule("Read", read)])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let mut opts = options(dir.path());
+    opts.secrets = vec!["disk-secret-77".into()];
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&run_dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("disk-secret-77"),
+            "{}: {text}",
+            path.display()
+        );
+        if path.extension().is_some_and(|e| e == "json") && !text.trim().is_empty() {
+            serde_json::from_str::<Value>(&text).unwrap();
+        }
+        seen += 1;
+    }
+    assert!(seen >= 6, "{seen} files");
+    let report = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
+    assert_eq!(report, "A1: [REDACTED] in the report");
+    let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
+    assert!(room.contains("my key is [REDACTED]"), "{room}");
+    for line in room.lines() {
+        serde_json::from_str::<Value>(line).unwrap();
+    }
+    let b = std::fs::read_to_string(run_dir.join("acp-b.jsonl")).unwrap();
+    assert!(b.contains("my key is [REDACTED]"), "{b}");
+}
+
+#[tokio::test]
 async fn extra_run_secrets_are_redacted_outside_launch_templates_too() {
     let dir = tempfile::tempdir().unwrap();
     let mut pb = Playbook::parse(

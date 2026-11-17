@@ -188,6 +188,7 @@ pub async fn run(
     let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
     let tel = Telemetry::open(&dir, opts.echo).map_err(setup)?;
+    room.set_redactor(Arc::new(tel.json_redactor()));
     let verifiers = pb.rules.verifiers(Some(&opts.workspace));
     let check = verifiers.clone();
     room.set_rules(hive_room::Rules {
@@ -1067,7 +1068,9 @@ impl Episode<'_> {
             return Ok(());
         };
         history::finalize(&mut state.entries, &state.spec);
-        let text = serde_json::to_string_pretty(&state.entries).unwrap_or_default();
+        let mut saved = Value::Array(state.entries.clone());
+        self.tel.redact_json(&mut saved);
+        let text = serde_json::to_string_pretty(&saved).unwrap_or_default();
         std::fs::write(self.dir.join(&state.file), &text)
             .map_err(|e| format!("{}: {e}", state.file))?;
         let mut vars = lock(&self.vars);
@@ -1558,7 +1561,7 @@ impl Episode<'_> {
         let text = self.turn(id, &seat, &prompt).await.text;
         let output = phase.output.as_deref().unwrap_or("report.md");
         let path = self.dir.join(output);
-        std::fs::write(&path, &text).map_err(|e| format!("{output}: {e}"))?;
+        std::fs::write(&path, self.tel.redact(&text)).map_err(|e| format!("{output}: {e}"))?;
         self.tel.event(
             id,
             Some(&seat),
@@ -1621,7 +1624,8 @@ impl Episode<'_> {
         let prompt = self.render(phase.fix_prompt.as_deref().unwrap_or_default(), &ctx);
         let fix = self.turn(id, &seat, &prompt).await.text;
         let full = format!("{text}\n\n{fix}");
-        std::fs::write(&path, &full).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, self.tel.redact(&full))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let left = ledger::gaps(&entries, &fix, &spec, &check);
         self.tel
             .event(id, Some(&seat), "recheck", json!({"gaps": left}));
