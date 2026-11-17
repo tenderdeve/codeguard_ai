@@ -18,7 +18,7 @@ import urllib.request
 
 PLAYBOOK = "desk-review"
 TOOLS = {"playbook_list", "playbook_validate", "run_start", "run_status", "run_events"}
-TOOLS |= {"run_result", "run_cancel"}
+TOOLS |= {"run_result", "run_cancel", "run_resume", "run_replay"}
 
 
 class Smoke:
@@ -61,7 +61,7 @@ def offline_checks(smoke: Smoke) -> None:
     smoke.check("no bearer -> 401", status == 401, f"HTTP {status}")
 
     names = {t["name"] for t in smoke.rpc("tools/list", {}).get("tools", [])}
-    smoke.check("tools/list = 7 hive tools", names == TOOLS, ", ".join(sorted(names)))
+    smoke.check(f"tools/list = {len(TOOLS)} hive tools", names == TOOLS, ", ".join(sorted(names)))
 
     _, text = smoke.tool("playbook_list", {})
     entry = next((p for p in json.loads(text) if p.get("name") == PLAYBOOK), {})
