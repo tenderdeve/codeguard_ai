@@ -1423,6 +1423,42 @@ prompt = "p"
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn the_run_directory_is_private_to_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "private"
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    fake_seats(
+        &mut pb,
+        dir.path(),
+        &BTreeMap::from([("a", json!([rule("hi", echo("ok"))]))]),
+    );
+    let mut opts = options(dir.path());
+    opts.run_dir = dir.path().join("out/nested/run");
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let mode = std::fs::metadata(&run_dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+}
+
 #[tokio::test]
 async fn extra_run_secrets_are_redacted_outside_launch_templates_too() {
     let dir = tempfile::tempdir().unwrap();
