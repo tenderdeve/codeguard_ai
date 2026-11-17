@@ -39,6 +39,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 CHECKLIST = HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist.md"
+sys.path.insert(0, str(HERE.parents[1] / "backend"))
+from mcp_bridge import precedent_filter
+
 RUNS = HERE / "runs"
 FACETS = HERE / "facets.toml"
 EXPORTS = HERE / "exports"
@@ -451,6 +454,14 @@ def preflight(
 ) -> list[tuple[str, bool, str]]:
     checks: list[tuple[str, bool, str]] = []
     blind = incident.get("blind", {})
+    withheld = blind.get("precedent_exclude", [])
+    checks.append(
+        (
+            "incident lists the precedents to withhold",
+            bool(withheld),
+            ", ".join(withheld) or "set blind.precedent_exclude to the protocol's slug",
+        )
+    )
 
     checks += export_checks(incident, target)
 
@@ -489,53 +500,8 @@ def preflight(
             )
         )
 
-    secret = os.environ.get("PRECEDENT_SERVICE_SECRET", "")
-    service = os.environ.get(
-        "PRECEDENT_SERVICE_URL", "http://127.0.0.1:8000/internal/precedents/match"
-    )
-    for ext_id in blind.get("precedent_exclude", []):
-        probe_q = (
-            blind.get("precedent_probe")
-            or f"{incident['task']['protocol']} exploit: {incident.get('bug_class', '')}"
-        )
-        try:
-            raw = _http(
-                "POST",
-                service,
-                {"hypothesis": probe_q, "top_k": 25, "min_score": 0},
-                {"X-Claim-Secret": secret},
-            )
-            names = [
-                m.get("name")
-                for m in raw.get("matches", [])
-                if m.get("external_id") == ext_id
-            ]
-        except Exception as exc:  # noqa: BLE001
-            checks.append(
-                (f"precedent withheld: {ext_id}", False, f"precedent service: {exc}")
-            )
-            continue
-        if not names:
-            checks.append(
-                (
-                    f"precedent withheld: {ext_id}",
-                    False,
-                    "probe does not retrieve it unfiltered — fix blind.precedent_probe so the check means something",
-                )
-            )
-            continue
-        _, via_bridge = bridge_call(
-            "match_historical_exploits",
-            {"hypothesis": probe_q, "top_k": 25, "min_score": 0},
-        )
-        leaked = any(f"{n} [" in via_bridge for n in names)
-        checks.append(
-            (
-                f"precedent withheld: {ext_id}",
-                not leaked,
-                f"corpus has {names[0]!r}; via bridge {'LEAKS' if leaked else 'withheld'}",
-            )
-        )
+    if withheld:
+        checks.append(precedent_check(incident, target))
 
     leaks = held_out_leaks(all_incidents())
     checks.append(
@@ -572,6 +538,63 @@ def preflight(
         )
     checks += sandbox_checks(incident, target)
     return checks
+
+
+def probe_anchor(target: Path) -> str | None:
+    """Any function in the target, to anchor the preflight precedent probe."""
+    for path in sorted(target.rglob("*.sol")):
+        rel = path.relative_to(target)
+        if set(rel.parts) & {"lib", "node_modules", "out", "cache", "test"}:
+            continue
+        found = re.search(r"\bfunction\s+([A-Za-z_]\w*)\s*\(", path.read_text(errors="replace"))
+        if found:
+            return f"{rel.as_posix()}:{found.group(1)}"
+    return None
+
+
+def precedent_check(incident: dict, target: Path) -> tuple[str, bool, str]:
+    """The bridge withholds every corpus hit naming a withheld term, checked with a
+    probe that retrieves the incident from the unfiltered service."""
+    blind = incident["blind"]
+    withheld = blind["precedent_exclude"]
+    name = f"precedents withheld: {', '.join(withheld)}"
+    probe_q = (
+        blind.get("precedent_probe")
+        or f"{incident['task']['protocol']} exploit: {incident.get('bug_class', '')}"
+    )
+    service = os.environ.get(
+        "PRECEDENT_SERVICE_URL", "http://127.0.0.1:8000/internal/precedents/match"
+    )
+    try:
+        raw = _http(
+            "POST",
+            service,
+            {"hypothesis": probe_q, "top_k": 25, "min_score": 0},
+            {"X-Claim-Secret": os.environ.get("PRECEDENT_SERVICE_SECRET", "")},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return name, False, f"precedent service: {exc}"
+    in_corpus = [
+        m.get("name") for m in raw.get("matches", []) if precedent_filter.withheld_by(m, withheld)
+    ]
+    if not in_corpus and blind.get("precedent_probe"):
+        return (
+            name,
+            False,
+            "probe does not retrieve it unfiltered — fix blind.precedent_probe so the check means something",
+        )
+    anchor = probe_anchor(target)
+    if anchor is None:
+        return name, False, "no Solidity function in the target to anchor the probe"
+    err, via_bridge = bridge_call(
+        "match_historical_exploits",
+        {"anchor": anchor, "hypothesis": probe_q, "top_k": 25, "min_score": 0},
+    )
+    if err:
+        return name, False, f"bridge refused the probe: {via_bridge[:80]}"
+    leaked = precedent_filter.mentions(via_bridge, withheld)
+    seen = f"corpus has {len(in_corpus)} (e.g. {in_corpus[0]!r})" if in_corpus else "probe retrieves none"
+    return name, not leaked, f"{seen}; via bridge {'LEAKS ' + ', '.join(leaked) if leaked else 'withheld'}"
 
 
 def export_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
