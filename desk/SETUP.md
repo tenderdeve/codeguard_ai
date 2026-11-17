@@ -45,8 +45,8 @@ run, copy the target there (e.g. `rsync -a --exclude .git --exclude audit-report
 ~/Work/targets/<name>/ ~/Work/hive-targets/<name>/`) and point the bridge's `AUDIT_MCP_ROOT` at
 the same copy. Never put held-out material, prior reports or run outputs there.
 
-Build hive-harness at the rev pinned in `desk/start-hive-serve.sh` (`03896a9`):
-`cd ~/Work/hive-harness && git checkout 03896a9 && cargo build --release -p hive-cli`.
+Build hive-harness at the rev pinned in `desk/start-hive-serve.sh` (`5a0403e`):
+`cd ~/Work/hive-harness && git checkout 5a0403e && cargo build --release -p hive-cli`.
 
 Token, once (appended to the desk env file, never printed), then start and smoke-test:
 ```

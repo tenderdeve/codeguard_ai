@@ -4,7 +4,7 @@ set -euo pipefail
 { set +x; } 2>/dev/null
 umask 077
 
-HIVE_REV="03896a9"
+HIVE_REV="5a0403e"
 HIVE_BIN="${HIVE_BIN:-$HOME/Work/hive-harness/target/release/hive}"
 DESK_ENV_FILE="${DESK_ENV_FILE:-$HOME/Work/.codeguard-desk.env}"
 HIVE_WORKSPACE_ROOT="${HIVE_WORKSPACE_ROOT:-$HOME/Work/hive-targets}"

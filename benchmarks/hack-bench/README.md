@@ -127,13 +127,13 @@ The harness strips the attribution comments before a seat sees a card.
 
 It needs a harness with var files, templated `mcp`, `card_files`, `when` flags, `"@null"`
 and `hive --version`; the pinned harness is hive-harness `main` at
-`03896a980257294ca2a5441d556ae1ccde013728` (judging and `quote_required` merged), which both arms use:
+`5a0403e794f6f9e5e8586e6aa44f17ad57adc830` (judging and `quote_required` merged), which both arms use:
 
 ```bash
 cargo build -p hive-cli --manifest-path $HIVE_HARNESS/Cargo.toml
 python3 hive_rs.py incidents/<id>.toml --dry-run       # hive validate + dry-run, no agents
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=03896a980257294ca2a5441d556ae1ccde013728 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
+HIVE_REV=5a0403e794f6f9e5e8586e6aa44f17ad57adc830 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
 ```
 
 `hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
@@ -188,7 +188,7 @@ knobs; a drift test keeps the shared sections equal to arm A.
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --judged --falsify --appeal --judge --dry-run
-HIVE_REV=03896a980257294ca2a5441d556ae1ccde013728 \
+HIVE_REV=5a0403e794f6f9e5e8586e6aa44f17ad57adc830 \
   python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
 ```
 
