@@ -303,32 +303,52 @@ def tool_list_contracts(args: dict[str, Any]) -> str:
     )
 
 
+def source_lines(text: str) -> list[str]:
+    """Lines as the harness counts them: split on newline, trailing CR dropped."""
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    return [line.removesuffix("\r") for line in lines]
+
+
 def tool_read_file(args: dict[str, Any]) -> str:
-    """Read a source file from the audited repo, by its path relative to the repo root."""
-    rel = (args.get("path") or "").strip()
-    if not rel:
+    """Read a source file from the audited repo, each line prefixed by its number."""
+    asked = (args.get("path") or "").strip()
+    if not asked:
         raise ToolError("path is required — e.g. src/VulnBank.sol (see list_contracts).")
-    target = _resolve_readable(rel)
+    target = _resolve_readable(asked)
     if not target.is_file():
-        raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
-    lines = target.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+        raise ToolError(f"Not a file: {asked}. Call list_contracts to see what's available.")
+    rel = target.relative_to(_repo_root()).as_posix()
+    lines = source_lines(target.read_bytes().decode("utf-8", errors="replace"))
+    total = len(lines)
+    if not total:
+        return f"// {rel} (empty file)"
     start = max(int(args.get("start_line") or 1), 1)
-    if start > len(lines) and lines:
-        raise ToolError(f"{rel} has {len(lines)} lines; start_line {start} is past the end.")
+    if start > total:
+        raise ToolError(f"{rel} has {total} lines; start_line {start} is past the end.")
+    last = min(int(args.get("end_line") or total), total)
+    if last < start:
+        raise ToolError(f"end_line {last} is before start_line {start}.")
+    width = len(str(total))
     page: list[str] = []
     size = 0
-    end = start - 1
-    for line in lines[start - 1 :]:
-        if page and size + len(line) > MAX_OUTPUT_CHARS:
+    for number in range(start, last + 1):
+        row = f"{number:>{width}}| {lines[number - 1]}\n"
+        if page and size + len(row) > MAX_OUTPUT_CHARS:
             break
-        page.append(line)
-        size += len(line)
-        end += 1
-    header = f"// {rel}" + (f" (lines {start}-{end} of {len(lines)})" if start > 1 or end < len(lines) else "")
+        page.append(row)
+        size += len(row)
+    end = start + len(page) - 1
+    header = (
+        f"// {rel} (lines {start}-{end} of {total}; cite as {rel}:<n> with n from the "
+        "left column, quote the code after the '| ')"
+    )
+    more = f" end_line={last}" if last < total else ""
     footer = (
-        f"\n... [lines {end + 1}-{len(lines)} not shown: call read_file with "
-        f"path={rel!r} start_line={end + 1}]"
-        if end < len(lines)
+        f"... [lines {end + 1}-{last} not shown: call read_file with "
+        f"path={rel!r} start_line={end + 1}{more}]"
+        if end < last
         else ""
     )
     return f"{header}\n{''.join(page)}{footer}"
@@ -990,8 +1010,9 @@ TOOLS: list[dict[str, Any]] = [
         "name": "read_file",
         "description": (
             "Read a source file from the audited repository by its path relative to the "
-            "repo root (e.g. src/VulnBank.sol). Use list_contracts to find paths. This is "
-            "how you inspect the code to find vulnerabilities."
+            "repo root (e.g. src/VulnBank.sol). Use list_contracts to find paths. Every "
+            "line comes prefixed with its 1-based number and '| '; the header names the "
+            "path to cite, the lines shown and the file's total."
         ),
         "inputSchema": {
             "type": "object",
@@ -1000,6 +1021,10 @@ TOOLS: list[dict[str, Any]] = [
                 "start_line": {
                     "type": "integer",
                     "description": "1-based line to start from; long files are paged and the reply names the next start_line",
+                },
+                "end_line": {
+                    "type": "integer",
+                    "description": "Optional 1-based last line to show (inclusive); default the end of the file",
                 },
             },
             "required": ["path"],
