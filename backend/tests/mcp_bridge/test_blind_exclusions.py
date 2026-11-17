@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -142,6 +143,38 @@ def test_slug_exclusion_drops_metadata_and_text_hits(monkeypatch, capsys):
     log = capsys.readouterr().out
     assert "precedents withheld 2 (metadata 1, text 1)" in log
     assert "resupply" not in log.lower()
+
+
+@pytest.mark.usefixtures("repo")
+@pytest.mark.parametrize(
+    "anchor",
+    ["", "   ", "Pair", "swap", "Pair.", "Pair.withdraw", "Router.swap", "src/Pair.sol:mint"],
+)
+def test_precedent_lookup_without_a_code_anchor_is_refused(monkeypatch, anchor):
+    sent = _capture_precedent_call(monkeypatch, MATCHES)
+    with pytest.raises(server.ToolError, match="anchor|Anchor"):
+        server.tool_match_historical_exploits({"anchor": anchor, "hypothesis": "oracle"})
+    assert sent == []
+
+
+@pytest.mark.usefixtures("repo")
+@pytest.mark.parametrize("anchor", ["Pair.swap", "src/Pair.sol:swap", "./src/Pair.sol:swap"])
+def test_precedent_lookup_accepts_contract_or_file_anchor(monkeypatch, anchor):
+    _capture_precedent_call(monkeypatch, MATCHES)
+    out = server.tool_match_historical_exploits({"anchor": anchor, "hypothesis": "oracle"})
+    assert "Rikkei" in out
+
+
+@pytest.mark.usefixtures("repo")
+def test_precedent_anchor_in_withheld_file_is_refused(monkeypatch):
+    monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "audits/")
+    (Path(server._repo_root()) / "audits" / "Prior.sol").write_text(
+        "contract PriorAuditNote { function leak() external {} }"
+    )
+    with pytest.raises(server.ToolError, match="withheld|not a function"):
+        server.tool_match_historical_exploits({"anchor": "PriorAuditNote.leak", "hypothesis": "x"})
+    with pytest.raises(server.ToolError, match="withheld"):
+        server.tool_match_historical_exploits({"anchor": "audits/Prior.sol:leak", "hypothesis": "x"})
 
 
 def test_forge_refused_while_withheld_files_are_in_the_repo(repo, monkeypatch):
