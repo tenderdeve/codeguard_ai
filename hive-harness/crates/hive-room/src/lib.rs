@@ -7,6 +7,6 @@ mod server;
 
 pub use room::{
     Concession, Event, Evidence, EvidenceCheck, MAX_BODY, PAGE_CHARS, POST_KINDS, PUBLIC_KINDS,
-    Phase, PostExtra, Room, Rules, normalize_target, render, same_target,
+    Phase, PostExtra, Redactor, Room, Rules, normalize_target, render, same_target,
 };
 pub use server::{RoomServer, SeatId, call_tool, router, tools};
