@@ -7,13 +7,13 @@ from typing import Any
 
 import pytest
 
-from mcp_bridge import server
+from mcp_bridge import precedent_filter, server
 
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     (tmp_path / "src").mkdir()
-    (tmp_path / "src" / "Pair.sol").write_text("contract Pair {}")
+    (tmp_path / "src" / "Pair.sol").write_text("contract Pair { function swap() external {} }")
     (tmp_path / "audits").mkdir()
     (tmp_path / "audits" / "Prior.sol").write_text("contract PriorAuditNote {}")
     (tmp_path / "audits" / "report.pdf").write_text("%PDF answer key")
@@ -64,7 +64,7 @@ def test_directory_pattern_does_not_match_file_name(repo, monkeypatch):
 def test_precedent_path_argument_honours_exclude(monkeypatch):
     monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "audits/")
     with pytest.raises(server.ToolError, match="withheld"):
-        server.tool_match_historical_exploits({"path": "audits/Prior.sol"})
+        server.tool_match_historical_exploits({"anchor": "Pair.swap", "path": "audits/Prior.sol"})
 
 
 class _FakeResponse:
@@ -96,13 +96,29 @@ MATCHES = [
     {"name": "ResupplyFi", "external_id": "2025-06-resupplyfi", "score": 0.86},
     {"name": "Rikkei", "external_id": "2022-04-rikkei", "score": 0.78},
 ]
+PROBE = {"anchor": "Pair.swap", "hypothesis": "oracle manipulation"}
+LOOKALIKES = [
+    {
+        "name": "Resupply Fi",
+        "hack_id": "defi_hacklabs:2025-06-resupplyfi",
+        "source_url": "https://github.com/SunWeb3Sec/DeFiHackLabs/blob/main/src/test/2025-06/ResupplyFi_exp.sol",
+        "score": 0.9,
+    },
+    {
+        "name": "Vault Donation",
+        "external_id": "2025-07-donation",
+        "root_cause": "Copycat of the Resupply share-price inflation.",
+        "score": 0.8,
+    },
+    {"name": "Rikkei", "external_id": "2022-04-rikkei", "one_liner": "Oracle reset.", "score": 0.7},
+]
 
 
 @pytest.mark.usefixtures("repo")
 def test_precedent_exclude_is_sent_and_enforced(monkeypatch):
     monkeypatch.setenv("AUDIT_PRECEDENT_EXCLUDE", "2025-06-resupplyfi")
     sent = _capture_precedent_call(monkeypatch, MATCHES)
-    out = server.tool_match_historical_exploits({"hypothesis": "oracle manipulation"})
+    out = server.tool_match_historical_exploits(PROBE)
     assert sent[0]["exclude_external_ids"] == ["2025-06-resupplyfi"]
     assert "ResupplyFi" not in out
     assert "Rikkei" in out
@@ -111,9 +127,21 @@ def test_precedent_exclude_is_sent_and_enforced(monkeypatch):
 @pytest.mark.usefixtures("repo")
 def test_precedent_without_exclude_is_unchanged(monkeypatch):
     sent = _capture_precedent_call(monkeypatch, MATCHES)
-    out = server.tool_match_historical_exploits({"hypothesis": "oracle manipulation"})
+    out = server.tool_match_historical_exploits(PROBE)
     assert "exclude_external_ids" not in sent[0]
     assert "ResupplyFi" in out
+
+
+@pytest.mark.usefixtures("repo")
+def test_slug_exclusion_drops_metadata_and_text_hits(monkeypatch, capsys):
+    monkeypatch.setenv("AUDIT_PRECEDENT_EXCLUDE", "resupply")
+    _capture_precedent_call(monkeypatch, LOOKALIKES)
+    out = server.tool_match_historical_exploits(PROBE)
+    assert "match_count: 1" in out and "Rikkei" in out
+    assert "resupply" not in out.lower()
+    log = capsys.readouterr().out
+    assert "precedents withheld 2 (metadata 1, text 1)" in log
+    assert "resupply" not in log.lower()
 
 
 def test_forge_refused_while_withheld_files_are_in_the_repo(repo, monkeypatch):
@@ -131,3 +159,19 @@ def test_forge_refused_while_withheld_files_are_in_the_repo(repo, monkeypatch):
     monkeypatch.setattr(server.shutil, "which", lambda _b: None)
     with pytest.raises(server.ToolError, match="not on PATH"):
         server._run(["forge", "test"])
+
+
+@pytest.mark.parametrize(
+    ("text", "named"),
+    [
+        ("src/test/2025-07/SuperRare_exp.sol", ["superrare"]),
+        ("Super Rare staking drained", ["superrare"]),
+        ("defi_hacklabs:2025-07-superrare", ["superrare"]),
+        ("MORPHO blue market", ["morpho"]),
+        ("polymorphous proxy", []),
+        ("Isilon vault", []),
+        ("Silo Finance", ["silo"]),
+    ],
+)
+def test_withheld_terms_match_slugs_ids_and_spacing(text, named):
+    assert precedent_filter.mentions(text, ["superrare", "morpho", "silo"]) == named

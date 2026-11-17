@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from mcp_bridge import call_trace
+from mcp_bridge import call_trace, precedent_filter
 
 # Matches the version OpenCompany's client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
@@ -70,7 +70,7 @@ PRECEDENT_SERVICE_SECRET = os.environ.get("PRECEDENT_SERVICE_SECRET", "")
 PRECEDENT_TIMEOUT_SECS = 20
 
 # AUDIT_MCP_EXCLUDE="audits/,disclosures/,*.pdf"   repo paths withheld from seats
-# AUDIT_PRECEDENT_EXCLUDE="2025-06-resupplyfi"      corpus external_ids withheld
+# AUDIT_PRECEDENT_EXCLUDE="resupply,2025-06-resupplyfi"  precedents withheld (see precedent_filter)
 # "dir/" withholds that directory at any depth; other patterns are fnmatch globs
 # tested against the repo-relative path and the bare file name.
 
@@ -351,6 +351,25 @@ def tool_read_file(args: dict[str, Any]) -> str:
     return f"{header}\n{''.join(page)}{footer}"
 
 
+def _drop_withheld(matches: list[dict[str, Any]], withheld: list[str]) -> list[dict[str, Any]]:
+    kept, dropped = [], {"metadata": 0, "text": 0}
+    for match in matches:
+        reason = precedent_filter.withheld_by(match, withheld) if withheld else None
+        if reason:
+            dropped[reason] += 1
+        else:
+            kept.append(match)
+    if withheld:
+        returned = ", ".join(str(m.get("hack_id") or m.get("external_id") or "?") for m in kept)
+        print(
+            f"[audit-mcp] precedents withheld {sum(dropped.values())} "
+            f"(metadata {dropped['metadata']}, text {dropped['text']}); "
+            f"returned: {returned or 'none'}",
+            flush=True,
+        )
+    return kept
+
+
 def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     """Match a contract (or snippet) against the historical-exploit corpus.
 
@@ -381,9 +400,9 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     }
     if args.get("min_score") is not None:
         payload["min_score"] = float(args["min_score"])
-    withheld = set(_csv_env("AUDIT_PRECEDENT_EXCLUDE"))
+    withheld = sorted(set(_csv_env("AUDIT_PRECEDENT_EXCLUDE")))
     if withheld:
-        payload["exclude_external_ids"] = sorted(withheld)
+        payload["exclude_external_ids"] = withheld
 
     req = urllib.request.Request(
         PRECEDENT_SERVICE_URL,
@@ -407,7 +426,7 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     except (ValueError, json.JSONDecodeError) as exc:
         return f"Precedent service returned an unreadable response ({exc}). Proceed without it."
 
-    matches = [m for m in (body.get("matches") or []) if m.get("external_id") not in withheld]
+    matches = _drop_withheld(body.get("matches") or [], withheld)
     if not matches:
         return "No historical-exploit precedents matched above the similarity threshold."
 
