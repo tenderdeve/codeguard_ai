@@ -1442,12 +1442,22 @@ async fn a_client_may_never_set_a_server_var_even_when_client_vars_lists_it() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn a_missing_or_shared_server_var_file_stops_the_server_from_starting() {
+async fn a_missing_shared_or_short_valued_server_var_file_stops_the_server_from_starting() {
     let fx = Fixture::new();
     let shared = fx.path("shared.toml");
     write_mode(&shared, "bridge_bearer = \"x\"\n", 0o644);
     let missing = fx.path("missing.toml");
-    for (file, needle) in [(&shared, "chmod 600"), (&missing, "missing.toml")] {
+    let short = fx.path("short.toml");
+    write_mode(
+        &short,
+        "bridge_bearer = \"long-enough-1\"\nregion = \"result\"\n",
+        0o600,
+    );
+    for (file, needle) in [
+        (&shared, "chmod 600"),
+        (&missing, "missing.toml"),
+        (&short, "server var region is shorter than 8 characters"),
+    ] {
         let mut config = fx.config(1);
         config.var_files = vec![file.clone()];
         match HiveServer::bind(config, listen()).await {

@@ -99,25 +99,85 @@ fn run_file(dir: &Path, name: &str) -> Option<PathBuf> {
     plain.then(|| dir.join(name)).filter(|p| plain_file(p))
 }
 
-/// Every string in `vars` (inside tables too) except empty ones, flag words
-/// and numbers, which a var file also yields for `true` or `3`.
-fn secret_values(vars: &BTreeMap<String, Value>) -> Vec<String> {
-    fn walk(value: &Value, out: &mut Vec<String>) {
-        match value {
-            Value::String(s) => {
-                let word = s.trim().to_ascii_lowercase();
-                let flag = ["true", "false", "yes", "no", "on", "off"].contains(&word.as_str());
-                if !word.is_empty() && !flag && word.parse::<f64>().is_err() {
-                    out.push(s.clone());
-                }
+/// Shortest string value a server var file may hold.
+const MIN_SECRET_CHARS: usize = 8;
+
+/// The run secrets for a server var file's string values: each value plus
+/// its base64 (standard and URL-safe, padded or not), lowercase hex,
+/// percent-encoded and JSON-escaped forms. Empty values are skipped; one
+/// shorter than [`MIN_SECRET_CHARS`] is refused by name.
+fn secret_values(strings: &[(String, String)]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for (key, value) in strings {
+        if value.is_empty() {
+            continue;
+        }
+        if value.chars().count() < MIN_SECRET_CHARS {
+            return Err(format!(
+                "server var {key} is shorter than {MIN_SECRET_CHARS} characters; every \
+                 string in a server var file is a secret redacted wherever it appears, \
+                 so put plain settings in the playbook's [vars] instead"
+            ));
+        }
+        for form in encodings(value) {
+            if !out.contains(&form) {
+                out.push(form);
             }
-            Value::Object(map) => map.values().for_each(|v| walk(v, out)),
-            Value::Array(items) => items.iter().for_each(|v| walk(v, out)),
-            _ => {}
         }
     }
-    let mut out = Vec::new();
-    vars.values().for_each(|v| walk(v, &mut out));
+    Ok(out)
+}
+
+fn encodings(value: &str) -> Vec<String> {
+    const STD: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const URL: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let bytes = value.as_bytes();
+    let std = base64(bytes, STD);
+    let url = base64(bytes, URL);
+    let hex: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let percent: String = bytes
+        .iter()
+        .map(|&b| {
+            if b.is_ascii_alphanumeric() || b"-._~".contains(&b) {
+                char::from(b).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect();
+    let json = serde_json::to_string(value).unwrap_or_default();
+    let json = json
+        .strip_prefix('"')
+        .and_then(|j| j.strip_suffix('"'))
+        .unwrap_or(value)
+        .to_string();
+    vec![
+        value.to_string(),
+        std.trim_end_matches('=').to_string(),
+        url.trim_end_matches('=').to_string(),
+        std,
+        url,
+        hex,
+        percent,
+        json,
+    ]
+}
+
+fn base64(bytes: &[u8], alphabet: &[u8; 64]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, &b)| acc | (u32::from(b) << (16 - 8 * i)));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(alphabet[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
     out
 }
 
@@ -129,13 +189,15 @@ impl Runs {
     /// Canonicalises the configured directories and indexes run directories
     /// already under `out` as finished runs.
     pub fn open(mut config: ServeConfig) -> std::io::Result<Self> {
+        let invalid = |e: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, e);
         let mut server_vars = BTreeMap::new();
+        let mut server_strings = Vec::new();
         for file in &config.var_files {
-            let vars = hive_core::load_var_file(file)
-                .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidInput, e))?;
-            server_vars.extend(vars);
+            let loaded = hive_core::read_var_file(file).map_err(invalid)?;
+            server_vars.extend(loaded.vars);
+            server_strings.extend(loaded.strings);
         }
-        let server_secrets = secret_values(&server_vars);
+        let server_secrets = secret_values(&server_strings).map_err(invalid)?;
         let mut roots = Vec::new();
         for root in &config.playbooks {
             let real = root.canonicalize().map_err(|e| {
@@ -760,21 +822,48 @@ mod tests {
         );
     }
 
+    fn strings(pairs: &[(&str, &str)]) -> Vec<(String, String)> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
     #[test]
-    fn server_secrets_skip_flags_numbers_and_empty_values() {
-        let vars: BTreeMap<String, Value> = [
-            ("token".to_string(), json!("tok-1")),
-            ("on".to_string(), json!("true")),
-            ("off".to_string(), json!("No")),
-            ("rounds".to_string(), json!("3")),
-            ("ratio".to_string(), json!("0.5")),
-            ("blank".to_string(), json!("")),
-            ("seat".to_string(), json!({"a": "seat-a-key", "b": "on"})),
-        ]
-        .into();
-        let mut found = secret_values(&vars);
-        found.sort();
-        assert_eq!(found, vec!["seat-a-key".to_string(), "tok-1".to_string()]);
+    fn server_secrets_include_their_encoded_forms() {
+        let raw = r#"srv/k+y?"é"~>>?"#;
+        let found = secret_values(&strings(&[("token", raw)])).unwrap();
+        for form in [
+            raw,
+            "c3J2L2sreT8iw6kifj4+Pw==",
+            "c3J2L2sreT8iw6kifj4+Pw",
+            "c3J2L2sreT8iw6kifj4-Pw==",
+            "c3J2L2sreT8iw6kifj4-Pw",
+            "7372762f6b2b793f22c3a9227e3e3e3f",
+            "srv%2Fk%2By%3F%22%C3%A9%22~%3E%3E%3F",
+            r#"srv/k+y?\"é\"~>>?"#,
+        ] {
+            assert!(found.iter().any(|f| f == form), "{form} missing: {found:?}");
+        }
+        let unique: std::collections::BTreeSet<&String> = found.iter().collect();
+        assert_eq!(unique.len(), found.len(), "{found:?}");
+    }
+
+    #[test]
+    fn numeric_looking_strings_are_secrets_and_empty_ones_are_skipped() {
+        let found = secret_values(&strings(&[("key", "12345678901"), ("blank", "")])).unwrap();
+        assert!(found.contains(&"12345678901".to_string()), "{found:?}");
+        assert!(!found.contains(&String::new()));
+    }
+
+    #[test]
+    fn short_server_secrets_are_refused_by_name_without_their_value() {
+        for (key, value) in [("region", "result"), ("seat.a", "NaN"), ("flag", "true")] {
+            let err = secret_values(&strings(&[(key, value)])).unwrap_err();
+            assert!(err.contains(key), "{err}");
+            assert!(err.contains("[vars]"), "{err}");
+            assert!(!err.contains(&format!("{value:?}")), "{err}");
+        }
     }
 
     #[test]
