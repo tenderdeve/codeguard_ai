@@ -340,10 +340,7 @@ def tool_read_file(args: dict[str, Any]) -> str:
         page.append(row)
         size += len(row)
     end = start + len(page) - 1
-    header = (
-        f"// {rel} (lines {start}-{end} of {total}; cite as {rel}:<n> with n from the "
-        "left column, quote the code after the '| ')"
-    )
+    header = f"// {rel} (lines {start}-{end} of {total})"
     more = f" end_line={last}" if last < total else ""
     footer = (
         f"... [lines {end + 1}-{last} not shown: call read_file with "

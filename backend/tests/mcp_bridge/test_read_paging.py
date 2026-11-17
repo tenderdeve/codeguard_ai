@@ -30,20 +30,11 @@ def test_short_file_is_returned_whole_and_numbered(repo):
     assert out.splitlines()[1:] == ["1| pragma solidity ^0.8.0;", "2| contract A {}"]
 
 
-def test_gutter_is_padded_to_the_total_line_count(repo):
-    (repo / "A.sol").write_text("".join(f"line {i}\n" for i in range(1, 1041)))
-    out = server.tool_read_file({"path": "A.sol", "start_line": 211, "end_line": 211})
-    assert out.splitlines()[1:] == [" 211| line 211"]
-
-
 def test_header_names_the_canonical_path_range_and_total(repo):
     (repo / "pkg" / "contracts").mkdir(parents=True)
-    (repo / "pkg" / "contracts" / "V.sol").write_text("a\nb\nc\nd\n")
-    out = server.tool_read_file({"path": "./pkg//contracts/V.sol", "start_line": 2, "end_line": 3})
-    header = out.splitlines()[0]
-    assert header.startswith("// pkg/contracts/V.sol (lines 2-3 of 4; cite as pkg/contracts/V.sol:<n>")
-    assert _rows(out) == [("2", "b"), ("3", "c")]
-    assert "not shown" not in out
+    (repo / "pkg" / "contracts" / "V.sol").write_text("".join(f"line {i}\n" for i in range(1, 1041)))
+    out = server.tool_read_file({"path": "./pkg//contracts/V.sol", "start_line": 211, "end_line": 212})
+    assert out.splitlines() == ["// pkg/contracts/V.sol (lines 211-212 of 1040)", " 211| line 211", " 212| line 212"]
 
 
 def test_end_line_before_start_line_is_an_error(repo):
