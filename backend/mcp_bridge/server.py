@@ -930,7 +930,7 @@ def _solidity_sources() -> list[tuple[str, str]]:
             parts = set(rel.split("/"))
             if not path.is_file() or parts & {"out", "cache", ".git", "node_modules", "artifacts"} or _is_excluded(rel):
                 continue
-            found.append((rel, path.read_text(encoding="utf-8", errors="replace")))
+            found.append((rel, path.read_bytes().decode("utf-8", errors="replace")))
         _SOURCES[key] = found
     return _SOURCES[key]
 
