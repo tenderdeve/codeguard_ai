@@ -23,4 +23,4 @@ pub use playbook::{
     SCHEMA, SeatSettings, SeatSpec, Select, ServeSection, allowed_fields,
 };
 pub use validate::{Validation, validate};
-pub use varfile::load_var_file;
+pub use varfile::{VarFile, load_var_file, read_var_file};
