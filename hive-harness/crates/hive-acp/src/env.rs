@@ -3,11 +3,13 @@ use std::collections::BTreeMap;
 /// Removed from every seat's environment: seats run on the user's own
 /// Claude/ChatGPT login, never an API key. `CLAUDECODE` is dropped so a seat
 /// spawned from inside Claude Code does not think it is nested.
+/// `HIVE_SERVE_TOKEN` is the serve-mcp bearer, which no seat may hold.
 pub const SCRUBBED_ENV: &[&str] = &[
     "ANTHROPIC_API_KEY",
     "ANTHROPIC_AUTH_TOKEN",
     "OPENAI_API_KEY",
     "CLAUDECODE",
+    "HIVE_SERVE_TOKEN",
 ];
 
 /// The environment a seat process gets: `base` minus [`SCRUBBED_ENV`], then
@@ -51,5 +53,13 @@ mod tests {
             env.keys().map(String::as_str).collect::<Vec<_>>(),
             ["CODEX_HOME", "HOME"]
         );
+    }
+
+    #[test]
+    fn the_serve_token_never_reaches_a_seat() {
+        let base = [("HIVE_SERVE_TOKEN", "server-token"), ("HOME", "/h")];
+        let extra = BTreeMap::from([("HIVE_SERVE_TOKEN".to_string(), "again".to_string())]);
+        let env = plan_env(base, &extra);
+        assert_eq!(env.keys().map(String::as_str).collect::<Vec<_>>(), ["HOME"]);
     }
 }
