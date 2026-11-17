@@ -968,7 +968,11 @@ def cmd_collect(args) -> int:
         "--run-dir",
         str(run_dir),
     ]
-    for flag, name in (("--forge", "forge-rerun.txt"), ("--events", "events.jsonl")):
+    for flag, name in (
+        ("--forge", "forge-rerun.txt"),
+        ("--events", "events.jsonl"),
+        ("--bridge-log", "bridge.log"),
+    ):
         if (run_dir / name).exists():
             cmd += [flag, str(run_dir / name)]
     if meta.get("mode") in AGENT_MODES:

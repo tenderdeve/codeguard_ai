@@ -1,8 +1,9 @@
-"""Each incident withholds its own precedents, checked by preflight."""
+"""Each incident withholds its own precedents: preflight, and the leak scan after a run."""
 
 from __future__ import annotations
 
 import copy
+import json
 import sys
 from pathlib import Path
 
@@ -11,6 +12,7 @@ import pytest
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
 
+import grade
 import run
 from mcp_bridge import precedent_filter
 
@@ -79,3 +81,47 @@ def test_precedent_check_fails_when_the_bridge_leaks(probed):
     answer(LEAKED_OUTPUT)
     _, ok, detail = run.precedent_check(resupply(), target)
     assert not ok and "LEAKS resupply" in detail
+
+
+def test_precedent_leak_scan_flags_a_planted_excluded_hit(tmp_path):
+    transcript = tmp_path / "transcript-prover.jsonl"
+    transcript.write_text(
+        json.dumps({"tool_result": "read src/ResupplyPair.sol"}) + "\n"
+        + json.dumps({"tool_result": LEAKED_OUTPUT}) + "\n"
+    )
+    bridge_log = tmp_path / "bridge.log"
+    bridge_log.write_text(
+        "[audit-mcp] repo root /targets/blind/resupply\n"
+        "[audit-mcp] precedents withheld 1 (metadata 1, text 0); returned: defi_hacklabs:2022-04-rikkei\n"
+    )
+    assert grade.precedent_leaks([transcript, bridge_log], ["resupply"]) == {
+        "resupply": {str(transcript): 1}
+    }
+    bridge_log.write_text(
+        "[audit-mcp] precedents withheld 0 (metadata 0, text 0); returned: defi_hacklabs:2025-06-resupplyfi\n"
+    )
+    assert grade.precedent_leaks([bridge_log], ["resupply"]) == {"resupply": {str(bridge_log): 1}}
+
+
+def test_score_reports_withheld_precedent_leaks(tmp_path, monkeypatch, capsys):
+    incident = tmp_path / "incident.toml"
+    incident.write_text(
+        'id = "x"\nname = "X"\n[blind]\nprecedent_exclude = ["resupply"]\n'
+        '[[vectors]]\nid = "H-1"\ntitle = "t"\nfile = "Pair"\nmechanism_any = ["oracle"]\n'
+        'min_severity = "high"\n'
+    )
+    report = tmp_path / "report.md"
+    report.write_text("# Report\n\nNo findings.\n")
+    bridge_log = tmp_path / "bridge.log"
+    bridge_log.write_text("[audit-mcp] precedents withheld 2 (metadata 1, text 1); returned: none\n")
+    argv = ["grade.py", str(incident), str(report), "--bridge-log", str(bridge_log)]
+    monkeypatch.setattr(sys, "argv", argv)
+    grade.main()
+    assert "Withheld precedents (resupply) in bridge output and seat traffic: clean" in capsys.readouterr().out
+
+    transcript = tmp_path / "transcript.jsonl"
+    transcript.write_text(json.dumps({"tool_result": LEAKED_OUTPUT}))
+    monkeypatch.setattr(sys, "argv", [*argv, "--transcripts", str(transcript)])
+    grade.main()
+    out = capsys.readouterr().out
+    assert "seat traffic: LEAKED" in out and "- 'resupply': 1 hits in 1 files" in out

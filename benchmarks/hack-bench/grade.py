@@ -25,6 +25,9 @@ import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from mcp_bridge.precedent_filter import mentions
+
 SEVERITY_RANK = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 LETTER = {"C": "critical", "H": "high", "M": "medium", "L": "low", "I": "informational"}
 SEV = r"(?:Critical|High|Medium|Low|Informational|Info|Note|Gas)"
@@ -711,6 +714,15 @@ def unmatched_serious(
     return out
 
 
+def _scanned_texts(paths: list[Path]):
+    files: list[Path] = []
+    for p in paths:
+        files += [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
+    for f in files:
+        if f.stat().st_size <= 50_000_000:
+            yield f, f.read_text(encoding="utf-8", errors="replace")
+
+
 def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]]:
     """Count leak markers per marker across event logs and seat transcripts.
 
@@ -718,17 +730,29 @@ def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]
     ``{marker: {file: count}}`` for every marker seen.
     """
     found: dict[str, dict[str, int]] = {}
-    files: list[Path] = []
-    for p in paths:
-        files += [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
-    for f in files:
-        if f.stat().st_size > 50_000_000:
-            continue
-        text = f.read_text(encoding="utf-8", errors="replace")
+    for f, text in _scanned_texts(paths):
         for m in markers:
             n = text.count(m)
             if n:
                 found.setdefault(m, {})[str(f)] = n
+    return found
+
+
+PRECEDENT_REF = re.compile(
+    r"src/test/\d{4}-\d{2}/[\w.-]+?_exp\.sol|defi_hacklabs:[\w.-]+"
+    r"|\[audit-mcp\] precedents withheld[^\n]*"
+)
+
+
+def precedent_leaks(paths: list[Path], terms: list[str]) -> dict[str, dict[str, int]]:
+    """Withheld precedents that reached the run: corpus references in seat traffic
+    and the precedent ids the bridge logged as returned. ``{term: {file: count}}``."""
+    found: dict[str, dict[str, int]] = {}
+    for f, text in _scanned_texts(paths):
+        for ref in PRECEDENT_REF.findall(text):
+            for term in mentions(ref, terms):
+                where = found.setdefault(term, {})
+                where[str(f)] = where.get(str(f), 0) + 1
     return found
 
 
@@ -738,6 +762,7 @@ def main() -> int:
     ap.add_argument("report", type=Path)
     ap.add_argument("--forge", type=Path, help="independent `forge test` transcript")
     ap.add_argument("--events", type=Path, help="desk events.jsonl for the leak scan")
+    ap.add_argument("--bridge-log", type=Path, help="bridge log for the withheld-precedent scan")
     ap.add_argument(
         "--transcripts",
         type=Path,
@@ -794,6 +819,9 @@ def main() -> int:
         p for p in args.transcripts if p.exists()
     ]
     leaks = leak_scan(scan_paths, incident.get("blind", {}).get("leak_markers", []))
+    withheld = incident.get("blind", {}).get("precedent_exclude", [])
+    precedent_paths = scan_paths + ([args.bridge_log] if args.bridge_log and args.bridge_log.exists() else [])
+    precedent_hits = precedent_leaks(precedent_paths, withheld)
     hits = sum(r.verdict == "HIT" for r in results)
 
     print(f"# {incident['name']} — {args.report.name}")
@@ -833,6 +861,13 @@ def main() -> int:
             print(
                 f"- {marker!r}: {total} hits in {len(where)} files, e.g. {next(iter(where))}"
             )
+    if precedent_paths:
+        print(
+            f"\nWithheld precedents ({', '.join(withheld) or 'none listed'}) in bridge output "
+            f"and seat traffic: {'LEAKED' if precedent_hits else 'clean'}"
+        )
+        for term, where in precedent_hits.items():
+            print(f"- {term!r}: {sum(where.values())} hits in {len(where)} files, e.g. {next(iter(where))}")
 
     if args.json:
         args.json.write_text(
@@ -845,6 +880,7 @@ def main() -> int:
                     "unmatched_critical_high": extra,
                     "unmatched_medium": extra_medium,
                     "leaks": leaks,
+                    "precedent_leaks": precedent_hits,
                     "noticed_error": noticed_error,
                 },
                 indent=2,
