@@ -2843,3 +2843,170 @@ prompt = "after"
         "{{rulings}} carries advisory rulings"
     );
 }
+
+fn ask(path: &Path) -> Value {
+    json!({"op": "permission", "toolCall": {"title": "Read", "kind": "read",
+           "rawInput": {"file_path": path}}})
+}
+
+/// Runs one seat with `permission` (unset when `None`) through three
+/// requests: inside the workspace, outside it and through a symlink out.
+async fn permission_run(permission: Option<&str>) -> (Vec<Value>, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let setting = permission
+        .map(|p| format!("permission = {p:?}\n"))
+        .unwrap_or_default();
+    let mut pb = inline(
+        &format!(
+            r#"
+schema = "hive.playbook/1"
+name = "perm"
+[[seats]]
+name = "a"
+role = "worker"
+{setting}
+[prompts]
+inside = "Ask inside"
+outside = "Ask outside"
+escape = "Ask escape"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "inside"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "outside"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "escape"
+"#
+        ),
+        dir.path(),
+    );
+    let opts = options(dir.path());
+    let ws = opts.workspace.clone();
+    std::fs::write(ws.join("in.txt"), "").unwrap();
+    std::fs::write(dir.path().join("out.txt"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("out.txt"), ws.join("link.txt")).unwrap();
+    let scripts = BTreeMap::from([(
+        "a",
+        json!([
+            rule("Ask inside", ask(&ws.join("in.txt"))),
+            rule("Ask outside", ask(&dir.path().join("out.txt"))),
+            rule("Ask escape", ask(&ws.join("link.txt"))),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let events = events(&run_dir);
+    let decisions: Vec<Value> = find(&events, "permission")
+        .into_iter()
+        .map(|e| e["fields"].clone())
+        .collect();
+    let replies: Vec<String> = find(&events, "turn")
+        .into_iter()
+        .map(|e| {
+            e["fields"]["reply"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    (decisions, replies)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_workspace_seat_may_touch_only_paths_inside_the_workspace() {
+    let (decisions, replies) = permission_run(Some("workspace")).await;
+    let shown: Vec<(&str, &str)> = decisions
+        .iter()
+        .map(|d| (d["tool"].as_str().unwrap(), d["decision"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Read", "allow"), ("Read", "reject"), ("Read", "reject")]
+    );
+    assert!(
+        decisions[0]["paths"][0]
+            .as_str()
+            .unwrap()
+            .ends_with("in.txt")
+    );
+    assert!(decisions[2]["reason"].as_str().unwrap().contains("outside"));
+    assert!(replies[0].contains("\"once\""), "{replies:?}");
+    assert!(replies[1].contains("\"no\""), "{replies:?}");
+    assert!(replies[2].contains("\"no\""), "{replies:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reject_refuses_everything_and_the_default_still_allows() {
+    let (decisions, _) = permission_run(Some("reject")).await;
+    assert!(
+        decisions.iter().all(|d| d["decision"] == "reject"),
+        "{decisions:?}"
+    );
+    assert_eq!(decisions.len(), 3);
+    let (decisions, _) = permission_run(None).await;
+    assert!(
+        decisions.iter().all(|d| d["decision"] == "allow"),
+        "{decisions:?}"
+    );
+    assert_eq!(decisions.len(), 3);
+}
+
+#[test]
+fn an_unknown_permission_is_refused_and_dry_run_shows_the_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |value: &str| {
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "perm"
+[defaults]
+permission = "workspace"
+[roles.critic]
+permission = {value:?}
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "critic"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+roles = ["worker", "critic"]
+prompt = "p"
+"#
+        )
+    };
+    let err = Playbook::parse(&text("anything"), dir.path().to_path_buf()).unwrap_err();
+    assert!(err.to_string().contains("workspace"), "{err}");
+    let pb = inline(&text("reject"), dir.path());
+    let dry = hive_core::dry_run(
+        &pb,
+        &hive_core::DryRunOptions {
+            workspace: None,
+            brief: None,
+            vars: &BTreeMap::new(),
+        },
+    );
+    let line = |seat: &str| {
+        dry.lines()
+            .find(|l| l.trim_start().starts_with(&format!("{seat} role=")))
+            .unwrap_or_else(|| panic!("{dry}"))
+            .to_string()
+    };
+    assert!(line("a").contains("permission=workspace"), "{dry}");
+    assert!(line("b").contains("permission=reject"), "{dry}");
+}

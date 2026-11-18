@@ -6,11 +6,11 @@ brief: Review the documents in this workspace: what is unclear, wrong or missing
 workspace: <workspace>
 
 seats:
-  ada role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
-  ben role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
-  cy role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
-  host role=host agent=claude model=haiku fallback=haiku turn_timeout=1200s wrap_up_timeout=300s mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
-  judge role=judge agent=claude model=opus fallback=haiku turn_timeout=1800s wrap_up_timeout=300s mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  ada role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  ben role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  cy role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  host role=host agent=claude model=haiku fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  judge role=judge agent=claude model=opus fallback=haiku turn_timeout=1800s wrap_up_timeout=300s permission=allow mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
 
 phases:
 

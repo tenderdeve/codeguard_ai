@@ -153,6 +153,29 @@ pub enum AgentPreset {
     Codex,
 }
 
+/// How a seat answers the agent's permission requests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Permission {
+    /// Approve every request.
+    #[default]
+    Allow,
+    /// Reject every request.
+    Reject,
+    /// Approve only requests whose paths all resolve inside the workspace.
+    Workspace,
+}
+
+impl Permission {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Reject => "reject",
+            Self::Workspace => "workspace",
+        }
+    }
+}
+
 /// How a seat's card reaches the agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -186,6 +209,8 @@ pub struct SeatSettings {
     pub mcp: Vec<toml::Value>,
     /// `session/new._meta`, passed through verbatim (deep-merged role, then seat).
     pub meta: Option<toml::Table>,
+    /// Answer to `session/request_permission`; default `allow`.
+    pub permission: Option<Permission>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -942,6 +967,7 @@ impl Playbook {
             card_mode: pick(&layers, |l| l.card_mode).unwrap_or(default_mode),
             turn_timeout: pick(&layers, |l| l.turn_timeout).unwrap_or(1800.0),
             wrap_up_timeout: pick(&layers, |l| l.wrap_up_timeout).unwrap_or(900.0),
+            permission: pick(&layers, |l| l.permission).unwrap_or_default(),
             env,
             mcp,
             meta: (!meta.is_empty()).then_some(Value::Object(meta)),
@@ -1030,6 +1056,7 @@ pub struct ResolvedSeat {
     pub card_mode: CardMode,
     pub turn_timeout: f64,
     pub wrap_up_timeout: f64,
+    pub permission: Permission,
     pub env: BTreeMap<String, String>,
     pub mcp: Vec<Value>,
     pub meta: Option<Value>,

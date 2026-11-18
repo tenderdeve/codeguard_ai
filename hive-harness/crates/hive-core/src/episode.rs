@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use futures::FutureExt;
 use futures::stream::{self, StreamExt};
-use hive_acp::{AcpError, Seat, SeatConfig, SessionOptions, TurnResult};
+use hive_acp::{AcpError, PermissionPolicy, Seat, SeatConfig, SessionOptions, TurnResult};
 use hive_room::{Room, RoomServer};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -20,7 +20,9 @@ use tokio_util::sync::CancellationToken;
 use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
-use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge};
+use crate::playbook::{
+    CardMode, Permission, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge,
+};
 use crate::telemetry::{GIT_REV, RUN_SCHEMA, Telemetry, rfc3339};
 use crate::template::Context;
 use crate::verify::Verifiers;
@@ -361,6 +363,11 @@ impl Episode<'_> {
         config.cancel_grace = secs(run.cancel_grace.unwrap_or(30.0));
         config.kill_grace = secs(run.kill_grace.unwrap_or(10.0));
         config.startup_timeout = secs(run.startup_timeout.unwrap_or(120.0));
+        config.permission = match s.permission {
+            Permission::Allow => PermissionPolicy::AllowOnce,
+            Permission::Reject => PermissionPolicy::Reject,
+            Permission::Workspace => PermissionPolicy::Workspace(self.opts.workspace.clone()),
+        };
         let mut mcp = vec![json!({
             "type": "http",
             "name": "room",
@@ -587,6 +594,18 @@ impl Episode<'_> {
                 None
             }
         };
+
+        for decision in seat.take_permission_decisions() {
+            let mut fields = json!({
+                "tool": decision.tool,
+                "paths": decision.paths,
+                "decision": decision.decision,
+            });
+            if let Some(reason) = decision.reason {
+                fields["reason"] = json!(reason);
+            }
+            self.tel.event(phase, Some(name), "permission", fields);
+        }
 
         let posts: Vec<String> = self
             .room
