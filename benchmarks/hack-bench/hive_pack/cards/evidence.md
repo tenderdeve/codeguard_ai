@@ -10,25 +10,27 @@ remove a claim, and conceding to it does not count.
 - Cite a location as path:line: the path exactly as read_file's header line
   (`// <path> (lines ...`) and trace_calls print it (relative to the repo root, no
   leading ./, never shortened), a colon, and a plain line number. No L prefix, no
-  #L, no line ranges. Example:
-
-      src/Example.sol:42 `uint256 elapsed = block.timestamp - startTime;`
-
+  #L, no line ranges.
 - Line numbers: read_file prints every line as `<number>| <code>`; take the number
   from that left column. trace_calls prints every line as path:line, so take it from
   there. Never count lines yourself.
-- Put the exact code of that line in backticks on the same line as the citation
-  (or on the line right after it), without the `<number>| ` prefix. Copy the code
-  as written; only whitespace may differ.
+- One quote, one citation: every quote has its own path:line immediately before
+  it, on the same line. Quoting code from two places takes two citations on two
+  lines; a quote of line 87 written after a citation of line 42 fails. Copy the
+  code without the `<number>| ` prefix; only whitespace may differ. Example:
+
+      src/Example.sol:42 `uint256 elapsed = block.timestamp - startTime;`
+      src/Example.sol:87 `if (elapsed < cooldown) revert TooEarly();`
+
 - This replaces the File.sol:L<n> shape anywhere else in your card: write
   "read: src/Example.sol:42" followed by the quoted line instead.
 
 ## Quotes: one bad quote fails the whole post
 
-- Backticks and double quotes are ONLY for code copied from within 3 lines of a
-  path:line cited next to it. The harness looks up every quoted text of 12 or more
-  characters; one that is not found there, or has no path:line next to it, fails
-  the evidence of the whole post.
+- Backticks and double quotes are ONLY for code copied from within 3 lines of the
+  path:line cited right before it. The harness looks up every quoted text of 12 or
+  more characters; one that is not found there, or has no path:line right before
+  it, fails the evidence of the whole post.
 - Name functions, variables, contracts and labels plainly, without backticks or
   quotes: write Example.settle, not a quoted name.
 - Never quote the claim you are objecting to, or another seat's words; refer to it
