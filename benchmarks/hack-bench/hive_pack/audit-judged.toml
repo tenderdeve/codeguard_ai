@@ -171,7 +171,8 @@ one claim per post, so that every claim can be followed by its label:
   - then one post (kind "post", `target` "{name}-notes") with the sections
     ## FUNCTIONS, ## CHECKED-SOUND and ## NOT REACHED, every CHECKED-SOUND line
     starting with its own label "{name}-S1", "{name}-S2", ...
-Cite every line you rely on as the evidence rule in your card says. Then reply "done"."""
+Cite every line you rely on as the evidence rule in your card says: each quote
+right after its own path:line. Then reply "done"."""
 
 coverage = """
 Before the room opens, finish your coverage. Look at the coverage table you built
