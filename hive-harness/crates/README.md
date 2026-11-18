@@ -57,8 +57,9 @@ result. Elsewhere (`env`, `vars`, prompts) `"@null"` stays a string.
     meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
 
 Variables come from `[vars]`, then `--var-file <file>` (TOML or JSON; values are
-strings, tables, or flags and numbers kept as strings; refused on unix if group or
-others can read it, so secrets never need the command line), then `--var k=v`. A table var serves per-seat lookups such as
+strings, tables, or flags and numbers kept as strings; on unix it must be a regular
+file owned by you and unreadable by group and others, checked on the open handle, so
+secrets never need the command line), then `--var k=v`. A table var serves per-seat lookups such as
 `{facet.$seat}`. String values in `mcp` entries and `env` values are templates too,
 rendered at seat launch from the globals, the seat's vars and `{name}`/`{role}`/`{model}`:
 
@@ -69,8 +70,8 @@ An unknown variable there is a validation error. Values that run-time vars (var 
 `--var`, a serve client) put into any seat's `mcp` or `env` are secrets at any length:
 all of them are registered before the first event and redacted inside string values
 (never keys or numbers, so every row stays valid JSON; longest first) in every
-`acp-*.jsonl`, `events.jsonl`, `run.json` and the run's error. Playbook `[vars]` are
-not secrets. Dry-run prints only mcp names and env keys.
+`acp-*.jsonl`, `events.jsonl`, `run.json`, `room.jsonl`, the report and ledger files
+and the run's error. Playbook `[vars]` are not secrets. Dry-run prints only mcp names and env keys.
 
 `when = "flag"` on a seat or phase (also `"{flag}"`, `"!flag"`) keeps it only when the
 variable is on (`true`, a non-zero number, or `true`/`yes`/`on`/`1`); a flag that names
@@ -173,7 +174,7 @@ start/end, per-seat turns/timeouts/cost, `report_chars`, stop reason `completed`
 suffix, and a non-empty `--run-dir` is refused. SIGINT, SIGTERM, SIGHUP or SIGQUIT
 cancels every seat, kills its process group, closes the running phase as
 `interrupted` and still writes `run.json`; a second signal kills the seats without
-waiting for them. Exit code 130.
+waiting for them. Exit code 130. On unix the run directory is created mode 0700.
 
 `run.json` is rewritten (atomically) after every turn and phase start, so it shows
 turns, cost and the open phase while a run is going.
@@ -238,20 +239,30 @@ cancels every live run and waits for its seats to close; a second kills them.
 `serve-mcp --var-file <file>` (repeatable; later files win) binds operator vars into
 every run the server starts: credentials a seat needs that no client should hold or
 choose, such as a bridge URL and bearer. Same loader and permission check as
-`hive run --var-file` (TOML or JSON; refused on unix if group or others can read
-it). Files are read once at startup; a missing, unreadable or shared file stops the
-server from starting, and edits take effect only after a restart.
+`hive run --var-file` (TOML or JSON; on unix owned by you and refused if group or
+others can read it). Files are read once at startup; a missing, unreadable or shared
+file stops the server from starting, and edits take effect only after a restart.
 
 - Precedence: playbook `[vars]` < server var files < the client's allowed `vars`.
 - A client `vars` key that names a server var is refused, by `run_start` and
   `playbook_validate`, whatever `[serve] client_vars` says.
-- Every string value in the files (inside tables too; not empty strings, flag
-  words such as `true`/`off`, or numbers) is a run secret from the first event:
-  redacted wherever it appears in `acp-*.jsonl`, `events.jsonl`, `run.json`, the
-  run's error, and in `run_status`, `run_result` and `playbook_validate` output,
-  also for runs indexed after a restart (as long as the server starts with the
-  same files). The report and ledger files on disk are agent output and are
-  redacted only in `run_result`. Keep plain settings in `[vars]`, not here.
+- Every value written as a string in the files (inside tables too, numeric-looking
+  or not; empty strings excepted) is a run secret from the first event, together
+  with its base64 (standard and URL-safe, padded or not), lowercase hex,
+  percent-encoded and JSON-escaped forms. TOML/JSON flags and numbers are not
+  secrets. A string shorter than 8 characters stops the server from starting:
+  it would redact ordinary words, so plain settings belong in the playbook's
+  `[vars]`.
+- Secrets are redacted before they reach disk in `acp-*.jsonl`, `events.jsonl`,
+  `run.json`, `room.jsonl`, the report and the ledger, and in the run's error and
+  the `run_status`, `run_result` and `playbook_validate` output, also for runs
+  indexed after a restart (when the server starts with the same files).
+- Redaction is literal: it replaces the value and the encodings above, nothing
+  else. A seat that can read a secret (through its env, a file or a prompt) can
+  still leak it in another form, for example split, reversed or re-encoded at
+  a client's request in the brief. Pass secrets as MCP headers (which the agent
+  process hands to its MCP client) rather than in `env`, where the agent's own
+  shell tools can read them.
 - `playbook_list` and `playbook_validate` treat server vars as defined.
 
 A desk bridge whose address and token stay on the server:
