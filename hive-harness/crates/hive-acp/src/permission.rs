@@ -2,7 +2,7 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// `rawInput` keys that name a file or directory the tool acts on.
 const PATH_KEYS: &[&str] = &[
@@ -26,6 +26,86 @@ const OPAQUE_KEYS: &[&str] = &["command", "cmd", "script", "code", "url"];
 /// Tool kinds whose effect no path can describe.
 const OPAQUE_KINDS: &[&str] = &["execute", "fetch"];
 
+/// How a seat answers `session/request_permission`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PermissionPolicy {
+    /// Prefer `allow_once`, else any `allow*` option, else cancel.
+    #[default]
+    AllowOnce,
+    /// Prefer `reject_once`, else any `reject*` option, else cancel.
+    Reject,
+    /// Always answer `cancelled`.
+    Cancel,
+    /// Allow when every path the request names resolves inside this
+    /// directory, otherwise reject.
+    Workspace(PathBuf),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Allow,
+    Reject,
+    Cancel,
+}
+
+impl PermissionPolicy {
+    /// Answers a request about `tool_call`, recording what was decided.
+    pub fn decide(&self, tool_call: &Value, options: &[Value]) -> (Value, PermissionDecision) {
+        let (answer, reason) = match self {
+            Self::AllowOnce => (Answer::Allow, None),
+            Self::Reject => (Answer::Reject, None),
+            Self::Cancel => (Answer::Cancel, None),
+            Self::Workspace(dir) => {
+                let checked = dir
+                    .canonicalize()
+                    .map_err(|e| format!("workspace {}: {e}", dir.display()))
+                    .and_then(|real| check_workspace(&real, tool_call));
+                match checked {
+                    Ok(()) => (Answer::Allow, None),
+                    Err(why) => (Answer::Reject, Some(why)),
+                }
+            }
+        };
+        let outcome = outcome(answer, options);
+        let decision = match (answer, outcome["outcome"].as_str()) {
+            (_, Some("cancelled")) => "cancel",
+            (Answer::Allow, _) => "allow",
+            _ => "reject",
+        };
+        let record = PermissionDecision {
+            tool: tool_label(tool_call),
+            paths: tool_paths(tool_call),
+            decision: decision.to_string(),
+            reason,
+        };
+        (outcome, record)
+    }
+}
+
+fn outcome(answer: Answer, options: &[Value]) -> Value {
+    let kind = |o: &&Value| {
+        o.get("kind")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let pick = |exact: &str, prefix: &str| {
+        options
+            .iter()
+            .find(|o| kind(o) == exact)
+            .or_else(|| options.iter().find(|o| kind(o).starts_with(prefix)))
+    };
+    let chosen = match answer {
+        Answer::Allow => pick("allow_once", "allow"),
+        Answer::Reject => pick("reject_once", "reject"),
+        Answer::Cancel => None,
+    };
+    match chosen.and_then(|o| o.get("optionId")) {
+        Some(id) => json!({"outcome": "selected", "optionId": id}),
+        None => json!({"outcome": "cancelled"}),
+    }
+}
+
 /// One answered permission request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PermissionDecision {
@@ -40,7 +120,7 @@ pub struct PermissionDecision {
 }
 
 /// The tool label of a `toolCall`.
-pub fn tool_label(tool_call: &Value) -> String {
+fn tool_label(tool_call: &Value) -> String {
     ["title", "kind"]
         .iter()
         .find_map(|k| {
@@ -55,7 +135,7 @@ pub fn tool_label(tool_call: &Value) -> String {
 
 /// The paths a `toolCall` names: every `locations[].path` and every string
 /// under a [`PATH_KEYS`] key of `rawInput`.
-pub fn tool_paths(tool_call: &Value) -> Vec<String> {
+fn tool_paths(tool_call: &Value) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let locations = tool_call
         .get("locations")
@@ -79,7 +159,7 @@ pub fn tool_paths(tool_call: &Value) -> Vec<String> {
 /// `Ok` when every path the request names resolves inside `workspace` (an
 /// already canonical directory); `Err` with the reason otherwise, including
 /// when the request runs a command, fetches, or names no path.
-pub fn check_workspace(workspace: &Path, tool_call: &Value) -> Result<(), String> {
+fn check_workspace(workspace: &Path, tool_call: &Value) -> Result<(), String> {
     let kind = tool_call.get("kind").and_then(Value::as_str).unwrap_or("");
     if OPAQUE_KINDS.contains(&kind) {
         return Err(format!("a tool of kind {kind:?} is not limited to paths"));
@@ -135,7 +215,6 @@ fn resolve(workspace: &Path, path: &str) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     fn call(raw: Value) -> Value {
         json!({"toolCallId": "t", "title": "Edit", "kind": "edit", "rawInput": raw})
