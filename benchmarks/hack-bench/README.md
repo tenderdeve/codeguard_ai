@@ -102,7 +102,9 @@ rate reverts), so HEAD cannot be graded on it.
    section; `run.py export` must report `forge build ok` (vendor unpinned deps by date).
 2. Write `incidents/<id>.toml`: vectors from the post-mortem / DeFiHackLabs PoC,
    `precedent_exclude` = the protocol slug (matches corpus ids, names, URLs and text),
-   a `precedent_probe` that retrieves it when the corpus has it.
+   a `precedent_probe` that retrieves it when the corpus has it. Without a probe
+   (silo-vaults-2025, morpho-bpa-2026: corpus ids unknown) the preflight precedent
+   check only proves that nothing withheld came back through the bridge.
 3. `run.py preflight` must pass before the first dispatch.
 
 Credibility rules: dev incidents may inform desk changes; held-out incidents never do.
