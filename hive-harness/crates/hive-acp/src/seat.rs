@@ -13,10 +13,11 @@ use tokio::task::JoinHandle;
 
 use crate::env::plan_env;
 use crate::log::FrameLog;
+use crate::permission::{PermissionDecision, check_workspace, tool_label, tool_paths};
 use crate::redact::{redact_argv, redacted};
 
 /// How a seat answers `session/request_permission`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PermissionPolicy {
     /// Prefer `allow_once`, else any `allow*` option, else cancel.
     #[default]
@@ -25,10 +26,43 @@ pub enum PermissionPolicy {
     Reject,
     /// Always answer `cancelled`.
     Cancel,
+    /// `AllowOnce` when every path the request names resolves inside this
+    /// directory (see [`check_workspace`]), otherwise `Reject`.
+    Workspace(PathBuf),
 }
 
 impl PermissionPolicy {
-    pub fn outcome(self, options: &[Value]) -> Value {
+    /// Answers a request about `tool_call`, recording what was decided.
+    pub fn decide(&self, tool_call: &Value, options: &[Value]) -> (Value, PermissionDecision) {
+        let (answer, reason) = match self {
+            Self::Workspace(dir) => {
+                let checked = dir
+                    .canonicalize()
+                    .map_err(|e| format!("workspace {}: {e}", dir.display()))
+                    .and_then(|real| check_workspace(&real, tool_call));
+                match checked {
+                    Ok(()) => (Self::AllowOnce, None),
+                    Err(why) => (Self::Reject, Some(why)),
+                }
+            }
+            other => (other.clone(), None),
+        };
+        let outcome = answer.outcome(options);
+        let decision = match (&answer, outcome["outcome"].as_str()) {
+            (_, Some("cancelled")) => "cancel",
+            (Self::AllowOnce, _) => "allow",
+            _ => "reject",
+        };
+        let record = PermissionDecision {
+            tool: tool_label(tool_call),
+            paths: tool_paths(tool_call),
+            decision: decision.to_string(),
+            reason,
+        };
+        (outcome, record)
+    }
+
+    pub fn outcome(&self, options: &[Value]) -> Value {
         let kind = |o: &&Value| {
             o.get("kind")
                 .and_then(Value::as_str)
@@ -44,7 +78,7 @@ impl PermissionPolicy {
         let chosen = match self {
             Self::AllowOnce => pick("allow_once", "allow"),
             Self::Reject => pick("reject_once", "reject"),
-            Self::Cancel => None,
+            Self::Cancel | Self::Workspace(_) => None,
         };
         match chosen.and_then(|o| o.get("optionId")) {
             Some(id) => json!({"outcome": "selected", "optionId": id}),
@@ -183,6 +217,7 @@ struct Shared {
     turn: Mutex<TurnState>,
     cost: Mutex<f64>,
     permission: PermissionPolicy,
+    decisions: Mutex<Vec<PermissionDecision>>,
     updates: Option<mpsc::UnboundedSender<SeatUpdate>>,
 }
 
@@ -312,7 +347,10 @@ impl Shared {
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": self.permission.outcome(options)}})
+            let tool_call = message.pointer("/params/toolCall").unwrap_or(&Value::Null);
+            let (outcome, decision) = self.permission.decide(tool_call, options);
+            lock(&self.decisions).push(decision);
+            json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}})
         } else {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": method}})
         };
@@ -393,6 +431,7 @@ impl Seat {
             turn: Mutex::new(TurnState::default()),
             cost: Mutex::new(0.0),
             permission: config.permission,
+            decisions: Mutex::new(Vec::new()),
             updates: config.updates,
         });
         let reader = tokio::spawn(shared.clone().read_loop(stdout));
@@ -478,6 +517,11 @@ impl Seat {
 
     pub fn pid(&self) -> i32 {
         self.pgid
+    }
+
+    /// Permission requests answered since the last call, oldest first.
+    pub fn take_permission_decisions(&self) -> Vec<PermissionDecision> {
+        std::mem::take(&mut *lock(&self.shared.decisions))
     }
 
     pub fn log_path(&self) -> &std::path::Path {

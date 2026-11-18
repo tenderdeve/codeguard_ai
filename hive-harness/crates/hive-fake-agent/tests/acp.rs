@@ -146,7 +146,7 @@ async fn permission_requests_follow_the_policy() {
         (PermissionPolicy::Cancel, json!({"outcome": "cancelled"})),
     ] {
         let mut cfg = config("p", dir.path());
-        cfg.permission = policy;
+        cfg.permission = policy.clone();
         let mut seat = Seat::start(cfg, options(dir.path())).await.unwrap();
         let turn = seat
             .prompt(&script(json!({"op": "permission"})), LONG)
@@ -156,6 +156,53 @@ async fn permission_requests_follow_the_policy() {
         assert_eq!(got["outcome"], expected, "{policy:?}");
         seat.close().await;
     }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_workspace_policy_allows_only_paths_inside_and_records_each_decision() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = dir.path().join("ws");
+    std::fs::create_dir_all(&ws).unwrap();
+    std::fs::write(ws.join("in.txt"), "").unwrap();
+    std::fs::write(dir.path().join("out.txt"), "").unwrap();
+    std::os::unix::fs::symlink(dir.path().join("out.txt"), ws.join("link.txt")).unwrap();
+    let mut cfg = config("w", dir.path());
+    cfg.permission = PermissionPolicy::Workspace(ws.clone());
+    let mut seat = Seat::start(cfg, options(&ws)).await.unwrap();
+    let cases = [
+        (ws.join("in.txt"), "once"),
+        (dir.path().join("out.txt"), "no"),
+        (ws.join("link.txt"), "no"),
+    ];
+    for (path, option) in &cases {
+        let ask = json!({"op": "permission", "toolCall": {"title": "Read", "kind": "read",
+                         "rawInput": {"file_path": path}}});
+        let turn = seat.prompt(&script(ask), LONG).await.unwrap();
+        let got: Value = serde_json::from_str(&turn.text).unwrap();
+        assert_eq!(
+            got["outcome"],
+            json!({"outcome": "selected", "optionId": option}),
+            "{}",
+            path.display()
+        );
+    }
+    let decisions = seat.take_permission_decisions();
+    let shown: Vec<(&str, &str)> = decisions
+        .iter()
+        .map(|d| (d.tool.as_str(), d.decision.as_str()))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Read", "allow"), ("Read", "reject"), ("Read", "reject")]
+    );
+    assert_eq!(
+        decisions[1].paths,
+        [dir.path().join("out.txt").display().to_string()]
+    );
+    assert!(decisions[2].reason.as_deref().unwrap().contains("outside"));
+    assert!(seat.take_permission_decisions().is_empty());
+    seat.close().await;
 }
 
 #[tokio::test]

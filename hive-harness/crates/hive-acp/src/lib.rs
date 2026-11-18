@@ -3,6 +3,7 @@
 
 mod env;
 mod log;
+mod permission;
 mod redact;
 mod seat;
 
@@ -10,6 +11,7 @@ use std::path::PathBuf;
 
 pub use env::{SCRUBBED_ENV, plan_env};
 pub use log::{FrameLog, Secrets};
+pub use permission::{PermissionDecision, check_workspace, tool_label, tool_paths};
 pub use redact::{REDACTED, redact_argv, redact_bearer, redact_value, redacted};
 pub use seat::{
     AcpError, PermissionPolicy, Seat, SeatConfig, SeatUpdate, SessionOptions, TurnResult,

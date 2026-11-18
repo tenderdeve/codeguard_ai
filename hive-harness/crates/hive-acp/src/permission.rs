@@ -1,0 +1,212 @@
+//! Deciding `session/request_permission` against a workspace.
+
+use std::path::{Component, Path, PathBuf};
+
+use serde_json::Value;
+
+/// `rawInput` keys that name a file or directory the tool acts on.
+const PATH_KEYS: &[&str] = &[
+    "path",
+    "file_path",
+    "filePath",
+    "notebook_path",
+    "abs_path",
+    "old_path",
+    "new_path",
+    "source",
+    "destination",
+    "target_file",
+    "directory",
+    "dir",
+];
+
+/// `rawInput` keys whose effect no path can describe.
+const OPAQUE_KEYS: &[&str] = &["command", "cmd", "script", "code", "url"];
+
+/// Tool kinds whose effect no path can describe.
+const OPAQUE_KINDS: &[&str] = &["execute", "fetch"];
+
+/// One answered permission request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PermissionDecision {
+    /// The tool call's title, else its kind, else `tool`.
+    pub tool: String,
+    /// Paths the request names, as given.
+    pub paths: Vec<String>,
+    /// `allow`, `reject` or `cancel`.
+    pub decision: String,
+    /// Why a workspace check rejected it.
+    pub reason: Option<String>,
+}
+
+/// The tool label of a `toolCall`.
+pub fn tool_label(tool_call: &Value) -> String {
+    ["title", "kind"]
+        .iter()
+        .find_map(|k| {
+            tool_call
+                .get(*k)
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or("tool")
+        .to_string()
+}
+
+/// The paths a `toolCall` names: every `locations[].path` and every string
+/// under a [`PATH_KEYS`] key of `rawInput`.
+pub fn tool_paths(tool_call: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let locations = tool_call
+        .get("locations")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|l| l.get("path").and_then(Value::as_str));
+    let raw = tool_call.get("rawInput").and_then(Value::as_object);
+    let inputs = raw
+        .into_iter()
+        .flat_map(|m| PATH_KEYS.iter().filter_map(move |k| m.get(*k)))
+        .filter_map(Value::as_str);
+    for path in locations.chain(inputs) {
+        if !out.iter().any(|p| p == path) {
+            out.push(path.to_string());
+        }
+    }
+    out
+}
+
+/// `Ok` when every path the request names resolves inside `workspace` (an
+/// already canonical directory); `Err` with the reason otherwise, including
+/// when the request runs a command, fetches, or names no path.
+pub fn check_workspace(workspace: &Path, tool_call: &Value) -> Result<(), String> {
+    let kind = tool_call.get("kind").and_then(Value::as_str).unwrap_or("");
+    if OPAQUE_KINDS.contains(&kind) {
+        return Err(format!("a tool of kind {kind:?} is not limited to paths"));
+    }
+    if let Some(raw) = tool_call.get("rawInput").and_then(Value::as_object)
+        && let Some(key) = OPAQUE_KEYS.iter().find(|k| raw.contains_key(**k))
+    {
+        return Err(format!("its input has {key:?}, which no path describes"));
+    }
+    let paths = tool_paths(tool_call);
+    if paths.is_empty() {
+        return Err("it names no path".into());
+    }
+    for path in &paths {
+        match resolve(workspace, path) {
+            Some(real) if real.starts_with(workspace) => {}
+            Some(_) => return Err(format!("{path} is outside the workspace")),
+            None => return Err(format!("{path} cannot be resolved")),
+        }
+    }
+    Ok(())
+}
+
+/// `path` (relative to `workspace` unless absolute) with symlinks followed.
+/// A path that does not exist yet resolves through its nearest existing
+/// ancestor; `..` or `~` in it, or a dangling link, gives `None`.
+fn resolve(workspace: &Path, path: &str) -> Option<PathBuf> {
+    if path.is_empty() || path.starts_with('~') {
+        return None;
+    }
+    let raw = Path::new(path);
+    if raw.components().any(|c| matches!(c, Component::ParentDir)) {
+        return None;
+    }
+    let full = if raw.is_absolute() {
+        raw.to_path_buf()
+    } else {
+        workspace.join(raw)
+    };
+    let mut existing = full.as_path();
+    let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
+    while std::fs::symlink_metadata(existing).is_err() {
+        rest.push(existing.file_name()?);
+        existing = existing.parent()?;
+    }
+    let mut real = existing.canonicalize().ok()?;
+    for part in rest.into_iter().rev() {
+        real.push(part);
+    }
+    Some(real)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn call(raw: Value) -> Value {
+        json!({"toolCallId": "t", "title": "Edit", "kind": "edit", "rawInput": raw})
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_paths_that_resolve_inside_the_workspace_pass() {
+        let dir = tempfile::tempdir().unwrap();
+        let ws = dir.path().join("ws");
+        std::fs::create_dir_all(ws.join("src")).unwrap();
+        std::fs::write(ws.join("src/a.rs"), "").unwrap();
+        std::fs::write(dir.path().join("secret.txt"), "").unwrap();
+        std::os::unix::fs::symlink(dir.path().join("secret.txt"), ws.join("escape")).unwrap();
+        std::os::unix::fs::symlink(dir.path(), ws.join("up")).unwrap();
+        std::os::unix::fs::symlink(ws.join("missing"), ws.join("dangling")).unwrap();
+        let ws = ws.canonicalize().unwrap();
+        let inside = ws.join("src/a.rs").display().to_string();
+        let new_file = ws.join("src/new/b.rs").display().to_string();
+        for raw in [
+            json!({"file_path": inside}),
+            json!({"file_path": new_file}),
+            json!({"path": "src/a.rs"}),
+        ] {
+            assert_eq!(check_workspace(&ws, &call(raw.clone())), Ok(()), "{raw}");
+        }
+        let located = json!({"title": "Read", "locations": [{"path": inside}]});
+        assert_eq!(check_workspace(&ws, &located), Ok(()));
+        for (raw, why) in [
+            (
+                json!({"file_path": dir.path().join("secret.txt")}),
+                "outside",
+            ),
+            (json!({"file_path": ws.join("escape")}), "outside"),
+            (json!({"file_path": ws.join("up/secret.txt")}), "outside"),
+            (json!({"file_path": ws.join("up/new.txt")}), "outside"),
+            (
+                json!({"path": "src/../../secret.txt"}),
+                "cannot be resolved",
+            ),
+            (json!({"path": "~/.ssh/id_rsa"}), "cannot be resolved"),
+            (json!({"path": "dangling"}), "cannot be resolved"),
+            (
+                json!({"file_path": inside, "new_path": "/etc/hosts"}),
+                "outside",
+            ),
+            (
+                json!({"command": "cat src/a.rs", "path": inside}),
+                "\"command\"",
+            ),
+            (json!({"pattern": "TODO"}), "names no path"),
+        ] {
+            let err = check_workspace(&ws, &call(raw.clone())).unwrap_err();
+            assert!(err.contains(why), "{raw}: {err}");
+        }
+        let shell = json!({"title": "ls", "kind": "execute", "locations": [{"path": inside}]});
+        assert!(
+            check_workspace(&ws, &shell)
+                .unwrap_err()
+                .contains("execute")
+        );
+        let mixed = json!({"locations": [{"path": inside}, {"path": "/etc/passwd"}]});
+        assert!(check_workspace(&ws, &mixed).is_err());
+    }
+
+    #[test]
+    fn labels_and_paths_come_from_the_tool_call() {
+        let tool_call = json!({"kind": "read", "locations": [{"path": "/a"}],
+                               "rawInput": {"file_path": "/a", "new_path": "/b"}});
+        assert_eq!(tool_label(&tool_call), "read");
+        assert_eq!(tool_paths(&tool_call), ["/a", "/b"]);
+        assert_eq!(tool_label(&json!({})), "tool");
+    }
+}
