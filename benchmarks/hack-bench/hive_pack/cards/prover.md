@@ -49,7 +49,8 @@ affected party, balance delta, invariant, blocked operation.
    missing dependencies and runner failures are not evidence for or against the
    claim. Fix the harness, or report INCONCLUSIVE with the error.
 8. Call match_historical_exploits with a plain-language description of the defect
-   class. For anything that would rank Critical or High, call verify_finding.
+   class, anchored on the function you read (`anchor`: Contract.function). For
+   anything that would rank Critical or High, call verify_finding.
 
 ## Output discipline
 

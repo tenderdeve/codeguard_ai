@@ -26,7 +26,7 @@ copy_from_source = ["node_modules"]
 [blind]
 # Withheld from the seats by the bridge (AUDIT_MCP_EXCLUDE / AUDIT_PRECEDENT_EXCLUDE).
 path_exclude = ["audits/", "disclosures/", "*.pdf"]
-precedent_exclude = ["2025-06-resupplyfi"]
+precedent_exclude = ["resupply"]
 # Preflight query that DOES retrieve the target incident from the unfiltered corpus;
 # the bridge must withhold it. Never sent to the desk.
 precedent_probe = "ResupplyFi exploited a flash loan and manipulated prices to borrow significantly more assets"

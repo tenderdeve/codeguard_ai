@@ -165,7 +165,7 @@ def test_seat_meta_matches_python_locked_sessions():
     assert prover == ["mcp__codeguard__generate_report"]
 
 
-REWORDED = {"reviewer-math.md"}
+REWORDED = {"reviewer-math.md", "prover.md"}
 LOCAL_DOCS = {"README.md"}
 
 
@@ -627,7 +627,7 @@ def test_exception_after_the_var_file_still_cleans_up(tmp_path):
 ARM_A_SHA256 = "391550b8a54dc35709e6b76ef85329bc81e216250adaf518ac7b17bbfa3e205e"
 EVIDENCE_CARD = "cards/evidence.md"
 CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "turn", "pending", "ledger",
-                   "report", "report_ledger", "fix"}
+                   "report", "report_ledger", "fix", "prover"}
 NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge"}
 JUDGING_KINDS = ("appeal", "falsify", "judge")
 JUDGED_COMBOS = [(), ("falsify",), ("appeal",), ("judge",), JUDGING_KINDS]

@@ -22,7 +22,7 @@ dest = "~/Work/targets/blind/morpho-bpa"
 
 [blind]
 path_exclude = ["audits/", "*.pdf"]
-precedent_exclude = []
+precedent_exclude = ["morpho"]
 leak_markers = ["hack-bench", "blackthorn", "sherlock-audit/2026-07-morpho", "2026-08-13-blue-public-allocator"]
 
 [task]

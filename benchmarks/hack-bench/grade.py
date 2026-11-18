@@ -25,6 +25,9 @@ import tomllib
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+from mcp_bridge.precedent_filter import mentions
+
 SEVERITY_RANK = {"informational": 0, "low": 1, "medium": 2, "high": 3, "critical": 4}
 LETTER = {"C": "critical", "H": "high", "M": "medium", "L": "low", "I": "informational"}
 SEV = r"(?:Critical|High|Medium|Low|Informational|Info|Note|Gas)"
@@ -711,7 +714,9 @@ def unmatched_serious(
     return out
 
 
-def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]]:
+def leak_scan(
+    paths: list[Path], markers: list[str], count=lambda text, marker: text.count(marker)
+) -> dict[str, dict[str, int]]:
     """Count leak markers per marker across event logs and seat transcripts.
 
     ``paths`` may be files or directories (scanned recursively). Returns
@@ -726,10 +731,26 @@ def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]
             continue
         text = f.read_text(encoding="utf-8", errors="replace")
         for m in markers:
-            n = text.count(m)
+            n = count(text, m)
             if n:
                 found.setdefault(m, {})[str(f)] = n
     return found
+
+
+PRECEDENT_REF = re.compile(
+    r"src/test/\d{4}-\d{2}/[\w.-]+?_exp\.sol|defi_hacklabs:[\w.-]+"
+    r"|\[audit-mcp\] precedents withheld[^\n]*"
+)
+
+
+def precedent_leaks(paths: list[Path], terms: list[str]) -> dict[str, dict[str, int]]:
+    """Withheld precedents that reached the run: corpus references in seat traffic
+    and the precedent ids the bridge logged as returned. ``{term: {file: count}}``."""
+
+    def refs_naming(text: str, term: str) -> int:
+        return sum(bool(mentions(ref, [term])) for ref in PRECEDENT_REF.findall(text))
+
+    return leak_scan(paths, terms, refs_naming)
 
 
 def main() -> int:
@@ -738,6 +759,7 @@ def main() -> int:
     ap.add_argument("report", type=Path)
     ap.add_argument("--forge", type=Path, help="independent `forge test` transcript")
     ap.add_argument("--events", type=Path, help="desk events.jsonl for the leak scan")
+    ap.add_argument("--bridge-log", type=Path, help="bridge log for the withheld-precedent scan")
     ap.add_argument(
         "--transcripts",
         type=Path,
@@ -794,6 +816,11 @@ def main() -> int:
         p for p in args.transcripts if p.exists()
     ]
     leaks = leak_scan(scan_paths, incident.get("blind", {}).get("leak_markers", []))
+    withheld = incident.get("blind", {}).get("precedent_exclude", [])
+    precedent_paths = scan_paths + (
+        [args.bridge_log] if args.bridge_log and args.bridge_log.exists() else []
+    )
+    precedent_hits = precedent_leaks(precedent_paths, withheld)
     hits = sum(r.verdict == "HIT" for r in results)
 
     print(f"# {incident['name']} — {args.report.name}")
@@ -833,6 +860,16 @@ def main() -> int:
             print(
                 f"- {marker!r}: {total} hits in {len(where)} files, e.g. {next(iter(where))}"
             )
+    if precedent_paths:
+        print(
+            f"\nWithheld precedents ({', '.join(withheld) or 'none listed'}) in bridge output "
+            f"and seat traffic: {'LEAKED' if precedent_hits else 'clean'}"
+        )
+        for term, where in precedent_hits.items():
+            print(
+                f"- {term!r}: {sum(where.values())} hits in {len(where)} files, "
+                f"e.g. {next(iter(where))}"
+            )
 
     if args.json:
         args.json.write_text(
@@ -845,6 +882,7 @@ def main() -> int:
                     "unmatched_critical_high": extra,
                     "unmatched_medium": extra_medium,
                     "leaks": leaks,
+                    "precedent_leaks": precedent_hits,
                     "noticed_error": noticed_error,
                 },
                 indent=2,

@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from mcp_bridge import call_trace
+from mcp_bridge import call_trace, precedent_filter
 
 # Matches the version OpenCompany's client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
@@ -70,7 +70,7 @@ PRECEDENT_SERVICE_SECRET = os.environ.get("PRECEDENT_SERVICE_SECRET", "")
 PRECEDENT_TIMEOUT_SECS = 20
 
 # AUDIT_MCP_EXCLUDE="audits/,disclosures/,*.pdf"   repo paths withheld from seats
-# AUDIT_PRECEDENT_EXCLUDE="2025-06-resupplyfi"      corpus external_ids withheld
+# AUDIT_PRECEDENT_EXCLUDE="resupply,2025-06-resupplyfi"  precedents withheld (see precedent_filter)
 # "dir/" withholds that directory at any depth; other patterns are fnmatch globs
 # tested against the repo-relative path and the bare file name.
 
@@ -351,6 +351,60 @@ def tool_read_file(args: dict[str, Any]) -> str:
     return f"{header}\n{''.join(page)}{footer}"
 
 
+_ANCHOR_HELP = (
+    "match_historical_exploits needs `anchor`: the code site you read and suspect, as "
+    "Contract.function (e.g. Vault.withdraw) or path:function (e.g. src/Vault.sol:withdraw). "
+    "Precedents are leads for a specific function, not a lookup by protocol name."
+)
+_SPECIAL_FUNCTIONS = {"constructor", "fallback", "receive"}
+
+
+def _defines_function(text: str, function: str) -> bool:
+    prefix = "" if function in _SPECIAL_FUNCTIONS else r"\bfunction\s+"
+    return re.search(rf"{prefix}\b{re.escape(function)}\s*\(", text) is not None
+
+
+def _anchor_sources(container: str) -> list[str]:
+    if container.endswith(".sol"):
+        target = _resolve_readable(container)
+        rel = target.relative_to(_repo_root()).as_posix()
+        return [text for path, text in _solidity_sources() if path == rel]
+    declares = re.compile(rf"\b(?:contract|library|interface)\s+{re.escape(container)}\b")
+    return [text for _path, text in _solidity_sources() if declares.search(text)]
+
+
+def _check_anchor(anchor: str) -> None:
+    """Refuse a precedent lookup that does not name a function in the audited code."""
+    container, _, function = anchor.rpartition(":" if ":" in anchor else ".")
+    container, function = container.strip(), function.strip()
+    if not container or not re.fullmatch(r"[A-Za-z_]\w*", function):
+        raise ToolError(_ANCHOR_HELP)
+    if not any(_defines_function(text, function) for text in _anchor_sources(container)):
+        raise ToolError(
+            f"Anchor {anchor!r} is not a function in the audited sources. Read the code "
+            "first (list_contracts, read_file) and anchor the lookup on a function you read."
+        )
+
+
+def _drop_withheld(matches: list[dict[str, Any]], withheld: list[str]) -> list[dict[str, Any]]:
+    kept, dropped = [], {"metadata": 0, "text": 0}
+    for match in matches:
+        reason = precedent_filter.withheld_by(match, withheld)
+        if reason:
+            dropped[reason] += 1
+        else:
+            kept.append(match)
+    if withheld:
+        returned = ", ".join(str(m.get("hack_id") or m.get("external_id") or "?") for m in kept)
+        print(
+            f"[audit-mcp] precedents withheld {sum(dropped.values())} "
+            f"(metadata {dropped['metadata']}, text {dropped['text']}); "
+            f"returned: {returned or 'none'}",
+            flush=True,
+        )
+    return kept
+
+
 def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     """Match a contract (or snippet) against the historical-exploit corpus.
 
@@ -360,6 +414,7 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     Soft-fails: if the corpus is unavailable, says so and tells the desk to
     proceed without it rather than erroring the audit.
     """
+    _check_anchor((args.get("anchor") or "").strip())
     hypothesis = (args.get("hypothesis") or "").strip()
     code = (args.get("code") or "").strip()
     path = (args.get("path") or "").strip()
@@ -381,9 +436,9 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     }
     if args.get("min_score") is not None:
         payload["min_score"] = float(args["min_score"])
-    withheld = set(_csv_env("AUDIT_PRECEDENT_EXCLUDE"))
+    withheld = sorted(set(_csv_env("AUDIT_PRECEDENT_EXCLUDE")))
     if withheld:
-        payload["exclude_external_ids"] = sorted(withheld)
+        payload["exclude_external_ids"] = withheld
 
     req = urllib.request.Request(
         PRECEDENT_SERVICE_URL,
@@ -407,7 +462,7 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     except (ValueError, json.JSONDecodeError) as exc:
         return f"Precedent service returned an unreadable response ({exc}). Proceed without it."
 
-    matches = [m for m in (body.get("matches") or []) if m.get("external_id") not in withheld]
+    matches = _drop_withheld(body.get("matches") or [], withheld)
     if not matches:
         return "No historical-exploit precedents matched above the similarity threshold."
 
@@ -1050,15 +1105,18 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "match_historical_exploits",
         "description": (
-            "Match an in-scope contract against a corpus of real historical DeFi hacks "
+            "Match a suspect function against a corpus of real historical DeFi hacks "
             "and return the most similar ones with their root cause and attack steps. "
-            "Call it per in-scope contract to seed leads ('this resembles hack X — check "
-            "for <root cause> here'). A match is a lead to verify, not a finding on its own; "
-            "confirm with code review and a proof. Advisory — proceeds if the corpus is down."
+            "Call it once you have read a suspect function, anchored on that function, to "
+            "seed leads ('this resembles hack X — check for <root cause> here'). A match is "
+            "a lead to verify, not a finding on its own; confirm with code review and a "
+            "proof. Advisory — proceeds if the corpus is down."
         ),
         "inputSchema": {
             "type": "object",
+            "required": ["anchor"],
             "properties": {
+                "anchor": {"type": "string", "description": "REQUIRED. The function you read and suspect, as Contract.function (e.g. Vault.withdraw) or path:function (e.g. src/Vault.sol:withdraw). Calls without a function that exists in the audited code are refused."},
                 "hypothesis": {"type": "string", "description": "PREFERRED. Plain-language description of the suspected bug (e.g. 'liquidation fee charged on base collateral not the bonus — accounting error'). Matches on vulnerability class, not source syntax — far more useful than code matching."},
                 "path": {"type": "string", "description": "Repo-relative file to match, e.g. contracts/AppTreasury.sol (fallback: code-pattern match)."},
                 "code": {"type": "string", "description": "Alternatively, a raw code snippet to match (fallback: code-pattern match)."},

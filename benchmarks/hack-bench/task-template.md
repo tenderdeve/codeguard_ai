@@ -14,6 +14,7 @@ proof and severity policy. Then:
 
 {delegation}For every candidate:
   - call match_historical_exploits with a plain-language hypothesis of the bug class,
+    anchored on the suspect function (`anchor`: Contract.function),
   - write a Foundry test under test/auditagent/proof-of-code/ with
     create_proof_of_code_and_test; deploy local mocks for external dependencies,
     a mainnet fork is never required,
