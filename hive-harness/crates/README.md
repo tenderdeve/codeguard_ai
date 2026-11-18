@@ -7,7 +7,7 @@ reaches parity.
 
 | Crate | From | Notes |
 |---|---|---|
-| `hive-acp` | `hive/acp.py` | Hand-rolled ACP client on tokio. Agent runs in its own process group; close, drop and a timed-out turn kill the whole tree. Timeout sends `session/cancel` and waits `cancel_grace`; a seat that ends the turn stays usable, one that does not is killed. Frame log redacts `Authorization`/`Bearer` values and secret-looking keys. API keys scrubbed from the env, including per-seat overrides. |
+| `hive-acp` | `hive/acp.py` | Hand-rolled ACP client on tokio. Agent runs in its own process group; close, drop and a timed-out turn kill the whole tree. Timeout sends `session/cancel` and waits `cancel_grace`; a seat that ends the turn stays usable, one that does not is killed. Frame log redacts `Authorization`/`Bearer` values and secret-looking keys. API keys and `HIVE_SERVE_TOKEN` scrubbed from the env, including per-seat overrides. Permission requests are answered by policy (`allow`, `reject`, `cancel`, or `workspace`: only paths inside the workspace) and each decision is recorded. |
 | `hive-room` | `hive/room.py` | Room served over streamable HTTP MCP via `rmcp` (stateless, JSON responses). Same tools and paging. Fixes: the brief stays visible in the blind round (visibility is by kind); `answer`/`pass` clear only the objections named by `re`, or else those from seats in `to`; seats cannot post `brief`/`system`/`host` kinds; every read is one lock acquisition. |
 | `hive-fake-agent` | — | Scripted ACP agent for tests (echo, hang, grandchild, permission, room calls, env, stderr). `HIVE_FAKE_SCRIPT=<rules.json>` answers plain prompts by substring rules, so a whole playbook can run on fake seats. |
 | `hive-core` | `hive/conductor.py` | Generic episode engine driven by a `hive.playbook/1` TOML file. Nothing task-specific in code: roles, prompts, ledger fields and rank order are playbook data. |
@@ -47,6 +47,32 @@ week), rejects phase `output` names that would overwrite `run.json`,
 `events.jsonl`, `timeline.json`, `room.jsonl`, `acp-*.jsonl` or another phase's
 output, and warns about a `card_file` outside the playbook directory. Agent argv
 in records and session `_meta` in dry runs are redacted.
+
+`permission` (defaults, role or seat) sets how the harness answers the agent's
+`session/request_permission`:
+
+| Value | Answer |
+|---|---|
+| `allow` (default) | approve every request, as before |
+| `reject` | reject every request |
+| `workspace` | approve only when every path the request names (`toolCall.locations[].path` and the path-like `rawInput` keys such as `file_path`, `path`, `new_path`) resolves inside the run workspace, symlinks followed and not-yet-existing files through their nearest existing parent; reject `..`, `~`, dangling links, commands (`rawInput.command`, kind `execute`), fetches and anything naming no path |
+
+`allow` stays the default because `workspace` rejects shell commands, which
+playbooks that run checks or tests (such as `examples/episode.toml`) rely on.
+Every answered request is an event `permission` with `tool` (title or kind),
+`paths`, `decision` (`allow`/`reject`/`cancel`) and, for a workspace refusal, its
+`reason`; event rows are redacted like the rest. Dry-run shows each seat's
+`permission=`.
+
+This only governs requests the agent asks permission for. An agent's own
+auto-approved tools (Claude Code reads files without asking, for example) are not
+seen by the harness; restrict those in the agent's own config: for Claude Code,
+`disallowedTools` passed through `meta` (as the examples do) or `permissions.deny`
+rules such as `Read(~/**)` in the settings the agent loads:
+
+    [roles.worker]
+    permission = "workspace"
+    meta = { claudeCode = { options = { disallowedTools = ["WebFetch", "Bash"] } } }
 
 TOML has no null, so inside `meta` and `mcp` the string `"@null"` becomes JSON
 `null` after the defaults -> role -> seat merge (so a seat can null out an inherited
