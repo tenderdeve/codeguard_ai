@@ -36,14 +36,15 @@ pub enum PermissionPolicy {
     Reject,
     /// Always answer `cancelled`.
     Cancel,
-    /// Allow when every path the request names resolves inside this
-    /// directory, otherwise reject.
+    /// `allow_once` when every path the request names resolves inside this
+    /// directory and that option is offered, otherwise reject.
     Workspace(PathBuf),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Answer {
     Allow,
+    AllowOnceOnly,
     Reject,
     Cancel,
 }
@@ -60,8 +61,15 @@ impl PermissionPolicy {
                     .canonicalize()
                     .map_err(|e| format!("workspace {}: {e}", dir.display()))
                     .and_then(|real| check_workspace(&real, tool_call));
+                let exact = options
+                    .iter()
+                    .any(|o| o.get("kind").and_then(Value::as_str) == Some("allow_once"));
                 match checked {
-                    Ok(()) => (Answer::Allow, None),
+                    Ok(()) if exact => (Answer::AllowOnceOnly, None),
+                    Ok(()) => (
+                        Answer::Reject,
+                        Some("no allow_once option was offered".into()),
+                    ),
                     Err(why) => (Answer::Reject, Some(why)),
                 }
             }
@@ -69,7 +77,7 @@ impl PermissionPolicy {
         let outcome = outcome(answer, options);
         let decision = match (answer, outcome["outcome"].as_str()) {
             (_, Some("cancelled")) => "cancel",
-            (Answer::Allow, _) => "allow",
+            (Answer::Allow | Answer::AllowOnceOnly, _) => "allow",
             _ => "reject",
         };
         let record = PermissionDecision {
@@ -97,6 +105,7 @@ fn outcome(answer: Answer, options: &[Value]) -> Value {
     };
     let chosen = match answer {
         Answer::Allow => pick("allow_once", "allow"),
+        Answer::AllowOnceOnly => pick("allow_once", "allow_once"),
         Answer::Reject => pick("reject_once", "reject"),
         Answer::Cancel => None,
     };
@@ -278,6 +287,27 @@ mod tests {
         );
         let mixed = json!({"locations": [{"path": inside}, {"path": "/etc/passwd"}]});
         assert!(check_workspace(&ws, &mixed).is_err());
+    }
+
+    #[test]
+    fn workspace_approves_only_with_an_exact_allow_once() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.txt"), "").unwrap();
+        let policy = PermissionPolicy::Workspace(dir.path().to_path_buf());
+        let read = call(json!({"path": "a.txt"}));
+        let once = json!({"optionId": "once", "kind": "allow_once"});
+        let always = json!({"optionId": "always", "kind": "allow_always"});
+        let no = json!({"optionId": "no", "kind": "reject_once"});
+        let (answer, record) = policy.decide(&read, &[always.clone(), once, no.clone()]);
+        assert_eq!(answer, json!({"outcome": "selected", "optionId": "once"}));
+        assert_eq!(record.decision, "allow");
+        let (answer, record) = policy.decide(&read, &[always.clone(), no]);
+        assert_eq!(answer, json!({"outcome": "selected", "optionId": "no"}));
+        assert_eq!(record.decision, "reject");
+        assert!(record.reason.unwrap().contains("allow_once"));
+        let (answer, record) = policy.decide(&read, &[always]);
+        assert_eq!(answer, json!({"outcome": "cancelled"}));
+        assert_eq!(record.decision, "cancel");
     }
 
     #[test]
