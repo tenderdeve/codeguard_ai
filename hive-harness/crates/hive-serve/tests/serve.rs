@@ -1339,7 +1339,7 @@ fn assert_no_server_secrets(what: &str, text: &str) {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn server_var_file_secrets_reach_seats_but_never_clients_or_run_files() {
+async fn server_var_file_secrets_reach_seats_but_never_clients_or_any_run_file() {
     let fx = Fixture::new();
     fx.desk();
     let server = fx.serve_with_vars().await;
@@ -1387,6 +1387,8 @@ async fn server_var_file_secrets_reach_seats_but_never_clients_or_run_files() {
         "events.jsonl",
         "run.json",
         "timeline.json",
+        "room.jsonl",
+        "result.md",
     ] {
         let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
         assert_no_server_secrets(file, &text);
@@ -1502,7 +1504,13 @@ async fn runs_indexed_after_a_restart_stay_redacted() {
     assert_eq!(server.runs().run_ids(), vec![id.clone()]);
     let mut client = Client::new(&server);
     let run_dir = fx.path("runs").canonicalize().unwrap().join(&id);
-    for file in ["acp-lead.jsonl", "events.jsonl", "run.json"] {
+    for file in [
+        "acp-lead.jsonl",
+        "events.jsonl",
+        "run.json",
+        "room.jsonl",
+        "result.md",
+    ] {
         let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
         assert_no_server_secrets(file, &text);
     }
