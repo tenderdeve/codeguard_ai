@@ -188,7 +188,9 @@ turns, cost and the open phase while a run is going.
 
 A streamable HTTP MCP endpoint at `http://127.0.0.1:8930/mcp` (stateless, JSON
 responses). It will not start without a bearer token (`--token` or
-`HIVE_SERVE_TOKEN`, 16+ characters); a missing or wrong token gets 401. rmcp's Host
+`HIVE_SERVE_TOKEN`, 16+ characters; the variable is dropped from the process
+environment once read and scrubbed from every seat's); a missing or wrong token
+gets 401. rmcp's Host
 check is on (loopback names plus each `--allow-host`) and so is the Origin check: a
 request with an `Origin` header gets 403 unless it is listed with `--allow-origin`;
 non-browser clients send none. `Bearer` matches in any case. Binding a non-loopback
