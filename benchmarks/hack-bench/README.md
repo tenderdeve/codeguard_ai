@@ -23,7 +23,7 @@ evidence/             before/after proof for changes to the harness itself
 |---|---|
 | Answer key in the target's git history (later fixes, regression tests, audit commits) | the desk never sees the repo: `run.py export` writes a plain copy of the graded commit (submodules at their pinned commits, unpinned deps vendored to that date) to `~/Work/targets/blind/<protocol>`; preflight fails on any `.git` |
 | Answer key shipped in the target repo (prior audits, disclosures) | removed from the export (`path_exclude`), and the bridge `AUDIT_MCP_EXCLUDE="audits/,disclosures/,*.pdf"` — `read_file` refuses, `list_contracts` omits |
-| The target's own incident in the precedent corpus | bridge `AUDIT_PRECEDENT_EXCLUDE=<external_id>` → `exclude_external_ids` on `/internal/precedents/match`, enforced in the service and again in the bridge. No Qdrant deletion. |
+| The target's own incident in the precedent corpus | `blind.precedent_exclude` (protocol slug, required) → bridge `AUDIT_PRECEDENT_EXCLUDE`, which drops every hit whose id, name or URL — or, as a backstop, whose text — names the slug; `match_historical_exploits` also needs an `anchor` function from the code. Grading scans the bridge log and seat traffic for withheld precedents. No Qdrant deletion. |
 | Task text hinting at the bug | preflight refuses a task naming any graded file, function or leak marker |
 | Desk memory of a prior run (built_in session store, tool-result cache, hive, workspace, ACP/Claude Code transcripts) | `run.py reset` archives every store (app stopped); preflight fails if any desk file or seat transcript mentions the protocol, target dir or a graded file |
 | Leftover report/proofs in the target, or the wrong incident's export | preflight compares the export's content digest with `exports/<id>.json` and fails on `audit-report/`, `test/auditagent/` |
@@ -101,7 +101,8 @@ rate reverts), so HEAD cannot be graded on it.
    snapshot of the verified source — see `superrare-2025.toml`). Add an `[export]`
    section; `run.py export` must report `forge build ok` (vendor unpinned deps by date).
 2. Write `incidents/<id>.toml`: vectors from the post-mortem / DeFiHackLabs PoC,
-   `precedent_exclude` = the corpus `external_id`, a `precedent_probe` that retrieves it.
+   `precedent_exclude` = the protocol slug (matches corpus ids, names, URLs and text),
+   a `precedent_probe` that retrieves it when the corpus has it.
 3. `run.py preflight` must pass before the first dispatch.
 
 Credibility rules: dev incidents may inform desk changes; held-out incidents never do.
