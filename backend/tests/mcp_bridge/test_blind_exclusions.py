@@ -202,9 +202,11 @@ def test_forge_refused_while_withheld_files_are_in_the_repo(repo, monkeypatch):
         ("defi_hacklabs:2025-07-superrare", ["superrare"]),
         ("MORPHO blue market", ["morpho"]),
         ("polymorphous proxy", []),
-        ("Isilon vault", []),
-        ("Silo Finance", ["silo"]),
+        ("isolated silos, siloed funds", []),
+        ("Silo Finance", ["silofinance"]),
+        ("2025-06-silo-finance", ["silofinance"]),
+        ("SiloFinance_exp.sol", ["silofinance"]),
     ],
 )
 def test_withheld_terms_match_slugs_ids_and_spacing(text, named):
-    assert precedent_filter.mentions(text, ["superrare", "morpho", "silo"]) == named
+    assert precedent_filter.mentions(text, ["superrare", "morpho", "silofinance"]) == named

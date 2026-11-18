@@ -29,7 +29,7 @@ submodules = ["gitmodules/forge-std", "gitmodules/openzeppelin-contracts-5", "gi
 # audits/ = prior Certora report; discord-export/ = contest chat (wardens discuss
 # findings); 4naly3er = bot report.
 path_exclude = ["audits/", "discord-export/", "4naly3er-report.md", "*.pdf"]
-precedent_exclude = ["silo"]
+precedent_exclude = ["silofinance"]
 leak_markers = ["hack-bench", "silo-finance-findings", "code4rena.com/reports", "discord-export", "4naly3er", "Certora.pdf"]
 
 [task]
