@@ -714,25 +714,24 @@ def unmatched_serious(
     return out
 
 
-def _scanned_texts(paths: list[Path]):
-    files: list[Path] = []
-    for p in paths:
-        files += [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
-    for f in files:
-        if f.stat().st_size <= 50_000_000:
-            yield f, f.read_text(encoding="utf-8", errors="replace")
-
-
-def leak_scan(paths: list[Path], markers: list[str]) -> dict[str, dict[str, int]]:
+def leak_scan(
+    paths: list[Path], markers: list[str], count=lambda text, marker: text.count(marker)
+) -> dict[str, dict[str, int]]:
     """Count leak markers per marker across event logs and seat transcripts.
 
     ``paths`` may be files or directories (scanned recursively). Returns
     ``{marker: {file: count}}`` for every marker seen.
     """
     found: dict[str, dict[str, int]] = {}
-    for f, text in _scanned_texts(paths):
+    files: list[Path] = []
+    for p in paths:
+        files += [f for f in p.rglob("*") if f.is_file()] if p.is_dir() else [p]
+    for f in files:
+        if f.stat().st_size > 50_000_000:
+            continue
+        text = f.read_text(encoding="utf-8", errors="replace")
         for m in markers:
-            n = text.count(m)
+            n = count(text, m)
             if n:
                 found.setdefault(m, {})[str(f)] = n
     return found
@@ -747,13 +746,11 @@ PRECEDENT_REF = re.compile(
 def precedent_leaks(paths: list[Path], terms: list[str]) -> dict[str, dict[str, int]]:
     """Withheld precedents that reached the run: corpus references in seat traffic
     and the precedent ids the bridge logged as returned. ``{term: {file: count}}``."""
-    found: dict[str, dict[str, int]] = {}
-    for f, text in _scanned_texts(paths):
-        for ref in PRECEDENT_REF.findall(text):
-            for term in mentions(ref, terms):
-                where = found.setdefault(term, {})
-                where[str(f)] = where.get(str(f), 0) + 1
-    return found
+
+    def refs_naming(text: str, term: str) -> int:
+        return sum(bool(mentions(ref, [term])) for ref in PRECEDENT_REF.findall(text))
+
+    return leak_scan(paths, terms, refs_naming)
 
 
 def main() -> int:
@@ -820,7 +817,9 @@ def main() -> int:
     ]
     leaks = leak_scan(scan_paths, incident.get("blind", {}).get("leak_markers", []))
     withheld = incident.get("blind", {}).get("precedent_exclude", [])
-    precedent_paths = scan_paths + ([args.bridge_log] if args.bridge_log and args.bridge_log.exists() else [])
+    precedent_paths = scan_paths + (
+        [args.bridge_log] if args.bridge_log and args.bridge_log.exists() else []
+    )
     precedent_hits = precedent_leaks(precedent_paths, withheld)
     hits = sum(r.verdict == "HIT" for r in results)
 
@@ -867,7 +866,10 @@ def main() -> int:
             f"and seat traffic: {'LEAKED' if precedent_hits else 'clean'}"
         )
         for term, where in precedent_hits.items():
-            print(f"- {term!r}: {sum(where.values())} hits in {len(where)} files, e.g. {next(iter(where))}")
+            print(
+                f"- {term!r}: {sum(where.values())} hits in {len(where)} files, "
+                f"e.g. {next(iter(where))}"
+            )
 
     if args.json:
         args.json.write_text(
