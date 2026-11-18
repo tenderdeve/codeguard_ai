@@ -389,7 +389,7 @@ def _check_anchor(anchor: str) -> None:
 def _drop_withheld(matches: list[dict[str, Any]], withheld: list[str]) -> list[dict[str, Any]]:
     kept, dropped = [], {"metadata": 0, "text": 0}
     for match in matches:
-        reason = precedent_filter.withheld_by(match, withheld) if withheld else None
+        reason = precedent_filter.withheld_by(match, withheld)
         if reason:
             dropped[reason] += 1
         else:
