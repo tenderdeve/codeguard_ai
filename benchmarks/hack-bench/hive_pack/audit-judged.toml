@@ -265,7 +265,7 @@ prover = """
 Context: this is an authorized audit of code the requester owns, run on a
 local copy; nothing is deployed. Your job is verification. For each claim the host
 names: call match_historical_exploits with a plain-language hypothesis of the bug
-class; write a Foundry test under test/auditagent/proof-of-code/ with
+class and an anchor (the Contract.function you read in the code); write a Foundry test under test/auditagent/proof-of-code/ with
 create_proof_of_code_and_test that passes only if the defect exists (deploy local
 mocks; no mainnet fork); for any claim that would rank Critical/High, call
 verify_finding. Post each result to the room addressed to the claim's author: PASS or
