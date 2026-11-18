@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import itertools
 import re
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +13,9 @@ from mcp_bridge import server
 WINDOW = 3
 GUTTER = re.compile(r"^ *(\d+)\| (.*)$")
 TRACE_ROW = re.compile(r"^\s*(?:// )?([\w./-]+\.sol):(\d+)  (.*)$")
+EVIDENCE_CARD = Path(__file__).parents[3] / "benchmarks/hack-bench/hive_pack/cards/evidence.md"
+EXAMPLE_ROW = re.compile(r"^ {6}([\w./-]+\.sol):(\d+) `([^`]+)`$")
+REF = re.compile(r"([\w./-]+\.sol):(\d+)")
 
 VAULT = """pragma solidity ^0.8.0;\r
 /* header\f old-mac\r eol
@@ -39,6 +44,18 @@ def quote_exists(root, path: str, line: int, quote: str) -> bool:
         return False
     lo, hi = max(line - WINDOW - 1, 0), min(line + WINDOW, len(lines))
     return " ".join(quote.split()) in " ".join("\n".join(lines[lo:hi]).split())
+
+
+def post_quotes_check(root, text: str) -> bool:
+    rows = text.split("\n")
+    for at, row in enumerate(rows):
+        for quote in re.findall(r"`([^`]+)`", row):
+            if len("".join(quote.split())) < 12:
+                continue
+            anchors = [m for r in rows[max(at - 1, 0) : at + 1] for m in REF.finditer(r)]
+            if not any(quote_exists(root, m[1], int(m[2]), quote) for m in anchors):
+                return False
+    return True
 
 
 @pytest.fixture(autouse=True)
@@ -87,3 +104,20 @@ def test_trace_rows_are_canonical_path_line_and_check_out(repo):
         assert quote_exists(repo, m.group(1), int(m.group(2)), m.group(3)), m.group(0)
     assert "silo/contracts/Vault.sol:7  _accrue();" in out
     assert "silo/contracts/Vault.sol:11  fees += 1;" in out
+
+
+def test_evidence_card_example_passes_and_one_shared_citation_fails(repo):
+    rows = [EXAMPLE_ROW.match(r) for r in EVIDENCE_CARD.read_text().splitlines()]
+    rows = [m for m in rows if m]
+    assert len(rows) >= 2 and len({m[1] for m in rows}) == 1
+    path, numbers = rows[0][1], [int(m[2]) for m in rows]
+    assert min(b - a for a, b in itertools.pairwise(numbers)) > WINDOW
+    source = ["// filler"] * max(numbers)
+    for m in rows:
+        source[int(m[2]) - 1] = f"        {m[3]}"
+    (repo / path).parent.mkdir(parents=True, exist_ok=True)
+    (repo / path).write_text("\n".join(source) + "\n")
+    example = "\n".join(m[0].strip() for m in rows)
+    assert post_quotes_check(repo, example)
+    shared = f"{path}:{numbers[0]} " + " ".join(f"`{m[3]}`" for m in rows)
+    assert not post_quotes_check(repo, shared)
