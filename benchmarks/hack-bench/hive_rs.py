@@ -140,6 +140,27 @@ def pack_sha256(pack: Path = PACK) -> str:
     return digest.hexdigest()
 
 
+def codeguard_info(repo: Path = HERE) -> dict:
+    """The CodeGuard commit the bench runs from."""
+    def git(*cmd: str) -> str | None:
+        try:
+            return subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True,
+                                  text=True, check=True).stdout.strip()
+        except (subprocess.CalledProcessError, OSError):
+            return None
+
+    status = git("status", "--porcelain", "--untracked-files=no")
+    return {"rev": git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
+
+
+def playbook_pins(playbook: Path, pack: Path = PACK) -> dict:
+    return {
+        "sha256": sha256(playbook.read_bytes()),
+        "pack_sha256": pack_sha256(pack),
+        "cards_sha256": pack_sha256(pack / "cards"),
+    }
+
+
 # --------------------------------------------------------------------------
 # Leak guards: what the seats are shown never repeats a held-out answer key
 # --------------------------------------------------------------------------
@@ -323,6 +344,21 @@ def tool_calls(acp_log: Path) -> dict[str, int]:
     return calls
 
 
+def model_ids(acp_log: Path) -> list[str]:
+    """Concrete model ids the agent reported using (prompt results' quota usage)."""
+    found: set[str] = set()
+    for line in acp_log.read_text(errors="replace").splitlines():
+        try:
+            result = json.loads(line).get("result")
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(result, dict):
+            continue
+        usage = ((result.get("_meta") or {}).get("quota") or {}).get("model_usage") or []
+        found |= {u["model"] for u in usage if isinstance(u, dict) and u.get("model")}
+    return sorted(found)
+
+
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
 
 
@@ -406,11 +442,13 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     hive_dir = hive_dir or run_dir / "hive"
     rs = json.loads((hive_dir / "run.json").read_text()) if (hive_dir / "run.json").exists() else {}
     calls: dict[str, int] = {}
+    models: dict[str, list[str]] = {}
     for log in sorted(hive_dir.glob("acp-*.jsonl")):
         seat = log.stem.removeprefix("acp-")
         shutil.copy(log, run_dir / f"transcript-{seat}.jsonl")
         for k, v in tool_calls(log).items():
             calls[k] = calls.get(k, 0) + v
+        models[seat] = model_ids(log)
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
     room = hive_dir / "room.jsonl"
     rows: list[dict] = []
@@ -451,6 +489,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         },
         interaction=(rs.get("room") or {}).get("interaction"),
         tool_calls=calls,
+        models=models,
         finished_at=rs.get("ended_at"),
     )
     if playbook.get("name") == "judged":
@@ -556,12 +595,12 @@ def main_run(args) -> int:
                 return 1
             meta = {
                 "mode": "hive-rs",
+                "codeguard": codeguard_info(),
                 "harness": harness,
                 "playbook": {
                     "name": name,
                     "path": str(playbook.relative_to(HERE)),
-                    "sha256": sha256(playbook.read_bytes()),
-                    "pack_sha256": pack_sha256(),
+                    **playbook_pins(playbook),
                     "vars_redacted_sha256": sha256(redacted.encode()),
                     "flags": sorted(f for f in playbook_flags(judged) if values[f] == "on"),
                 },
