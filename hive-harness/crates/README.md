@@ -55,7 +55,7 @@ in records and session `_meta` in dry runs are redacted.
 |---|---|
 | `allow` (default) | approve every request, as before |
 | `reject` | reject every request |
-| `workspace` | approve only when every path the request names (`toolCall.locations[].path` and the path-like `rawInput` keys such as `file_path`, `path`, `new_path`) resolves inside the run workspace, symlinks followed and not-yet-existing files through their nearest existing parent; reject `..`, `~`, dangling links, commands (`rawInput.command`, kind `execute`), fetches and anything naming no path |
+| `workspace` | choose the exact `allow_once` option (never `allow_always`; reject when it is not offered) when every path the request names (`toolCall.locations[].path` and the path-like `rawInput` keys such as `file_path`, `path`, `new_path`) resolves inside the run workspace, symlinks followed and not-yet-existing files through their nearest existing parent, and no other string anywhere in `rawInput` (nested values, list items, object keys) is absolute, starts with `~` or has `..`; reject dangling links, commands (`rawInput.command`, kind `execute`), fetches and anything naming no path. The seat's own room tools are allowed without a path: a request whose tool is named exactly `mcp__room__<room tool>` (`_meta.claudeCode.toolName` when the agent sends it, else the title), which is how Claude Code names them; an agent that names MCP tools differently gets them rejected |
 
 `allow` stays the default because `workspace` rejects shell commands, which
 playbooks that run checks or tests (such as `examples/episode.toml`) rely on.
@@ -63,6 +63,11 @@ Every answered request is an event `permission` with `tool` (title or kind),
 `paths`, `decision` (`allow`/`reject`/`cancel`) and, for a workspace refusal, its
 `reason`; event rows are redacted like the rest. Dry-run shows each seat's
 `permission=`.
+
+Limits of `workspace`: paths are checked when the request arrives, so a symlink
+created afterwards, or a hard link to a file outside, is not caught. Seats share
+the workspace, so a seat confined by `workspace` can still read what an `allow`
+seat in the same run writes or links there.
 
 This only governs requests the agent asks permission for. An agent's own
 auto-approved tools (Claude Code reads files without asking, for example) are not
@@ -288,9 +293,10 @@ file stops the server from starting, and edits take effect only after a restart.
 - Redaction is literal: it replaces the value and the encodings above, nothing
   else. A seat that can read a secret (through its env, a file or a prompt) can
   still leak it in another form, for example split, reversed or re-encoded at
-  a client's request in the brief. Pass secrets as MCP headers (which the agent
-  process hands to its MCP client) rather than in `env`, where the agent's own
-  shell tools can read them.
+  a client's request in the brief. A secret embedded in a larger encoded value
+  (a base64 `user:password` Basic auth header, say) is not caught either. Pass
+  secrets as MCP headers (which the agent process hands to its MCP client)
+  rather than in `env`, where the agent's own shell tools can read them.
 - `playbook_list` and `playbook_validate` treat server vars as defined.
 
 A desk bridge whose address and token stay on the server:
