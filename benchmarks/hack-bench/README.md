@@ -247,13 +247,22 @@ HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
 
 `hive replay` starts a new run that reuses the parent's phases before `--from` (from
 its `hive/state/` checkpoints) and plays the rest with `--playbook` (default: the
-parent's). The harness refuses run-time vars that differ from the parent's, so the
-replay reuses the parent's `vars.redacted.json` with its `bridge.bearer` and starts
-the bridge on the parent's port; a run from before `bridge.bearer` was kept cannot be
-replayed. The export is rebuilt and the parent's `proofs/` copied back into
-`test/auditagent/proof-of-code/` (the proofs at the end of the parent run, not at
-the checkpoint). Preflight, the `HIVE_REV` pin and the held-out guards are the same
-as for a run, on the replay's playbook. The new run is
-`runs/<id>/<stamp>-hivers-replay-<phase>/`, with `parent` and `from` in its
-`run.json`, and is collected, graded and funnelled like any other run. `--dry-run`
-prints the `hive replay` command and starts nothing.
+parent's). Only the playbook's phases from `--from` on can change: the harness
+refuses run-time vars that differ from the parent's, so vars, flags (`--judged`,
+`--falsify`, `--skeptic`, ...), facets and refuter text are the parent's. The replay
+reuses the parent's `vars.redacted.json` with its `bridge.bearer` and starts the
+bridge on the parent's port; a run from before `bridge.bearer` was kept cannot be
+replayed. Replays are serial: they reuse that port and rebuild the incident's one
+export, so never run two at once, or a replay beside a run of the same incident.
+
+Held-out incidents are refused. Guards and the bridge read the current
+`incidents/<id>.toml`, not the parent's copy. Preflight, the `HIVE_REV` pin and the
+held-out leak guards are the same as for a run, on the replay's playbook. Once
+preflight passes, the parent's `proofs/` are copied into
+`test/auditagent/proof-of-code/` only when `--from` comes after the first phase whose
+prompts ask for proofs (`discuss`); they are the proofs at the end of the parent run,
+not at the checkpoint. Otherwise the copy is skipped and `run.json.proofs` says why.
+The new run is `runs/<id>/<stamp>-hivers-replay-<phase>/` (0700, like every run dir),
+with `parent` and `from` in its `run.json`, and is collected, graded and funnelled
+like any other run; if `hive replay` leaves no single run dir it is not graded.
+`--dry-run` prints the `hive replay` command and starts nothing.
