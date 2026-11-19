@@ -13,45 +13,8 @@ use tokio::task::JoinHandle;
 
 use crate::env::plan_env;
 use crate::log::FrameLog;
+use crate::permission::{PermissionDecision, PermissionPolicy};
 use crate::redact::{redact_argv, redacted};
-
-/// How a seat answers `session/request_permission`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PermissionPolicy {
-    /// Prefer `allow_once`, else any `allow*` option, else cancel.
-    #[default]
-    AllowOnce,
-    /// Prefer `reject_once`, else any `reject*` option, else cancel.
-    Reject,
-    /// Always answer `cancelled`.
-    Cancel,
-}
-
-impl PermissionPolicy {
-    pub fn outcome(self, options: &[Value]) -> Value {
-        let kind = |o: &&Value| {
-            o.get("kind")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_string()
-        };
-        let pick = |exact: &str, prefix: &str| {
-            options
-                .iter()
-                .find(|o| kind(o) == exact)
-                .or_else(|| options.iter().find(|o| kind(o).starts_with(prefix)))
-        };
-        let chosen = match self {
-            Self::AllowOnce => pick("allow_once", "allow"),
-            Self::Reject => pick("reject_once", "reject"),
-            Self::Cancel => None,
-        };
-        match chosen.and_then(|o| o.get("optionId")) {
-            Some(id) => json!({"outcome": "selected", "optionId": id}),
-            None => json!({"outcome": "cancelled"}),
-        }
-    }
-}
 
 /// A `session/update` notification, tagged with the seat it came from.
 #[derive(Debug, Clone)]
@@ -183,6 +146,7 @@ struct Shared {
     turn: Mutex<TurnState>,
     cost: Mutex<f64>,
     permission: PermissionPolicy,
+    decisions: Mutex<Vec<PermissionDecision>>,
     updates: Option<mpsc::UnboundedSender<SeatUpdate>>,
 }
 
@@ -312,7 +276,10 @@ impl Shared {
                 .and_then(Value::as_array)
                 .map(Vec::as_slice)
                 .unwrap_or_default();
-            json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": self.permission.outcome(options)}})
+            let tool_call = message.pointer("/params/toolCall").unwrap_or(&Value::Null);
+            let (outcome, decision) = self.permission.decide(tool_call, options);
+            lock(&self.decisions).push(decision);
+            json!({"jsonrpc": "2.0", "id": id, "result": {"outcome": outcome}})
         } else {
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32601, "message": method}})
         };
@@ -393,6 +360,7 @@ impl Seat {
             turn: Mutex::new(TurnState::default()),
             cost: Mutex::new(0.0),
             permission: config.permission,
+            decisions: Mutex::new(Vec::new()),
             updates: config.updates,
         });
         let reader = tokio::spawn(shared.clone().read_loop(stdout));
@@ -478,6 +446,11 @@ impl Seat {
 
     pub fn pid(&self) -> i32 {
         self.pgid
+    }
+
+    /// Permission requests answered since the last call, oldest first.
+    pub fn take_permission_decisions(&self) -> Vec<PermissionDecision> {
+        std::mem::take(&mut *lock(&self.shared.decisions))
     }
 
     pub fn log_path(&self) -> &std::path::Path {

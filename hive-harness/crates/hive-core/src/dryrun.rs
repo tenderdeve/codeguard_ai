@@ -138,7 +138,7 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
             continue;
         };
         let mut line = format!(
-            "  {} role={} agent={} model={} fallback={} turn_timeout={} wrap_up_timeout={}",
+            "  {} role={} agent={} model={} fallback={} turn_timeout={} wrap_up_timeout={} permission={}",
             s.name,
             s.role,
             s.launch.label(),
@@ -146,6 +146,7 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
             s.fallback_model.as_deref().unwrap_or("-"),
             secs(s.turn_timeout),
             secs(s.wrap_up_timeout),
+            s.permission.label(),
         );
         if let Some(card) = &s.card {
             let mode = match s.card_mode {

@@ -404,6 +404,33 @@ fn serve_mcp_refuses_to_start_without_a_token() {
     assert!(stderr.contains("bearer token is required"), "{stderr}");
 }
 
+#[cfg(unix)]
+#[test]
+fn serve_mcp_refuses_to_start_with_a_shared_or_missing_var_file() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let shared = dir.path().join("server.toml");
+    std::fs::write(&shared, "bridge_bearer = \"srv-cli-secret\"\n").unwrap();
+    std::fs::set_permissions(&shared, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let missing = dir.path().join("missing.toml");
+    for (file, needle) in [(&shared, "chmod 600"), (&missing, "missing.toml")] {
+        let out = Command::new(HIVE)
+            .args(["serve-mcp", "--port", "0", "--playbooks"])
+            .arg(dir.path())
+            .arg("--out")
+            .arg(dir.path().join("runs"))
+            .arg("--var-file")
+            .arg(file)
+            .env("HIVE_SERVE_TOKEN", "cli-test-token-0123456789")
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "{}", file.display());
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(needle), "{stderr}");
+        assert!(!stderr.contains("srv-cli-secret"), "{stderr}");
+    }
+}
+
 async fn call_tool(url: &str, token: &str, name: &str, args: Value) -> Value {
     let reply: Value = reqwest::Client::new()
         .post(url)
@@ -537,6 +564,96 @@ prompt = "work"
     let run: Value =
         serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
     assert_eq!(run["stop_reason"], "interrupted");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn serve_mcp_seats_never_see_the_serve_token() {
+    use std::io::BufRead;
+    let dir = tempfile::tempdir().unwrap();
+    let books = dir.path().join("books");
+    let work = dir.path().join("work");
+    std::fs::create_dir_all(&books).unwrap();
+    std::fs::create_dir_all(work.join("ws")).unwrap();
+    let rules = books.join("rules.json");
+    std::fs::write(
+        &rules,
+        r#"[{"match": "hi", "script": {"op": "echo", "text": "ok"}}]"#,
+    )
+    .unwrap();
+    let dump = dir.path().join("dump.json");
+    std::fs::write(
+        books.join("peek.toml"),
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "peek"
+[defaults]
+command = [{fake:?}]
+env = {{ HIVE_FAKE_SCRIPT = {rules:?}, HIVE_FAKE_DUMP = {dump:?}, HIVE_FAKE_DUMP_ENV = "HIVE_SERVE_TOKEN,HIVE_FAKE_SCRIPT" }}
+[[seats]]
+name = "peek"
+role = "worker"
+[prompts]
+hi = "hi"
+[[phases]]
+kind = "prompt"
+seat = "peek"
+prompt = "hi"
+"#,
+            fake = fake_agent().display().to_string(),
+            rules = rules.display().to_string(),
+            dump = dump.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let token = "cli-env-token-0123456789";
+    let mut child = Command::new(HIVE)
+        .args(["serve-mcp", "--port", "0", "--playbooks"])
+        .arg(&books)
+        .arg("--out")
+        .arg(dir.path().join("runs"))
+        .arg("--workspace-root")
+        .arg(&work)
+        .env("HIVE_SERVE_TOKEN", token)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    std::io::BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let url = line
+        .trim()
+        .strip_prefix("hive serve-mcp: ")
+        .unwrap_or_else(|| panic!("{line}"))
+        .to_string();
+    let started = call_tool(
+        &url,
+        token,
+        "run_start",
+        serde_json::json!({"playbook": "peek", "workspace": "ws"}),
+    )
+    .await;
+    let dumped: Value = wait_for(Duration::from_secs(20), || {
+        serde_json::from_str(&std::fs::read_to_string(&dump).ok()?).ok()
+    })
+    .expect("seat wrote its dump");
+    let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    wait_for(Duration::from_secs(20), || {
+        let run = std::fs::read_to_string(run_dir.join("run.json")).ok()?;
+        (!run.contains("\"running\"")).then_some(())
+    })
+    .expect("run finished");
+    // SAFETY: sends SIGINT to the hive process this test spawned.
+    unsafe {
+        libc::kill(child.id() as i32, libc::SIGINT);
+    }
+    let exit = wait_for(Duration::from_secs(15), || child.try_wait().unwrap())
+        .expect("serve-mcp exits after SIGINT");
+    assert!(exit.success(), "{exit:?}");
+    assert!(dumped["env"].get("HIVE_FAKE_SCRIPT").is_some(), "{dumped}");
+    assert!(dumped["env"].get("HIVE_SERVE_TOKEN").is_none(), "{dumped}");
 }
 
 #[test]

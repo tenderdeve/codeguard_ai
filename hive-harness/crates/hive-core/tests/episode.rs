@@ -62,6 +62,7 @@ fn options(dir: &Path) -> RunOptions {
         run_dir: dir.join("run"),
         brief: None,
         vars: BTreeMap::new(),
+        secrets: Vec::new(),
         echo: false,
         force: CancellationToken::new(),
     }
@@ -1422,6 +1423,169 @@ prompt = "p"
     }
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn the_run_directory_is_private_to_its_owner() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "private"
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path(),
+    );
+    fake_seats(
+        &mut pb,
+        dir.path(),
+        &BTreeMap::from([("a", json!([rule("hi", echo("ok"))]))]),
+    );
+    let mut opts = options(dir.path());
+    opts.run_dir = dir.path().join("out/nested/run");
+    let run_dir = opts.run_dir.clone();
+    hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    let mode = std::fs::metadata(&run_dir).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o700, "{mode:o}");
+}
+
+#[tokio::test]
+async fn no_run_file_on_disk_holds_a_secret() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "disk"
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "worker"
+[prompts]
+talk = "Talk."
+read = "Read."
+list = "List the items."
+report = "Report."
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "talk"
+[[phases]]
+kind = "prompt"
+seat = "b"
+prompt = "read"
+[[phases]]
+kind = "ledger"
+seat = "a"
+prompt = "list"
+required = ["title"]
+[[phases]]
+kind = "report"
+seat = "a"
+prompt = "report"
+output = "result.md"
+"#,
+        dir.path(),
+    );
+    let ledger = r#"{"items": [{"id": "A1", "title": "key disk-secret-77 leaked"}]}"#;
+    let read = json!({"op": "room", "calls": [{"name": "room_read", "arguments": {"since": 0}}]});
+    let scripts = BTreeMap::from([
+        (
+            "a",
+            json!([
+                rule("Talk", post("post", &[], "my key is disk-secret-77")),
+                rule("List", echo(ledger)),
+                rule("Report", echo("A1: disk-secret-77 in the report")),
+            ]),
+        ),
+        ("b", json!([rule("Read", read)])),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let mut opts = options(dir.path());
+    opts.secrets = vec!["disk-secret-77".into()];
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let mut seen = 0;
+    for entry in std::fs::read_dir(&run_dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(
+            !text.contains("disk-secret-77"),
+            "{}: {text}",
+            path.display()
+        );
+        if path.extension().is_some_and(|e| e == "json") && !text.trim().is_empty() {
+            serde_json::from_str::<Value>(&text).unwrap();
+        }
+        seen += 1;
+    }
+    assert!(seen >= 6, "{seen} files");
+    let report = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
+    assert_eq!(report, "A1: [REDACTED] in the report");
+    let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
+    assert!(room.contains("my key is [REDACTED]"), "{room}");
+    for line in room.lines() {
+        serde_json::from_str::<Value>(line).unwrap();
+    }
+    let b = std::fs::read_to_string(run_dir.join("acp-b.jsonl")).unwrap();
+    assert!(b.contains("my key is [REDACTED]"), "{b}");
+}
+
+#[tokio::test]
+async fn extra_run_secrets_are_redacted_outside_launch_templates_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = Playbook::parse(
+        r#"
+schema = "hive.playbook/1"
+name = "extra"
+[[seats]]
+name = "a"
+role = "worker"
+[prompts]
+p = "Use {note} now"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "p"
+"#,
+        dir.path().to_path_buf(),
+    )
+    .unwrap()
+    .bind(BTreeMap::from([(
+        "note".to_string(),
+        json!("note-secret-42"),
+    )]));
+    let scripts = BTreeMap::from([("a", json!([rule("Use", echo("I saw note-secret-42"))]))]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let mut opts = options(dir.path());
+    opts.secrets = vec!["note-secret-42".into()];
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let acp = std::fs::read_to_string(run_dir.join("acp-a.jsonl")).unwrap();
+    assert!(acp.contains("Use [REDACTED] now"), "{acp}");
+    for file in ["acp-a.jsonl", "events.jsonl", "run.json"] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert!(!text.contains("note-secret-42"), "{file}: {text}");
+    }
+}
+
 const CLAIM_ROUNDS: &str = r#"
 schema = "hive.playbook/1"
 name = "claims"
@@ -2677,5 +2841,231 @@ prompt = "after"
     assert!(
         acp_a.contains(r#"\"advisory\": true"#),
         "{{rulings}} carries advisory rulings"
+    );
+}
+
+fn ask(path: &Path) -> Value {
+    json!({"op": "permission", "toolCall": {"title": "Read", "kind": "read",
+           "rawInput": {"file_path": path}}})
+}
+
+/// Runs one seat with `permission` (unset when `None`) through three
+/// requests: inside the workspace, outside it and through a symlink out.
+async fn permission_run(permission: Option<&str>) -> (Vec<Value>, Vec<String>) {
+    let dir = tempfile::tempdir().unwrap();
+    let setting = permission
+        .map(|p| format!("permission = {p:?}\n"))
+        .unwrap_or_default();
+    let mut pb = inline(
+        &format!(
+            r#"
+schema = "hive.playbook/1"
+name = "perm"
+[[seats]]
+name = "a"
+role = "worker"
+{setting}
+[prompts]
+inside = "Ask inside"
+outside = "Ask outside"
+escape = "Ask escape"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "inside"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "outside"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "escape"
+"#
+        ),
+        dir.path(),
+    );
+    let opts = options(dir.path());
+    let ws = opts.workspace.clone();
+    std::fs::write(ws.join("in.txt"), "").unwrap();
+    std::fs::write(dir.path().join("out.txt"), "").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("out.txt"), ws.join("link.txt")).unwrap();
+    let scripts = BTreeMap::from([(
+        "a",
+        json!([
+            rule("Ask inside", ask(&ws.join("in.txt"))),
+            rule("Ask outside", ask(&dir.path().join("out.txt"))),
+            rule("Ask escape", ask(&ws.join("link.txt"))),
+        ]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let events = events(&run_dir);
+    let decisions: Vec<Value> = find(&events, "permission")
+        .into_iter()
+        .map(|e| e["fields"].clone())
+        .collect();
+    let replies: Vec<String> = find(&events, "turn")
+        .into_iter()
+        .map(|e| {
+            e["fields"]["reply"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .collect();
+    (decisions, replies)
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_workspace_seat_may_touch_only_paths_inside_the_workspace() {
+    let (decisions, replies) = permission_run(Some("workspace")).await;
+    let shown: Vec<(&str, &str)> = decisions
+        .iter()
+        .map(|d| (d["tool"].as_str().unwrap(), d["decision"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        shown,
+        [("Read", "allow"), ("Read", "reject"), ("Read", "reject")]
+    );
+    assert!(
+        decisions[0]["paths"][0]
+            .as_str()
+            .unwrap()
+            .ends_with("in.txt")
+    );
+    assert!(decisions[2]["reason"].as_str().unwrap().contains("outside"));
+    assert!(replies[0].contains("\"once\""), "{replies:?}");
+    assert!(replies[1].contains("\"no\""), "{replies:?}");
+    assert!(replies[2].contains("\"no\""), "{replies:?}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn reject_refuses_everything_and_the_default_still_allows() {
+    let (decisions, _) = permission_run(Some("reject")).await;
+    assert!(
+        decisions.iter().all(|d| d["decision"] == "reject"),
+        "{decisions:?}"
+    );
+    assert_eq!(decisions.len(), 3);
+    let (decisions, _) = permission_run(None).await;
+    assert!(
+        decisions.iter().all(|d| d["decision"] == "allow"),
+        "{decisions:?}"
+    );
+    assert_eq!(decisions.len(), 3);
+}
+
+#[test]
+fn an_unknown_permission_is_refused_and_dry_run_shows_the_setting() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = |value: &str| {
+        format!(
+            r#"
+schema = "hive.playbook/1"
+name = "perm"
+[defaults]
+permission = "workspace"
+[roles.critic]
+permission = {value:?}
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "critic"
+[prompts]
+p = "hi"
+[[phases]]
+kind = "prompt"
+roles = ["worker", "critic"]
+prompt = "p"
+"#
+        )
+    };
+    let err = Playbook::parse(&text("anything"), dir.path().to_path_buf()).unwrap_err();
+    assert!(err.to_string().contains("workspace"), "{err}");
+    let pb = inline(&text("reject"), dir.path());
+    let dry = hive_core::dry_run(
+        &pb,
+        &hive_core::DryRunOptions {
+            workspace: None,
+            brief: None,
+            vars: &BTreeMap::new(),
+        },
+    );
+    let line = |seat: &str| {
+        dry.lines()
+            .find(|l| l.trim_start().starts_with(&format!("{seat} role=")))
+            .unwrap_or_else(|| panic!("{dry}"))
+            .to_string()
+    };
+    assert!(line("a").contains("permission=workspace"), "{dry}");
+    assert!(line("b").contains("permission=reject"), "{dry}");
+}
+
+#[tokio::test]
+async fn a_workspace_seat_may_call_its_room_but_not_other_pathless_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "roomperm"
+[[seats]]
+name = "a"
+role = "worker"
+permission = "workspace"
+[prompts]
+room = "Ask room"
+other = "Ask other"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "room"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "other"
+"#,
+        dir.path(),
+    );
+    let room_call = json!({"op": "permission", "toolCall": {"title": "mcp__room__room_post",
+                           "rawInput": {"kind": "post", "body": "see /etc/hosts:1"}}});
+    let other_call = json!({"op": "permission", "toolCall": {"title": "mcp__notes__lookup",
+                            "rawInput": {"query": "x"}}});
+    let scripts = BTreeMap::from([(
+        "a",
+        json!([rule("Ask room", room_call), rule("Ask other", other_call)]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let events = events(&run_dir);
+    let decisions: Vec<(String, String)> = find(&events, "permission")
+        .into_iter()
+        .map(|e| {
+            (
+                e["fields"]["tool"].as_str().unwrap().to_string(),
+                e["fields"]["decision"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        decisions,
+        [
+            ("mcp__room__room_post".to_string(), "allow".to_string()),
+            ("mcp__notes__lookup".to_string(), "reject".to_string()),
+        ]
     );
 }

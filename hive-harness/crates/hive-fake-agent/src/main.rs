@@ -6,7 +6,8 @@
 //! - `hang {on_cancel?}`: never ends the turn; with `on_cancel: true` it ends
 //!   with `cancelled` when `session/cancel` arrives, otherwise ignores it.
 //! - `grandchild`: spawns `sleep 600`, reports `pid=<n>`, then hangs.
-//! - `permission`: asks the client for permission, replies with the outcome.
+//! - `permission {toolCall?}`: asks the client for permission (with `toolCall`
+//!   merged over a default "Write file" call), replies with the outcome.
 //! - `room {calls: [{name, arguments}]}`: calls tools on the session's first
 //!   HTTP MCP server, replies with the tool texts joined by `\n---\n`.
 //! - `model`: replies with the selected model.
@@ -382,12 +383,19 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
             "end_turn"
         }
         "permission" => {
+            let mut tool_call = json!({"toolCallId": "t1", "title": "Write file"});
+            if let (Some(call), Some(extra)) = (
+                tool_call.as_object_mut(),
+                script.get("toolCall").and_then(Value::as_object),
+            ) {
+                call.extend(extra.clone());
+            }
             let rx = out.request(
                 &state,
                 "session/request_permission",
                 json!({
                     "sessionId": session_id,
-                    "toolCall": {"toolCallId": "t1", "title": "Write file"},
+                    "toolCall": tool_call,
                     "options": [
                         {"optionId": "always", "name": "Always", "kind": "allow_always"},
                         {"optionId": "once", "name": "Once", "kind": "allow_once"},

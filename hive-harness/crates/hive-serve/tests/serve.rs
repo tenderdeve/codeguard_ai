@@ -71,6 +71,7 @@ impl Fixture {
             out: self.path("runs"),
             workspace_root: Some(self.path("work")),
             max_concurrent,
+            var_files: Vec::new(),
         }
     }
 
@@ -1251,5 +1252,273 @@ prompt = "p"
             .any(|w| w.as_str().unwrap().contains("\"typo_flag\"")),
         "{bound}"
     );
+    server.shutdown(CancellationToken::new()).await;
+}
+
+const SERVER_URL: &str = "http://127.0.0.1:9/srv-path-7q1";
+const SERVER_BEARER: &str = "srv-bearer-k9x2";
+
+#[cfg(unix)]
+fn write_mode(path: &Path, text: &str, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::write(path, text).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+impl Fixture {
+    /// `desk`: one seat whose bridge mcp entry and env take server vars;
+    /// its reply and report quote the bearer.
+    fn desk(&self) -> PathBuf {
+        let dump = self.path("dump.json");
+        self.playbook(
+            "desk.toml",
+            "desk",
+            json!([
+                {"match": "Hi", "script": {"op": "echo", "text": format!("my bearer is {SERVER_BEARER}")}},
+                {"match": "Report", "script": {"op": "echo", "text": format!("# Report\nused {SERVER_BEARER}")}},
+            ]),
+            &format!(
+                r#"
+[serve]
+client_vars = ["bridge_bearer", "topic"]
+[vars]
+region = "playbook-region"
+topic = "none"
+[[seats]]
+name = "lead"
+role = "lead"
+mcp = [{{ type = "http", name = "bridge", url = "{{bridge_url}}", headers = [{{ name = "Authorization", value = "Bearer {{bridge_bearer}}" }}] }}]
+[seats.env]
+REGION = "{{region}}"
+HIVE_FAKE_DUMP = {dump:?}
+HIVE_FAKE_DUMP_ENV = "REGION"
+[prompts]
+hi = "Hi about {{topic}}"
+report = "Report."
+[[phases]]
+kind = "prompt"
+seat = "lead"
+prompt = "hi"
+[[phases]]
+kind = "report"
+seat = "lead"
+prompt = "report"
+output = "result.md"
+"#,
+                dump = dump.display().to_string(),
+            ),
+        )
+    }
+
+    #[cfg(unix)]
+    fn server_var_file(&self) -> PathBuf {
+        let path = self.path("server-vars.toml");
+        write_mode(
+            &path,
+            &format!(
+                "bridge_url = {SERVER_URL:?}\nbridge_bearer = {SERVER_BEARER:?}\nregion = \"server-region\"\n"
+            ),
+            0o600,
+        );
+        path
+    }
+
+    #[cfg(unix)]
+    async fn serve_with_vars(&self) -> HiveServer {
+        let mut config = self.config(1);
+        config.var_files = vec![self.server_var_file()];
+        HiveServer::bind(config, listen()).await.unwrap()
+    }
+}
+
+fn assert_no_server_secrets(what: &str, text: &str) {
+    for secret in [SERVER_BEARER, "srv-path-7q1", "server-region"] {
+        assert!(!text.contains(secret), "{what} leaks {secret}: {text}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn server_var_file_secrets_reach_seats_but_never_clients_or_any_run_file() {
+    let fx = Fixture::new();
+    fx.desk();
+    let server = fx.serve_with_vars().await;
+    let mut client = Client::new(&server);
+
+    let list = client.ok("playbook_list", json!({})).await;
+    let list: Value = serde_json::from_str(&list).unwrap();
+    assert_eq!(list[0]["valid"], true, "{list}");
+    let validated = client
+        .ok("playbook_validate", json!({"playbook": "desk"}))
+        .await;
+    assert_no_server_secrets("playbook_validate", &validated);
+    assert!(!validated.contains("bridge_url"), "{validated}");
+    let validated: Value = serde_json::from_str(&validated).unwrap();
+    assert_eq!(validated["ok"], true, "{validated}");
+
+    let started = client
+        .json(
+            "run_start",
+            json!({"playbook": "desk", "workspace": "ws", "vars": {"topic": "t1"}}),
+        )
+        .await;
+    let id = started["run_id"].as_str().unwrap().to_string();
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+
+    let dump: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.path("dump.json")).unwrap()).unwrap();
+    let bridge = dump["mcpServers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["name"] == "bridge")
+        .unwrap();
+    assert_eq!(bridge["url"], SERVER_URL);
+    assert_eq!(
+        bridge["headers"],
+        json!([{"name": "Authorization", "value": format!("Bearer {SERVER_BEARER}")}])
+    );
+    assert_eq!(dump["env"], json!({"REGION": "server-region"}));
+
+    let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    for file in [
+        "acp-lead.jsonl",
+        "events.jsonl",
+        "run.json",
+        "timeline.json",
+        "room.jsonl",
+        "result.md",
+    ] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert_no_server_secrets(file, &text);
+    }
+    let status = client.ok("run_status", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_status", &status);
+    let result = client.ok("run_result", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_result", &result);
+    let result: Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(result["report"]["text"], "# Report\nused [REDACTED]");
+    let events = client.ok("run_events", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_events", &events);
+    assert!(events.contains("my bearer is [REDACTED]"), "{events}");
+    for text in [&status, &events] {
+        assert!(!text.contains("bridge_bearer"), "{text}");
+    }
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_client_may_never_set_a_server_var_even_when_client_vars_lists_it() {
+    let fx = Fixture::new();
+    fx.desk();
+    let server = fx.serve_with_vars().await;
+    let mut client = Client::new(&server);
+    for key in ["bridge_bearer", "bridge_url", "region"] {
+        let err = client
+            .err(
+                "run_start",
+                json!({"playbook": "desk", "workspace": "ws", "vars": {key: "mine"}}),
+            )
+            .await;
+        assert!(err.contains(&format!("{key:?}")), "{err}");
+        assert!(err.contains("set by the server"), "{err}");
+        assert_no_server_secrets("refusal", &err);
+        let validated = client
+            .json(
+                "playbook_validate",
+                json!({"playbook": "desk", "vars": {key: "mine"}}),
+            )
+            .await;
+        assert_eq!(validated["ok"], false, "{validated}");
+        assert!(
+            validated.to_string().contains("set by the server"),
+            "{validated}"
+        );
+    }
+    assert_eq!(server.runs().running(), 0);
+    assert!(server.runs().run_ids().is_empty());
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_missing_shared_or_short_valued_server_var_file_stops_the_server_from_starting() {
+    let fx = Fixture::new();
+    let shared = fx.path("shared.toml");
+    write_mode(&shared, "bridge_bearer = \"x\"\n", 0o644);
+    let missing = fx.path("missing.toml");
+    let short = fx.path("short.toml");
+    write_mode(
+        &short,
+        "bridge_bearer = \"long-enough-1\"\nregion = \"result\"\n",
+        0o600,
+    );
+    for (file, needle) in [
+        (&shared, "chmod 600"),
+        (&missing, "missing.toml"),
+        (&short, "server var region is shorter than 8 characters"),
+    ] {
+        let mut config = fx.config(1);
+        config.var_files = vec![file.clone()];
+        match HiveServer::bind(config, listen()).await {
+            Err(err) => assert!(err.to_string().contains(needle), "{err}"),
+            Ok(_) => panic!("{} should stop the server", file.display()),
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn later_server_var_files_win_and_the_playbook_vars_lose() {
+    let fx = Fixture::new();
+    fx.desk();
+    let later = fx.path("later.toml");
+    write_mode(&later, "region = \"later-region\"\n", 0o600);
+    let mut config = fx.config(1);
+    config.var_files = vec![fx.server_var_file(), later];
+    let server = HiveServer::bind(config, listen()).await.unwrap();
+    let mut client = Client::new(&server);
+    let id = client.start("desk").await;
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+    let dump: Value =
+        serde_json::from_str(&std::fs::read_to_string(fx.path("dump.json")).unwrap()).unwrap();
+    assert_eq!(dump["env"], json!({"REGION": "later-region"}));
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn runs_indexed_after_a_restart_stay_redacted() {
+    let fx = Fixture::new();
+    fx.desk();
+    let server = fx.serve_with_vars().await;
+    let mut client = Client::new(&server);
+    let id = client.start("desk").await;
+    client.wait_done(&id).await;
+    server.shutdown(CancellationToken::new()).await;
+
+    let server = fx.serve_with_vars().await;
+    assert_eq!(server.runs().run_ids(), vec![id.clone()]);
+    let mut client = Client::new(&server);
+    let run_dir = fx.path("runs").canonicalize().unwrap().join(&id);
+    for file in [
+        "acp-lead.jsonl",
+        "events.jsonl",
+        "run.json",
+        "room.jsonl",
+        "result.md",
+    ] {
+        let text = std::fs::read_to_string(run_dir.join(file)).unwrap();
+        assert_no_server_secrets(file, &text);
+    }
+    let status = client.ok("run_status", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_status", &status);
+    let result = client.ok("run_result", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_result", &result);
+    let events = client.ok("run_events", json!({"run_id": id})).await;
+    assert_no_server_secrets("run_events", &events);
     server.shutdown(CancellationToken::new()).await;
 }

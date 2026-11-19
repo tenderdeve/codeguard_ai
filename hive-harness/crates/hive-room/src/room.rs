@@ -75,6 +75,9 @@ pub struct Concession {
 
 pub type EvidenceCheck = Arc<dyn Fn(&str) -> Evidence + Send + Sync>;
 
+/// Rewrites a room row before it is written to the log.
+pub type Redactor = Arc<dyn Fn(&mut serde_json::Value) + Send + Sync>;
+
 /// Discussion rules the room enforces on objections.
 #[derive(Clone, Default)]
 pub struct Rules {
@@ -139,6 +142,7 @@ struct Inner {
     auto_open: bool,
     tokens: HashMap<String, String>,
     log: Box<dyn Write + Send>,
+    redact: Option<Redactor>,
     phase_label: Option<String>,
 }
 
@@ -171,6 +175,7 @@ impl Room {
                 auto_open: true,
                 tokens: HashMap::new(),
                 log,
+                redact: None,
                 phase_label: None,
             }),
             rules: Mutex::new(Rules::default()),
@@ -180,6 +185,12 @@ impl Room {
     /// Replaces the discussion rules.
     pub fn set_rules(&self, rules: Rules) {
         *self.rules.lock().unwrap_or_else(|e| e.into_inner()) = rules;
+    }
+
+    /// Every later row is passed through `redact` on its way to the log;
+    /// readers still get the event as posted.
+    pub fn set_redactor(&self, redact: Redactor) {
+        self.lock().redact = Some(redact);
     }
 
     /// Tags every later event with `phase`.
@@ -601,7 +612,15 @@ impl Inner {
     }
 
     fn push(&mut self, event: Event) -> io::Result<()> {
-        let mut line = serde_json::to_string(&event).map_err(io::Error::other)?;
+        let mut line = match &self.redact {
+            Some(redact) => {
+                let mut row = serde_json::to_value(&event).map_err(io::Error::other)?;
+                redact(&mut row);
+                let shown: Event = serde_json::from_value(row).map_err(io::Error::other)?;
+                serde_json::to_string(&shown).map_err(io::Error::other)?
+            }
+            None => serde_json::to_string(&event).map_err(io::Error::other)?,
+        };
         line.push('\n');
         self.log.write_all(line.as_bytes())?;
         self.events.push(event);
@@ -764,6 +783,29 @@ mod tests {
         fn flush(&mut self) -> io::Result<()> {
             Ok(())
         }
+    }
+
+    #[test]
+    fn the_log_is_redacted_but_readers_see_the_post() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("room.jsonl");
+        let room = Room::new(&path).unwrap();
+        room.set_redactor(Arc::new(|row: &mut serde_json::Value| {
+            if let Some(body) = row.get_mut("body") {
+                *body = serde_json::Value::String(
+                    body.as_str()
+                        .unwrap_or_default()
+                        .replace("hidden-key", "[X]"),
+                );
+            }
+        }));
+        room.add_seat("a");
+        room.append("a", "post", "the hidden-key is here", &[], &[])
+            .unwrap();
+        let log = std::fs::read_to_string(&path).unwrap();
+        assert!(log.contains("the [X] is here"), "{log}");
+        assert!(!log.contains("hidden-key"), "{log}");
+        assert_eq!(room.events()[0].body, "the hidden-key is here");
     }
 
     #[test]

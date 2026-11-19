@@ -146,7 +146,7 @@ async fn permission_requests_follow_the_policy() {
         (PermissionPolicy::Cancel, json!({"outcome": "cancelled"})),
     ] {
         let mut cfg = config("p", dir.path());
-        cfg.permission = policy;
+        cfg.permission = policy.clone();
         let mut seat = Seat::start(cfg, options(dir.path())).await.unwrap();
         let turn = seat
             .prompt(&script(json!({"op": "permission"})), LONG)

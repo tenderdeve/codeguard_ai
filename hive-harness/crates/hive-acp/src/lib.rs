@@ -3,6 +3,7 @@
 
 mod env;
 mod log;
+mod permission;
 mod redact;
 mod seat;
 
@@ -10,10 +11,9 @@ use std::path::PathBuf;
 
 pub use env::{SCRUBBED_ENV, plan_env};
 pub use log::{FrameLog, Secrets};
+pub use permission::{PermissionDecision, PermissionPolicy};
 pub use redact::{REDACTED, redact_argv, redact_bearer, redact_value, redacted};
-pub use seat::{
-    AcpError, PermissionPolicy, Seat, SeatConfig, SeatUpdate, SessionOptions, TurnResult,
-};
+pub use seat::{AcpError, Seat, SeatConfig, SeatUpdate, SessionOptions, TurnResult};
 
 const CLAUDE_ACP_CACHED: &str =
     ".npm/_npx/b555b4fead8494dc/node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js";

@@ -7,7 +7,7 @@ reaches parity.
 
 | Crate | From | Notes |
 |---|---|---|
-| `hive-acp` | `hive/acp.py` | Hand-rolled ACP client on tokio. Agent runs in its own process group; close, drop and a timed-out turn kill the whole tree. Timeout sends `session/cancel` and waits `cancel_grace`; a seat that ends the turn stays usable, one that does not is killed. Frame log redacts `Authorization`/`Bearer` values and secret-looking keys. API keys scrubbed from the env, including per-seat overrides. |
+| `hive-acp` | `hive/acp.py` | Hand-rolled ACP client on tokio. Agent runs in its own process group; close, drop and a timed-out turn kill the whole tree. Timeout sends `session/cancel` and waits `cancel_grace`; a seat that ends the turn stays usable, one that does not is killed. Frame log redacts `Authorization`/`Bearer` values and secret-looking keys. API keys and `HIVE_SERVE_TOKEN` scrubbed from the env, including per-seat overrides. Permission requests are answered by policy (`allow`, `reject`, `cancel`, or `workspace`: only paths inside the workspace) and each decision is recorded. |
 | `hive-room` | `hive/room.py` | Room served over streamable HTTP MCP via `rmcp` (stateless, JSON responses). Same tools and paging. Fixes: the brief stays visible in the blind round (visibility is by kind); `answer`/`pass` clear only the objections named by `re`, or else those from seats in `to`; seats cannot post `brief`/`system`/`host` kinds; every read is one lock acquisition. |
 | `hive-fake-agent` | — | Scripted ACP agent for tests (echo, hang, grandchild, permission, room calls, env, stderr). `HIVE_FAKE_SCRIPT=<rules.json>` answers plain prompts by substring rules, so a whole playbook can run on fake seats. |
 | `hive-core` | `hive/conductor.py` | Generic episode engine driven by a `hive.playbook/1` TOML file. Nothing task-specific in code: roles, prompts, ledger fields and rank order are playbook data. |
@@ -48,6 +48,37 @@ week), rejects phase `output` names that would overwrite `run.json`,
 output, and warns about a `card_file` outside the playbook directory. Agent argv
 in records and session `_meta` in dry runs are redacted.
 
+`permission` (defaults, role or seat) sets how the harness answers the agent's
+`session/request_permission`:
+
+| Value | Answer |
+|---|---|
+| `allow` (default) | approve every request, as before |
+| `reject` | reject every request |
+| `workspace` | choose the exact `allow_once` option (never `allow_always`; reject when it is not offered) when every path the request names (`toolCall.locations[].path` and the path-like `rawInput` keys such as `file_path`, `path`, `new_path`) resolves inside the run workspace, symlinks followed and not-yet-existing files through their nearest existing parent, and no other string anywhere in `rawInput` (nested values, list items, object keys) is absolute, starts with `~` or has `..`; reject dangling links, commands (`rawInput.command`, kind `execute`), fetches and anything naming no path. The seat's own room tools are allowed without a path: a request whose tool is named exactly `mcp__room__<room tool>` (`_meta.claudeCode.toolName` when the agent sends it, else the title), which is how Claude Code names them; an agent that names MCP tools differently gets them rejected |
+
+`allow` stays the default because `workspace` rejects shell commands, which
+playbooks that run checks or tests (such as `examples/episode.toml`) rely on.
+Every answered request is an event `permission` with `tool` (title or kind),
+`paths`, `decision` (`allow`/`reject`/`cancel`) and, for a workspace refusal, its
+`reason`; event rows are redacted like the rest. Dry-run shows each seat's
+`permission=`.
+
+Limits of `workspace`: paths are checked when the request arrives, so a symlink
+created afterwards, or a hard link to a file outside, is not caught. Seats share
+the workspace, so a seat confined by `workspace` can still read what an `allow`
+seat in the same run writes or links there.
+
+This only governs requests the agent asks permission for. An agent's own
+auto-approved tools (Claude Code reads files without asking, for example) are not
+seen by the harness; restrict those in the agent's own config: for Claude Code,
+`disallowedTools` passed through `meta` (as the examples do) or `permissions.deny`
+rules such as `Read(~/**)` in the settings the agent loads:
+
+    [roles.worker]
+    permission = "workspace"
+    meta = { claudeCode = { options = { disallowedTools = ["WebFetch", "Bash"] } } }
+
 TOML has no null, so inside `meta` and `mcp` the string `"@null"` becomes JSON
 `null` after the defaults -> role -> seat merge (so a seat can null out an inherited
 value); `"@@null"` is the literal string `"@null"`. Validate and dry-run show the
@@ -57,8 +88,9 @@ result. Elsewhere (`env`, `vars`, prompts) `"@null"` stays a string.
     meta = { claudeCode = { options = { extraArgs = { strict-mcp-config = "@null" } } } }
 
 Variables come from `[vars]`, then `--var-file <file>` (TOML or JSON; values are
-strings, tables, or flags and numbers kept as strings; refused on unix if group or
-others can read it, so secrets never need the command line), then `--var k=v`. A table var serves per-seat lookups such as
+strings, tables, or flags and numbers kept as strings; on unix it must be a regular
+file owned by you and unreadable by group and others, checked on the open handle, so
+secrets never need the command line), then `--var k=v`. A table var serves per-seat lookups such as
 `{facet.$seat}`. String values in `mcp` entries and `env` values are templates too,
 rendered at seat launch from the globals, the seat's vars and `{name}`/`{role}`/`{model}`:
 
@@ -69,8 +101,8 @@ An unknown variable there is a validation error. Values that run-time vars (var 
 `--var`, a serve client) put into any seat's `mcp` or `env` are secrets at any length:
 all of them are registered before the first event and redacted inside string values
 (never keys or numbers, so every row stays valid JSON; longest first) in every
-`acp-*.jsonl`, `events.jsonl`, `run.json` and the run's error. Playbook `[vars]` are
-not secrets. Dry-run prints only mcp names and env keys.
+`acp-*.jsonl`, `events.jsonl`, `run.json`, `room.jsonl`, the report and ledger files
+and the run's error. Playbook `[vars]` are not secrets. Dry-run prints only mcp names and env keys.
 
 `when = "flag"` on a seat or phase (also `"{flag}"`, `"!flag"`) keeps it only when the
 variable is on (`true`, a non-zero number, or `true`/`yes`/`on`/`1`); a flag that names
@@ -173,7 +205,7 @@ start/end, per-seat turns/timeouts/cost, `report_chars`, stop reason `completed`
 suffix, and a non-empty `--run-dir` is refused. SIGINT, SIGTERM, SIGHUP or SIGQUIT
 cancels every seat, kills its process group, closes the running phase as
 `interrupted` and still writes `run.json`; a second signal kills the seats without
-waiting for them. Exit code 130.
+waiting for them. Exit code 130. On unix the run directory is created mode 0700.
 
 `run.json` is rewritten (atomically) after every turn and phase start, so it shows
 turns, cost and the open phase while a run is going.
@@ -182,11 +214,14 @@ turns, cost and the open phase while a run is going.
 
     HIVE_SERVE_TOKEN=<at least 16 chars> cargo run -p hive-cli -- serve-mcp \
         --playbooks examples [--playbooks more/] [--out runs] [--workspace-root ~/work] \
-        [--max-concurrent 1] [--port 8930] [--bind 127.0.0.1] [--allow-host name]
+        [--max-concurrent 1] [--port 8930] [--bind 127.0.0.1] [--allow-host name] \
+        [--var-file server-vars.toml]
 
 A streamable HTTP MCP endpoint at `http://127.0.0.1:8930/mcp` (stateless, JSON
 responses). It will not start without a bearer token (`--token` or
-`HIVE_SERVE_TOKEN`, 16+ characters); a missing or wrong token gets 401. rmcp's Host
+`HIVE_SERVE_TOKEN`, 16+ characters; the variable is dropped from the process
+environment once read and scrubbed from every seat's); a missing or wrong token
+gets 401. rmcp's Host
 check is on (loopback names plus each `--allow-host`) and so is the Origin check: a
 request with an `Origin` header gets 403 unless it is listed with `--allow-origin`;
 non-browser clients send none. `Bearer` matches in any case. Binding a non-loopback
@@ -226,11 +261,56 @@ seat's `mcp`/`env`, or reads as a `when` flag, unless the playbook allows it:
     [serve]
     client_vars = ["desk_key", "skeptic"]
 
-The local `--var` and `--var-file` are not restricted. `--max-concurrent` (default 1) bounds live
-runs. The run list lives in memory, but on startup every directory under `--out`
-with a `run.json` is indexed as a finished run, so status, events and results
-survive a restart (run id = directory name). The first SIGINT/SIGTERM/SIGHUP/SIGQUIT
+The local `--var` and `--var-file` of `hive run` are not restricted.
+`--max-concurrent` (default 1) bounds live runs. The run list lives in memory, but
+on startup every directory under `--out` with a `run.json` is indexed as a finished
+run, so status, events and results survive a restart (run id = directory name). The first SIGINT/SIGTERM/SIGHUP/SIGQUIT
 cancels every live run and waits for its seats to close; a second kills them.
+
+### Server vars
+
+`serve-mcp --var-file <file>` (repeatable; later files win) binds operator vars into
+every run the server starts: credentials a seat needs that no client should hold or
+choose, such as a bridge URL and bearer. Same loader and permission check as
+`hive run --var-file` (TOML or JSON; on unix owned by you and refused if group or
+others can read it). Files are read once at startup; a missing, unreadable or shared
+file stops the server from starting, and edits take effect only after a restart.
+
+- Precedence: playbook `[vars]` < server var files < the client's allowed `vars`.
+- A client `vars` key that names a server var is refused, by `run_start` and
+  `playbook_validate`, whatever `[serve] client_vars` says.
+- Every value written as a string in the files (inside tables too, numeric-looking
+  or not; empty strings excepted) is a run secret from the first event, together
+  with its base64 (standard and URL-safe, padded or not), lowercase hex,
+  percent-encoded and JSON-escaped forms. TOML/JSON flags and numbers are not
+  secrets. A string shorter than 8 characters stops the server from starting:
+  it would redact ordinary words, so plain settings belong in the playbook's
+  `[vars]`.
+- Secrets are redacted before they reach disk in `acp-*.jsonl`, `events.jsonl`,
+  `run.json`, `room.jsonl`, the report and the ledger, and in the run's error and
+  the `run_status`, `run_result` and `playbook_validate` output, also for runs
+  indexed after a restart (when the server starts with the same files).
+- Redaction is literal: it replaces the value and the encodings above, nothing
+  else. A seat that can read a secret (through its env, a file or a prompt) can
+  still leak it in another form, for example split, reversed or re-encoded at
+  a client's request in the brief. A secret embedded in a larger encoded value
+  (a base64 `user:password` Basic auth header, say) is not caught either. Pass
+  secrets as MCP headers (which the agent process hands to its MCP client)
+  rather than in `env`, where the agent's own shell tools can read them.
+- `playbook_list` and `playbook_validate` treat server vars as defined.
+
+A desk bridge whose address and token stay on the server:
+
+    # /etc/hive/desk.toml, chmod 600
+    bridge_url = "http://127.0.0.1:8787/mcp"
+    bridge_bearer = "<bridge token>"
+
+    # playbook
+    [defaults]
+    mcp = [{ type = "http", name = "bridge", url = "{bridge_url}",
+             headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+
+    HIVE_SERVE_TOKEN=... hive serve-mcp --playbooks packs/ --var-file /etc/hive/desk.toml
 
 `cargo test --workspace` runs everything with no agent CLI, login or network.
 Live checks: `cargo test -p hive-fake-agent --test live -- --ignored` (two Claude

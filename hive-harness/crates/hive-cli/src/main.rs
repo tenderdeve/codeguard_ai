@@ -85,6 +85,11 @@ enum Command {
         /// any other Origin is refused.
         #[arg(long = "allow-origin")]
         allowed_origins: Vec<String>,
+        /// TOML or JSON table of operator vars bound into every run (repeatable;
+        /// later files win), readable only by you. Read once at startup; clients
+        /// can never set them and their values are run secrets.
+        #[arg(long = "var-file")]
+        var_files: Vec<PathBuf>,
     },
 }
 
@@ -144,8 +149,7 @@ fn load(path: &Path, vars: VarArgs) -> Result<(Playbook, Validation), ExitCode> 
     }
 }
 
-#[tokio::main]
-async fn main() -> ExitCode {
+fn main() -> ExitCode {
     let version: &'static str = Box::leak(
         format!(
             "{} ({})",
@@ -156,6 +160,18 @@ async fn main() -> ExitCode {
     );
     let matches = Cli::command().version(version).get_matches();
     let cli = Cli::from_arg_matches(&matches).unwrap_or_else(|e| e.exit());
+    // SAFETY: no other thread exists yet; the runtime starts below.
+    unsafe { std::env::remove_var("HIVE_SERVE_TOKEN") };
+    match tokio::runtime::Runtime::new() {
+        Ok(runtime) => runtime.block_on(dispatch(cli)),
+        Err(err) => {
+            eprintln!("error: cannot start the async runtime: {err}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Validate { playbook, vars } => match load(&playbook, vars) {
             Ok((pb, _)) => {
@@ -220,6 +236,7 @@ async fn main() -> ExitCode {
                 run_dir,
                 brief,
                 vars: BTreeMap::new(),
+                secrets: Vec::new(),
                 echo: !quiet,
                 force: CancellationToken::new(),
             };
@@ -235,12 +252,14 @@ async fn main() -> ExitCode {
             token,
             allowed_hosts,
             allowed_origins,
+            var_files,
         } => {
             let config = hive_serve::ServeConfig {
                 playbooks,
                 out,
                 workspace_root,
                 max_concurrent,
+                var_files,
             };
             let listen = hive_serve::ListenConfig {
                 bind,

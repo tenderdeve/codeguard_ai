@@ -11,7 +11,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use futures::FutureExt;
 use futures::stream::{self, StreamExt};
-use hive_acp::{AcpError, Seat, SeatConfig, SessionOptions, TurnResult};
+use hive_acp::{AcpError, PermissionPolicy, Seat, SeatConfig, SessionOptions, TurnResult};
 use hive_room::{Room, RoomServer};
 use serde::Serialize;
 use serde_json::{Map, Value, json};
@@ -20,12 +20,16 @@ use tokio_util::sync::CancellationToken;
 use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
-use crate::playbook::{CardMode, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge};
+use crate::playbook::{
+    CardMode, Permission, PhaseSpec, Playbook, ResolvedSeat, Select, deep_merge,
+};
 use crate::telemetry::{GIT_REV, RUN_SCHEMA, Telemetry, rfc3339};
 use crate::template::Context;
 use crate::verify::Verifiers;
 
 const REPLY_PREVIEW: usize = 160;
+/// The name every seat's room MCP server is registered under.
+const ROOM_SERVER: &str = "room";
 const DEFAULT_INSTRUCTION: &str = "respond to what is new in the room";
 
 #[derive(Debug, Clone)]
@@ -38,6 +42,9 @@ pub struct RunOptions {
     pub brief: Option<String>,
     /// Added to (and overriding) the playbook's `[vars]`.
     pub vars: BTreeMap<String, Value>,
+    /// Values redacted from every run file and from the run's error, wherever
+    /// they appear, besides the run-time values rendered into `mcp`/`env`.
+    pub secrets: Vec<String>,
     /// Echo each event to stderr.
     pub echo: bool,
     /// Once cancelled, seats still closing are killed at once instead of
@@ -181,10 +188,11 @@ pub async fn run(
     if used {
         return Err(RunError::NotEmpty { path: dir });
     }
-    std::fs::create_dir_all(&dir).map_err(setup)?;
+    create_private_dir(&dir).map_err(setup)?;
     let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
     let tel = Telemetry::open(&dir, opts.echo).map_err(setup)?;
+    room.set_redactor(Arc::new(tel.json_redactor()));
     let verifiers = pb.rules.verifiers(Some(&opts.workspace));
     let check = verifiers.clone();
     room.set_rules(hive_room::Rules {
@@ -232,6 +240,7 @@ pub async fn run(
     vars.insert("roster".into(), pb.roster());
     let secret_roots: BTreeSet<String> = pb.bound.iter().chain(opts.vars.keys()).cloned().collect();
     tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
+    tel.add_secrets(&opts.secrets);
     let episode = Episode {
         pb,
         verifiers,
@@ -356,9 +365,20 @@ impl Episode<'_> {
         config.cancel_grace = secs(run.cancel_grace.unwrap_or(30.0));
         config.kill_grace = secs(run.kill_grace.unwrap_or(10.0));
         config.startup_timeout = secs(run.startup_timeout.unwrap_or(120.0));
+        config.permission = match s.permission {
+            Permission::Allow => PermissionPolicy::AllowOnce,
+            Permission::Reject => PermissionPolicy::Reject,
+            Permission::Workspace => PermissionPolicy::Workspace {
+                root: self.opts.workspace.clone(),
+                allowed_tools: hive_room::tools()
+                    .iter()
+                    .map(|t| format!("mcp__{ROOM_SERVER}__{}", t.name))
+                    .collect(),
+            },
+        };
         let mut mcp = vec![json!({
             "type": "http",
-            "name": "room",
+            "name": ROOM_SERVER,
             "url": self.room_url,
             "headers": [{"name": "Authorization", "value": format!("Bearer {}", slot.token)}],
         })];
@@ -582,6 +602,18 @@ impl Episode<'_> {
                 None
             }
         };
+
+        for decision in seat.take_permission_decisions() {
+            let mut fields = json!({
+                "tool": decision.tool,
+                "paths": decision.paths,
+                "decision": decision.decision,
+            });
+            if let Some(reason) = decision.reason {
+                fields["reason"] = json!(reason);
+            }
+            self.tel.event(phase, Some(name), "permission", fields);
+        }
 
         let posts: Vec<String> = self
             .room
@@ -1063,7 +1095,9 @@ impl Episode<'_> {
             return Ok(());
         };
         history::finalize(&mut state.entries, &state.spec);
-        let text = serde_json::to_string_pretty(&state.entries).unwrap_or_default();
+        let mut saved = Value::Array(state.entries.clone());
+        self.tel.redact_json(&mut saved);
+        let text = serde_json::to_string_pretty(&saved).unwrap_or_default();
         std::fs::write(self.dir.join(&state.file), &text)
             .map_err(|e| format!("{}: {e}", state.file))?;
         let mut vars = lock(&self.vars);
@@ -1554,7 +1588,7 @@ impl Episode<'_> {
         let text = self.turn(id, &seat, &prompt).await.text;
         let output = phase.output.as_deref().unwrap_or("report.md");
         let path = self.dir.join(output);
-        std::fs::write(&path, &text).map_err(|e| format!("{output}: {e}"))?;
+        std::fs::write(&path, self.tel.redact(&text)).map_err(|e| format!("{output}: {e}"))?;
         self.tel.event(
             id,
             Some(&seat),
@@ -1617,7 +1651,8 @@ impl Episode<'_> {
         let prompt = self.render(phase.fix_prompt.as_deref().unwrap_or_default(), &ctx);
         let fix = self.turn(id, &seat, &prompt).await.text;
         let full = format!("{text}\n\n{fix}");
-        std::fs::write(&path, &full).map_err(|e| format!("{}: {e}", path.display()))?;
+        std::fs::write(&path, self.tel.redact(&full))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
         let left = ledger::gaps(&entries, &fix, &spec, &check);
         self.tel
             .event(id, Some(&seat), "recheck", json!({"gaps": left}));
@@ -1702,6 +1737,28 @@ fn text_field(item: &Value, key: &str) -> String {
         Some(Value::String(s)) => s.clone(),
         None | Some(Value::Null) => String::new(),
         Some(other) => other.to_string(),
+    }
+}
+
+/// Creates `dir` (and any missing parents); on unix `dir` itself ends up
+/// mode 0700 even when it already existed.
+fn create_private_dir(dir: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+        match std::fs::DirBuilder::new().mode(0o700).create(dir) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && dir.is_dir() => {}
+            Err(e) => return Err(e),
+        }
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
     }
 }
 

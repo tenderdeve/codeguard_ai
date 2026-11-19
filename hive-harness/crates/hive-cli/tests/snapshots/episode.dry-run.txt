@@ -8,13 +8,13 @@ brief: Assess the workspace against its own stated goals.
 workspace: <workspace>
 
 seats:
-  lead role=lead agent=claude model=opus fallback=- turn_timeout=3600s wrap_up_timeout=900s mcp=room
-  host role=host agent=claude model=sonnet fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
-  worker1 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
-  worker2 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
-  worker3 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s mcp=room
-  skeptic role=skeptic agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
-  verifier role=verifier agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s mcp=room
+  lead role=lead agent=claude model=opus fallback=- turn_timeout=3600s wrap_up_timeout=900s permission=allow mcp=room
+  host role=host agent=claude model=sonnet fallback=- turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
+  worker1 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
+  worker2 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
+  worker3 role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
+  skeptic role=skeptic agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
+  verifier role=verifier agent=claude model=opus fallback=- turn_timeout=1800s wrap_up_timeout=900s permission=allow mcp=room
 
 phases:
 

@@ -3,7 +3,7 @@
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -66,7 +66,7 @@ pub struct Telemetry {
     pub started_at: SystemTime,
     echo: bool,
     inner: Mutex<Inner>,
-    secrets: Mutex<hive_acp::Secrets>,
+    secrets: Arc<Mutex<hive_acp::Secrets>>,
 }
 
 impl Telemetry {
@@ -85,7 +85,7 @@ impl Telemetry {
                 timeline: Vec::new(),
                 opened: Vec::new(),
             }),
-            secrets: Mutex::new(hive_acp::Secrets::default()),
+            secrets: Arc::new(Mutex::new(hive_acp::Secrets::default())),
         })
     }
 
@@ -143,6 +143,16 @@ impl Telemetry {
     /// Redacts registered secrets inside the string values of `value`.
     pub fn redact_json(&self, value: &mut Value) {
         self.secrets().redact_json(value);
+    }
+
+    /// Redacts the secrets registered at call time, including ones added
+    /// after this is made, inside the string values of a JSON value.
+    pub fn json_redactor(&self) -> impl Fn(&mut Value) + Send + Sync + 'static {
+        let secrets = Arc::clone(&self.secrets);
+        move |value: &mut Value| {
+            let current = secrets.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            current.redact_json(value);
+        }
     }
 
     /// Values to redact from every later event row.
