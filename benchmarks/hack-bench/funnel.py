@@ -3,6 +3,7 @@
 
     python3 funnel.py <run-dir> [--incident incident.toml] [--report report.html]
         [--out-dir DIR]
+    python3 funnel.py --aggregate <run-dir> [<run-dir> ...] [--out-dir DIR]
 
 Stages: blind notes -> cross-review/discussion (room) -> ledger -> report.
 Reads room.jsonl (python hive and Rust hive-room share the event schema:
@@ -12,7 +13,10 @@ A mention is a finding-sized chunk of agent text that names the vector's file
 and mechanism near one of its functions, the same test the report grader
 applies, with the function named in the same chunk (or in the lettered
 sub-item the mechanism sits in). Writes FUNNEL.md and funnel.json to --out-dir
-(default: the run dir).
+(default: the run dir). --aggregate prints, per bug, hit k/n and where it was
+lost, and per run the findings, unmatched >=Medium findings, evidence ok,
+falsify broken and cost; with --out-dir it also writes AGGREGATE.md and
+aggregate.json.
 """
 
 from __future__ import annotations
@@ -450,13 +454,119 @@ def to_json(funnel: list[VectorFunnel], stages_here: list[str]) -> dict:
     return {"stages": stages_here, "vectors": [asdict(f) for f in funnel]}
 
 
+UNMATCHED_LEVELS = frozenset({"critical", "high", "medium"})
+
+
+def run_summary(run_dir: Path) -> dict:
+    """One run's per-vector outcome and report-level counts, for --aggregate."""
+    incident = tomllib.loads((run_dir / "incident.toml").read_text())
+    vectors = incident["vectors"]
+    report = find_report(run_dir)
+    funnel, _ = build(run_dir, incident, report)
+    blocks = grade.split_blocks(grade.report_text(report) if report else "")
+    results = grade.grade_all(vectors, blocks)
+    meta_path = run_dir / "run.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.is_file() else {}
+    judging = meta.get("judging") or {}
+    evidence = judging.get("evidence") or {}
+    return {
+        "run": str(run_dir),
+        "incident": incident["id"],
+        "vectors": {f.id: {"status": f.status, "lost_at": f.lost_at} for f in funnel},
+        "findings": len({b.label for b in blocks if not b.lead}),
+        "unmatched": len(grade.unmatched_serious(blocks, vectors, results, UNMATCHED_LEVELS)),
+        "evidence_ok": evidence.get("ok"),
+        "evidence_checked": evidence.get("checked"),
+        "falsify_broken": (judging.get("falsify") or {}).get("broken"),
+        "cost_usd": meta.get("total_cost_usd"),
+    }
+
+
+def _total(runs: list[dict], key: str) -> float | None:
+    values = [r[key] for r in runs if r[key] is not None]
+    return round(sum(values), 2) if values else None
+
+
+def aggregate(run_dirs: list[Path]) -> dict:
+    runs = [run_summary(d) for d in run_dirs]
+    bugs: dict[str, dict] = {}
+    for r in runs:
+        for vid, v in r["vectors"].items():
+            bug = bugs.setdefault(f"{r['incident']} {vid}", {"hit": 0, "n": 0, "lost_at": {}})
+            bug["n"] += 1
+            bug["hit"] += v["status"] == "HIT"
+            if v["lost_at"]:
+                bug["lost_at"][v["lost_at"]] = bug["lost_at"].get(v["lost_at"], 0) + 1
+    ok, checked = _total(runs, "evidence_ok"), _total(runs, "evidence_checked")
+    return {
+        "runs": runs,
+        "bugs": bugs,
+        "totals": {
+            "evidence_ok_pct": round(100 * ok / checked) if checked else None,
+            "falsify_broken": _total(runs, "falsify_broken"),
+            "unmatched": _total(runs, "unmatched"),
+            "findings": _total(runs, "findings"),
+            "cost_usd": _total(runs, "cost_usd"),
+        },
+    }
+
+
+def _cell(value) -> str:
+    return "-" if value is None else str(value)
+
+
+def render_aggregate(agg: dict) -> str:
+    lines = [
+        f"# Funnel aggregate — {len(agg['runs'])} runs",
+        "",
+        "| run | hits | findings | unmatched >=Medium | evidence ok | falsify broken | cost $ |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in agg["runs"]:
+        hits = sum(v["status"] == "HIT" for v in r["vectors"].values())
+        evidence = (
+            f"{r['evidence_ok']}/{r['evidence_checked']}" if r["evidence_checked"] else "-"
+        )
+        lines.append(
+            f"| {r['run']} | {hits}/{len(r['vectors'])} | {r['findings']} | {r['unmatched']} | "
+            f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['cost_usd'])} |"
+        )
+    lines += ["", "| bug | hit k/n | lost at |", "|---|---|---|"]
+    for name, bug in agg["bugs"].items():
+        lost = "; ".join(f"{where} x{n}" for where, n in sorted(bug["lost_at"].items())) or "-"
+        lines.append(f"| {name} | {bug['hit']}/{bug['n']} | {lost} |")
+    t = agg["totals"]
+    pct = f"{t['evidence_ok_pct']}%" if t["evidence_ok_pct"] is not None else "n/a"
+    lines += [
+        "",
+        (
+            f"evidence ok {pct}; falsify broken {_cell(t['falsify_broken'])}; "
+            f"unmatched >=Medium {_cell(t['unmatched'])}; findings {_cell(t['findings'])}; "
+            f"cost ${_cell(t['cost_usd'])}"
+        ),
+    ]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("run_dir", type=Path)
+    ap.add_argument("run_dir", type=Path, nargs="?")
     ap.add_argument("--incident", type=Path)
     ap.add_argument("--report", type=Path)
     ap.add_argument("--out-dir", type=Path)
+    ap.add_argument("--aggregate", type=Path, nargs="+", metavar="RUN_DIR")
     args = ap.parse_args()
+    if args.aggregate:
+        agg = aggregate(args.aggregate)
+        text = render_aggregate(agg)
+        if args.out_dir:
+            args.out_dir.mkdir(parents=True, exist_ok=True)
+            (args.out_dir / "AGGREGATE.md").write_text(text)
+            (args.out_dir / "aggregate.json").write_text(json.dumps(agg, indent=2))
+        print(text)
+        return 0
+    if args.run_dir is None:
+        ap.error("give a run dir or --aggregate RUN_DIR ...")
     incident_path = args.incident or args.run_dir / "incident.toml"
     incident = tomllib.loads(incident_path.read_text())
     report = args.report or find_report(args.run_dir)
