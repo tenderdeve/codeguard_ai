@@ -159,10 +159,10 @@ def item_bounds(text: str, at: int) -> tuple[int, int]:
 
 def named_in_item(vector: dict, text: str) -> bool:
     """A mechanism phrase whose chunk, or lettered sub-item when it sits in one,
-    names one of the vector's functions."""
+    names one of the vector's functions; any chunk when the vector lists none."""
     names = "|".join(re.escape(f) for f in vector.get("functions", []))
     if not names:
-        return False
+        return True
     fn = re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
     return any(
         fn.search(text[slice(*item_bounds(text, at))])

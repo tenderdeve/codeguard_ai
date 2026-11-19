@@ -377,6 +377,13 @@ def test_noticed_needs_the_function_in_the_mechanism_sub_item():
     assert funnel.noticed(FEE_VECTOR, sub_item)
 
 
+def test_noticed_without_functions_is_the_plain_match():
+    vector = {"file": "ToyVault", "mechanism_any": ["minted after"]}
+    for text in ("ToyVault: (a) fee shares minted after rewards", "nothing here"):
+        assert funnel.named_in_item(vector, text)
+        assert funnel.noticed(vector, text) == funnel.matches(vector, text)
+
+
 def test_noticed_counts_the_function_anywhere_in_an_unlettered_chunk():
     prose = (
         "## FOUND F2 ToyVault._update claims rewards. Steps: 1. claim. 2. transfer. "
