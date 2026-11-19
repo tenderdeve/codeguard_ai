@@ -481,6 +481,9 @@ if args[0] == "--version":
 if args[0] == "dry-run":
     print('seats:\\n  lead meta={{"claudeCode":{{"options":{{"extraArgs":{{"strict-mcp-config":null}}}}}}}}')
     sys.exit(0)
+mode = os.environ.get("STUB_MODE", "complete")
+if mode == "no-run-dir":
+    sys.exit(1)
 if args[0] == "replay":
     run_dir = Path(args[args.index("--out") + 1]) / "20261120T000000Z-audit-team"
 else:
@@ -516,7 +519,7 @@ tmp = Path({tmp!r})
 hb.RUNS = tmp / "runs"
 hb.export_dest = lambda incident: tmp / "target"
 hive_rs.export = lambda path: None
-hb.preflight = lambda *a, **k: [("stub preflight", True, "")]
+hb.preflight = lambda *a, **k: [("stub preflight", os.environ["STUB_MODE"] != "preflight-fails", "")]
 hb.print_checks = lambda checks: all(ok for _, ok, _ in checks)
 hb.all_incidents = lambda: []
 class Bridge:
@@ -604,6 +607,7 @@ def test_run_json_pins_codeguard_playbook_cards_and_bearer(tmp_path):
     assert meta["harness"]["pinned"] is None and meta["models"] == {}
     bearer = run_dir / hive_rs.BEARER_FILE
     assert stat.S_IMODE(bearer.stat().st_mode) == 0o600
+    assert stat.S_IMODE(run_dir.stat().st_mode) == 0o700
     assert bearer.read_text() == (tmp_path / "bridge-bearer").read_text()
 
 
@@ -669,12 +673,13 @@ def parent_run(root: Path, bearer: bool = True) -> Path:
     (parent / "hive").mkdir(parents=True)
     (parent / "proofs").mkdir()
     (parent / "proofs" / "ProofA.t.sol").write_text("contract ProofA {}")
-    shutil.copy(MORPHO, parent / "incident.toml")
+    (parent / "incident.toml").write_text(MORPHO.read_text().replace(
+        'id = "morpho-bpa-2026"', 'id = "morpho-bpa-2026"\n# frozen parent copy', 1))
     values = {**sentinel_vars(("falsify",), judged=True),
               "bridge_url": "http://127.0.0.1:8931/mcp", "bridge_bearer": hive_rs.REDACTED}
     (parent / "vars.redacted.json").write_text(json.dumps(values))
     (parent / "run.json").write_text(json.dumps({
-        "mode": "hive-rs", "target": str(root / "target"),
+        "mode": "hive-rs", "target": str(root / "target"), "incident": "morpho-bpa-2026",
         "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml"}}))
     if bearer:
         hive_rs.write_private(parent / hive_rs.BEARER_FILE, PARENT_BEARER)
@@ -739,12 +744,57 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert (tmp_path / "bridge-bearer").read_text() == PARENT_BEARER
     assert (run_dir / hive_rs.BEARER_FILE).read_text() == PARENT_BEARER
     assert (tmp_path / "target" / hive_rs.PROOFS / "ProofA.t.sol").exists()
+    assert (run_dir / "incident.toml").read_text() == MORPHO.read_text()
+    assert stat.S_IMODE(run_dir.stat().st_mode) == 0o700
     meta = json.loads((run_dir / "run.json").read_text())
-    assert (meta["parent"], meta["from"], meta["restored_proofs"]) == (str(parent), "falsify", 1)
+    assert (meta["parent"], meta["from"], meta["proofs"]) == (str(parent), "falsify", {"restored": 1})
     assert meta["playbook"]["name"] == "judged"
     assert meta["playbook"]["flags"] == ["falsify"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert (tmp_path / "collected").read_text() == str(run_dir)
+
+
+def test_replay_refuses_a_held_out_incident(tmp_path, monkeypatch, capsys):
+    parent = parent_run(tmp_path)
+    held = tmp_path / "held.toml"
+    held.write_text("held_out = true\n" + MORPHO.read_text())
+    monkeypatch.setattr(hive_rs, "current_incident", lambda incident_id: held)
+    monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
+    assert hive_rs.main(["replay", str(parent), "--from", "judge"]) == 1
+    assert "held out" in capsys.readouterr().err
+
+
+def test_proofs_are_restored_only_after_the_first_proof_phase(tmp_path, capsys):
+    parent = parent_run(tmp_path)
+    target = tmp_path / "target"
+    assert hive_rs.proof_phase(JUDGED) == hive_rs.proof_phase(hive_rs.PLAYBOOK) == "discuss"
+    for phase in ("cross", "discuss"):
+        got = hive_rs.restore_proofs(parent, target, JUDGED, phase)
+        assert got == {"restored": 0, "skipped": f"--from {phase} is not after discuss"}
+    assert not (target / hive_rs.PROOFS).exists()
+    assert "not restoring" in capsys.readouterr().err
+    assert hive_rs.restore_proofs(parent, target, JUDGED, "ledger") == {"restored": 1}
+
+
+def test_failed_preflight_restores_no_proofs(tmp_path):
+    parent = parent_run(tmp_path)
+    proc = start_driver(tmp_path, "preflight-fails",
+                        replay=["replay", str(parent), "--from", "falsify"])
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 1 and "preflight failed" in err, err
+    assert not (tmp_path / "target" / hive_rs.PROOFS).exists()
+
+
+def test_replay_without_its_run_dir_is_not_graded(tmp_path):
+    parent = parent_run(tmp_path)
+    proc = start_driver(tmp_path, "no-run-dir",
+                        replay=["replay", str(parent), "--from", "falsify"])
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 1 and "left 0 run dirs" in err, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-replay-falsify")
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["graded"] is False and "left 0 run dirs" in meta["error"]
+    assert not (run_dir / "hive").exists() and not (tmp_path / "collected").exists()
 
 
 # ---- judged playbook (arm B) ----------------------------------------------
