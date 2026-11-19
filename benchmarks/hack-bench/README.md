@@ -79,11 +79,26 @@ With `--run-dir` (which `collect` passes) a MISS the agents discussed — the ve
 file, a function and a mechanism phrase in one chunk of blind notes, a room post or a
 ledger title, or the report outside its findings (rejected claims, areas reviewed) — is
 graded **NOTICED_DROPPED**, or **JUDGED_SOUND** when the agents only ever cleared it as
-CHECKED-SOUND. A run dir the funnel cannot read leaves that column n/a, never the score.
+CHECKED-SOUND. In blind notes and room posts the function must be named in the same
+chunk as the mechanism, and in the same lettered sub-item (`(a)`, `b)`) when the
+mechanism sits in one: a mechanism phrase in "(a) fee shares minted after the share
+calc" under a `deposit` entry does not notice a fee-minting bug in `_update`.
+A run dir the funnel cannot read leaves that column n/a, never the score.
 `funnel.py <run-dir> [--out-dir DIR]`
 writes FUNNEL.md/funnel.json: per vector, who raised it, who supported or objected, the
 severity at each stage, ledger proof status and where it was lost. Agent text is keyword
 matched like reports are, so a human confirms each mention from its excerpt.
+
+```bash
+python3 funnel.py --aggregate runs/<id>/<run> [runs/<id>/<run> ...] [--out-dir DIR]
+```
+
+prints one row per run (hits, findings, unmatched Critical/High/Medium findings,
+evidence ok of checked, falsify broken, cost) and one per bug (`<incident> <vector>`:
+hit k/n and how often it was lost at each stage), then the totals: evidence ok %,
+falsify broken, unmatched, findings and cost. With `--out-dir` it also writes
+AGGREGATE.md and aggregate.json. Evidence and falsify counts come from the judged
+arm's `run.json.judging`; arm A runs show `-`.
 
 Validated against known reports (see `evidence/m0-after.md`): the Oct-2026 single-seat
 baseline (audited HEAD) grades 3/3 on `resupply-2025-head`; run 5 grades 0/3.
@@ -140,7 +155,8 @@ HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<
 ```
 
 `hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
-(`secrets.token_urlsafe(32)`; the desk's own bearer is never written anywhere), starts
+(`secrets.token_urlsafe(32)`, kept 0600 in `bridge.bearer` so the run can be replayed;
+the desk's own bearer is never written anywhere), starts
 a blind bridge and writes the run-time values to `runs/<id>/<stamp>-hivers/vars.json`
 (0600, deleted when the run ends; `vars.redacted.json` is kept): `bridge_url`,
 `bridge_bearer`, `refute` (`refute_text`), the per-seat tables `facet` (`facet_text`)
@@ -180,8 +196,11 @@ the `built_rev`/`built_dirty` from `hive --version`, and after the run the `run_
 the binary stamped into its own run.json (`rev_mismatch` when it differs from the
 checkout). With `HIVE_REV=<7-40 hex>` preflight resolves the pin to a full commit and
 refuses unless the binary was built clean from it. `run.json.playbook` holds the
-sha256 of `audit.toml`, of the whole pack (playbook + cards), of the redacted vars,
-and the harness's own `run_sha256` of the playbook it ran.
+sha256 of the playbook, of the whole pack (playbook + cards), of `cards/` alone
+(`cards_sha256`), of the redacted vars, and the harness's own `run_sha256` of the
+playbook it ran. `run.json.codeguard` is this checkout's HEAD (`rev`, `dirty`), and
+`run.json.models` lists, per seat, the concrete model ids the agent reported in its
+ACP prompt results (e.g. `claude-opus-5-5` behind `model = "opus"`).
 
 ### Judged arm (B): `--judged`
 
@@ -216,3 +235,25 @@ What can be compared with what:
 | Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
 | arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
 | arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
+
+### Replay from a phase
+
+```bash
+python3 hive_rs.py replay runs/<id>/<run> --from <phase> [--playbook judged|base|<path>] --dry-run
+set -a; source ~/Work/.codeguard-desk.env; set +a
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
+  python3 hive_rs.py replay runs/<id>/<run> --from <phase> [--playbook ...] [--grade-partial]
+```
+
+`hive replay` starts a new run that reuses the parent's phases before `--from` (from
+its `hive/state/` checkpoints) and plays the rest with `--playbook` (default: the
+parent's). The harness refuses run-time vars that differ from the parent's, so the
+replay reuses the parent's `vars.redacted.json` with its `bridge.bearer` and starts
+the bridge on the parent's port; a run from before `bridge.bearer` was kept cannot be
+replayed. The export is rebuilt and the parent's `proofs/` copied back into
+`test/auditagent/proof-of-code/` (the proofs at the end of the parent run, not at
+the checkpoint). Preflight, the `HIVE_REV` pin and the held-out guards are the same
+as for a run, on the replay's playbook. The new run is
+`runs/<id>/<stamp>-hivers-replay-<phase>/`, with `parent` and `from` in its
+`run.json`, and is collected, graded and funnelled like any other run. `--dry-run`
+prints the `hive replay` command and starts nothing.
