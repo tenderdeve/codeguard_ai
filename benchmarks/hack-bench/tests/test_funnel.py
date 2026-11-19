@@ -397,3 +397,45 @@ def test_keyword_only_room_mention_is_not_noticed(tmp_path):
     v3 = table(run)["V-3"]
     assert (v3.status, v3.lost_at) == ("MISS", "never surfaced")
 
+
+def write_judged_meta(run: Path, ok: int, checked: int, broken: int, cost: float) -> None:
+    (run / "run.json").write_text(json.dumps({
+        "total_cost_usd": cost,
+        "judging": {"evidence": {"ok": ok, "checked": checked},
+                    "falsify": {"held": 1, "broken": broken, "unclear": 0}},
+    }))
+
+
+def test_aggregate_counts_hits_losses_and_run_totals(tmp_path):
+    a = write_run(tmp_path, "python")
+    b = write_run(tmp_path, "rust")
+    (b / "toy-audit.html").write_text(
+        "<html><body><h2>F-1 — Medium — ToyVault.deposit has no slippage bound</h2>"
+        "File: ToyVault.sol deposit<h2>F-2 — High — unrelated</h2>Other.sol</body></html>"
+    )
+    write_judged_meta(a, 3, 4, 1, 2.5)
+    write_judged_meta(b, 1, 4, 0, 1.25)
+    agg = funnel.aggregate([a, b])
+    assert agg["bugs"]["toy V-1"] == {
+        "hit": 1, "n": 2, "lost_at": {"severity: report low < medium": 1}}
+    assert agg["bugs"]["toy V-4"]["lost_at"] == {"never surfaced": 2}
+    assert [r["unmatched"] for r in agg["runs"]] == [1, 1]
+    assert [r["findings"] for r in agg["runs"]] == [2, 2]
+    assert agg["totals"] == {"evidence_ok_pct": 50, "falsify_broken": 1, "unmatched": 2,
+                             "findings": 4, "cost_usd": 3.75}
+    text = funnel.render_aggregate(agg)
+    assert "| toy V-1 | 1/2 | severity: report low < medium x1 |" in text
+    assert "evidence ok 50%; falsify broken 1; unmatched >=Medium 2; findings 4; cost $3.75" in text
+
+
+def test_aggregate_cli_without_run_json(tmp_path):
+    run = write_run(tmp_path, "headless")
+    out = tmp_path / "agg"
+    done = subprocess.run(
+        [sys.executable, str(HERE / "funnel.py"), "--aggregate", str(run), "--out-dir", str(out)],
+        check=True, capture_output=True, text=True,
+    )
+    assert "| toy V-3 | 0/1 | never surfaced x1 |" in done.stdout
+    assert "evidence ok n/a; falsify broken -;" in done.stdout
+    assert json.loads((out / "aggregate.json").read_text())["totals"]["cost_usd"] is None
+    assert (out / "AGGREGATE.md").read_text() == done.stdout.removesuffix("\n")
