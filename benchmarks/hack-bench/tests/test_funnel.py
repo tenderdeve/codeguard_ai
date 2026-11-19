@@ -360,3 +360,40 @@ def test_judged_ledger_sound_entry_that_was_broken_is_not_sound(tmp_path):
     v2 = table(run)["V-2"]
     assert v2.stages["ledger"][0].section is None
     assert v2.status == "NOTICED_DROPPED"
+
+
+FEE_VECTOR = {"file": "ToyVault", "functions": ["_update", "_accrueFee"],
+              "mechanism_any": ["minted after"]}
+
+
+def test_noticed_needs_the_function_in_the_mechanism_sub_item():
+    keyword_only = (
+        "## CHECKED-SOUND math-S1 ToyVault.deposit | reads _accrueFee() first | Defeat failed: "
+        "(a) fee shares minted after the share calc (the mint is earlier); (b) stale totals."
+    )
+    assert funnel.matches(FEE_VECTOR, keyword_only)
+    assert not funnel.noticed(FEE_VECTOR, keyword_only)
+    sub_item = "ToyVault: (a) deposit is fine; (b) _update: fee shares minted after rewards."
+    assert funnel.noticed(FEE_VECTOR, sub_item)
+
+
+def test_noticed_counts_the_function_anywhere_in_an_unlettered_chunk():
+    prose = (
+        "## FOUND F2 ToyVault._update claims rewards. Steps: 1. claim. 2. transfer. "
+        "- Fee shares are minted after the rewards are claimed."
+    )
+    assert funnel.noticed(FEE_VECTOR, prose)
+
+
+def test_keyword_only_room_mention_is_not_noticed(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = (
+        "## CHECKED-SOUND users-S1 ToyVault.deposit | class 7 | Defeat failed: "
+        "(a) fee shares minted after the share calc; (b) ToyVault._update is unrelated here."
+    )
+    rows[5]["body"] = "Agreed."
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    v3 = table(run)["V-3"]
+    assert (v3.status, v3.lost_at) == ("MISS", "never surfaced")
+
