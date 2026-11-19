@@ -152,17 +152,25 @@ def pack_sha256(pack: Path = PACK) -> str:
     return digest.hexdigest()
 
 
+def git_out(repo: Path, *cmd: str) -> str | None:
+    """Stripped stdout of `git -C repo cmd...`, or None when git fails."""
+    try:
+        return subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+
+
+def checkout_state(repo: Path) -> tuple[str | None, bool | None]:
+    """(HEAD commit, tracked files modified) of a checkout."""
+    status = git_out(repo, "status", "--porcelain", "--untracked-files=no")
+    return resolve_rev("HEAD", repo), None if status is None else bool(status)
+
+
 def codeguard_info(repo: Path = HERE) -> dict:
     """The CodeGuard commit the bench runs from."""
-    def git(*cmd: str) -> str | None:
-        try:
-            return subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True,
-                                  text=True, check=True).stdout.strip()
-        except (subprocess.CalledProcessError, OSError):
-            return None
-
-    status = git("status", "--porcelain", "--untracked-files=no")
-    return {"rev": git("rev-parse", "HEAD"), "dirty": None if status is None else bool(status)}
+    rev, dirty = checkout_state(repo)
+    return {"rev": rev, "dirty": dirty}
 
 
 def playbook_pins(playbook: Path, pack: Path = PACK) -> dict:
@@ -238,30 +246,18 @@ def hive_version(binary: Path) -> tuple[str, bool] | None:
 
 
 def resolve_rev(rev: str, harness: Path) -> str | None:
-    try:
-        return subprocess.run(
-            ["git", "-C", str(harness), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip() or None
-    except (subprocess.CalledProcessError, OSError):
-        return None
+    return git_out(harness, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}") or None
 
 
 def harness_info(harness: Path | None = None, binary: Path | None = None) -> dict:
     """The harness this run uses: checkout state and what the binary was built from."""
     harness = harness or harness_dir()
     binary = binary or hive_bin()
-    try:
-        status = subprocess.run(["git", "-C", str(harness), "status", "--porcelain",
-                                 "--untracked-files=no"], capture_output=True, text=True,
-                                check=True).stdout
-        dirty: bool | None = bool(status.strip())
-    except (subprocess.CalledProcessError, OSError):
-        dirty = None
+    rev, dirty = checkout_state(harness)
     built = hive_version(binary)
     return {
         "checkout": str(harness),
-        "rev": resolve_rev("HEAD", harness),
+        "rev": rev,
         "dirty": dirty,
         "pinned": os.environ.get("HIVE_REV") or None,
         "bin": str(binary),
