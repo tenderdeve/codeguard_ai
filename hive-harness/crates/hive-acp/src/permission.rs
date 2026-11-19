@@ -189,7 +189,37 @@ fn check_workspace(workspace: &Path, tool_call: &Value) -> Result<(), String> {
             None => return Err(format!("{path} cannot be resolved")),
         }
     }
+    if let Some(raw) = tool_call.get("rawInput").and_then(Value::as_object) {
+        for (key, value) in raw {
+            if PATH_KEYS.contains(&key.as_str()) && value.is_string() {
+                continue;
+            }
+            if path_like(key) || has_path_like(value) {
+                return Err(format!(
+                    "its input {key:?} holds an unchecked path-like string"
+                ));
+            }
+        }
+    }
     Ok(())
+}
+
+/// True for an absolute path, one starting with `~`, or one with `..`.
+fn path_like(text: &str) -> bool {
+    let path = Path::new(text);
+    text.starts_with('~')
+        || path.is_absolute()
+        || path.components().any(|c| matches!(c, Component::ParentDir))
+}
+
+/// True when any string in `value` (object keys included) is [`path_like`].
+fn has_path_like(value: &Value) -> bool {
+    match value {
+        Value::String(s) => path_like(s),
+        Value::Array(items) => items.iter().any(has_path_like),
+        Value::Object(map) => map.iter().any(|(k, v)| path_like(k) || has_path_like(v)),
+        _ => false,
+    }
 }
 
 /// `path` (relative to `workspace` unless absolute) with symlinks followed.
@@ -287,6 +317,26 @@ mod tests {
         );
         let mixed = json!({"locations": [{"path": inside}, {"path": "/etc/passwd"}]});
         assert!(check_workspace(&ws, &mixed).is_err());
+    }
+
+    #[test]
+    fn path_like_strings_outside_the_checked_keys_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join("src")).unwrap();
+        let ws = dir.path().canonicalize().unwrap();
+        let inside = ws.join("src/a.sol").display().to_string();
+        let glob = json!({"title": "Glob", "rawInput": {"pattern": "src/**/*.sol", "path": "src"}});
+        assert_eq!(check_workspace(&ws, &glob), Ok(()));
+        for raw in [
+            json!({"pattern": "/Users/x/.ssh/*", "path": "src"}),
+            json!({"path": "src", "paths": [inside, "/etc/passwd"]}),
+            json!({"path": "src", "changes": {"/abs/outside": {"add": "x"}}}),
+            json!({"path": "src", "nested": {"deep": ["~/.aws/credentials"]}}),
+            json!({"path": "src", "glob": "src/../../*"}),
+        ] {
+            let err = check_workspace(&ws, &call(raw.clone())).unwrap_err();
+            assert!(err.contains("unchecked"), "{raw}: {err}");
+        }
     }
 
     #[test]
