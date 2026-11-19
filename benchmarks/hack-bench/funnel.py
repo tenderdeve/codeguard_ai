@@ -9,9 +9,10 @@ Reads room.jsonl (python hive and Rust hive-room share the event schema:
 seq, seat, kind, body, to, re), ledger.json and hive.md from the run dir or its
 hive/ subdir; a run with none of them (headless, desk) has a report stage only.
 A mention is a finding-sized chunk of agent text that names the vector's file
-and mechanism (and function, when the vector requires it), the same test the
-report grader applies. Writes FUNNEL.md and funnel.json to --out-dir (default:
-the run dir).
+and mechanism near one of its functions, the same test the report grader
+applies, with the function named in the same chunk (or in the lettered
+sub-item the mechanism sits in). Writes FUNNEL.md and funnel.json to --out-dir
+(default: the run dir).
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ REVIEWER = re.compile(r"^\s*#{1,6}\s*Reviewer:\s*(.+?)\s*$", re.I)
 SKIP_SECTIONS = ("FUNCTIONS",)
 CAP_SEVERITY = re.compile(r"\b(?=(?:Critical|High|Medium|Low|Informational)\b)")
 BLIND_DONE = re.compile(r"^Blind round complete", re.I)
+SUB_ITEM = re.compile(r"(?:(?<=\s)|^)(?:\([a-z]\)|[a-z][.)])\s")
 
 
 @dataclass
@@ -144,6 +146,30 @@ def matches(vector: dict, text: str, need_file: bool = True) -> bool:
     return grade.near_match(vector, text, need_file) is not None
 
 
+def item_bounds(text: str, at: int) -> tuple[int, int]:
+    """The lettered sub-item (``(a)``, ``b)``) around ``at``, else the whole chunk."""
+    starts = [m.start() for m in SUB_ITEM.finditer(text)]
+    start = max((s for s in starts if s <= at), default=0)
+    return start, min((s for s in starts if s > at), default=len(text))
+
+
+def named_in_item(vector: dict, text: str) -> bool:
+    """A mechanism phrase whose chunk, or lettered sub-item when it sits in one,
+    names one of the vector's functions."""
+    names = "|".join(re.escape(f) for f in vector.get("functions", []))
+    if not names:
+        return False
+    fn = re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
+    return any(
+        fn.search(text[slice(*item_bounds(text, at))])
+        for at in grade.mechanism_offsets(vector, text)
+    )
+
+
+def noticed(vector: dict, text: str) -> bool:
+    return matches(vector, text) and named_in_item(vector, text)
+
+
 def chunk_severity(text: str) -> str | None:
     return (
         grade.severity_after(grade.SEVERITY_LINE, text, 0, len(text))
@@ -174,7 +200,7 @@ def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
             continue
         stage = "blind" if blind_end_seq is not None and r["seq"] < blind_end_seq else "room"
         for section, text in chunks(r["body"]):
-            if not matches(vector, text):
+            if not noticed(vector, text):
                 continue
             out.append(
                 Mention(
@@ -198,7 +224,7 @@ def notes_mentions(vector: dict, notes: str) -> list[Mention]:
         head = REVIEWER.match(part.splitlines()[0]) if part.strip() else None
         seat = head.group(1) if head else seat
         for section, text in chunks(part):
-            if matches(vector, text):
+            if noticed(vector, text):
                 out.append(
                     Mention(
                         "blind",
