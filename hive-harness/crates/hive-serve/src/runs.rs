@@ -103,8 +103,8 @@ fn run_file(dir: &Path, name: &str) -> Option<PathBuf> {
 const MIN_SECRET_CHARS: usize = 8;
 
 /// The run secrets for a server var file's string values: each value plus
-/// its base64 (standard and URL-safe, padded or not), lowercase hex,
-/// percent-encoded and JSON-escaped forms. Empty values are skipped; one
+/// its unpadded base64 (standard and URL-safe; padded forms contain them),
+/// lowercase hex, percent-encoded and JSON-escaped forms. Empty values are skipped; one
 /// shorter than [`MIN_SECRET_CHARS`] is refused by name.
 fn secret_values(strings: &[(String, String)]) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = Vec::new();
@@ -155,8 +155,6 @@ fn encodings(value: &str) -> Vec<String> {
         value.to_string(),
         std.trim_end_matches('=').to_string(),
         url.trim_end_matches('=').to_string(),
-        std,
-        url,
         hex,
         percent,
         json,
@@ -835,9 +833,7 @@ mod tests {
         let found = secret_values(&strings(&[("token", raw)])).unwrap();
         for form in [
             raw,
-            "c3J2L2sreT8iw6kifj4+Pw==",
             "c3J2L2sreT8iw6kifj4+Pw",
-            "c3J2L2sreT8iw6kifj4-Pw==",
             "c3J2L2sreT8iw6kifj4-Pw",
             "7372762f6b2b793f22c3a9227e3e3e3f",
             "srv%2Fk%2By%3F%22%C3%A9%22~%3E%3E%3F",
@@ -862,7 +858,7 @@ mod tests {
             let err = secret_values(&strings(&[(key, value)])).unwrap_err();
             assert!(err.contains(key), "{err}");
             assert!(err.contains("[vars]"), "{err}");
-            assert!(!err.contains(&format!("{value:?}")), "{err}");
+            assert!(!err.contains(value), "{err}");
         }
     }
 
