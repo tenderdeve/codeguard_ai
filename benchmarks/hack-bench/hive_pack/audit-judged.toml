@@ -181,7 +181,8 @@ Before the room opens, finish your coverage. Look at the coverage table you buil
 (contract x class x named sub-case). For every cell you marked "not reached", or
 marked sound without naming the exact sub-case you ran, work it now against the
 code. Then post an ADDENDUM with room_post: each new FOUND or LEAD as its own post
-(kind "post", the next free "{name}-F<n>" label as `target`, its severity as `rank`),
+(kind "post", the next free "{name}-F<n>" label as `target`, its severity as `rank`;
+one defect per post, so a different trigger, function or harm takes its own label),
 and one post (kind "post", `target` "{name}-notes") with corrected CHECKED-SOUND lines,
 each with the next free "{name}-S<n>" label, naming the sub-case run and the line read.
 Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
@@ -319,8 +320,8 @@ Your ledger does not account for these room claims: {gaps}.
 For each, either add it to the ledger, as a new entry (the next free C<n>) or by
 resending an existing entry with the label added to its "source", or drop it with a
 "reason" that cites path:line and quotes that line in backticks; a drop whose quote
-the harness does not find next to its path:line stays a gap. A post that bundles
-defects becomes one entry per defect, "source" ["<label>", "<label>(a)"], ...
+the harness does not find next to its path:line stays a gap. Split bundled posts as
+in the ledger rule.
 Reply with ONLY a JSON object holding just the new or changed entries, same fields
 as before, and the drops:
 {"findings": [...], "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
