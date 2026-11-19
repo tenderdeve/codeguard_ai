@@ -285,6 +285,9 @@ with its own trigger or harm) becomes one entry per sub-item, each with "source"
 naming the post's label and the label suffixed by its letter: ["<label>",
 "<label>(a)"], ["<label>", "<label>(b)"], ... A "sound" entry's "source" names its
 "<seat>-S<n>" label and its "<seat>-notes" label.
+Every room post that opened a label must reach the ledger: as a "source" of an
+entry, or in "dropped" with a "reason" that cites path:line and quotes that line in
+backticks, showing why it is not a claim (a label or seq alone does not count).
 Give each entry a status:
   - "finding": every FOUND or LEAD anyone posted that still stands, and every
     CHECKED-SOUND claim that was overturned (its author conceded to an objection
@@ -308,7 +311,19 @@ Reply with ONLY a JSON object:
   "severity": "<Critical|High|Medium|Low|Informational, or null for sound>",
   "initial_severity": "<as above, or null>",
   "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
-  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...]}"""
+  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...],
+ "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+ledger_fix = """
+Your ledger does not account for these room claims: {gaps}.
+For each, either add it to the ledger, as a new entry (the next free C<n>) or by
+resending an existing entry with the label added to its "source", or drop it with a
+"reason" that cites path:line and quotes that line in backticks; a drop whose quote
+the harness does not find next to its path:line stays a gap. A post that bundles
+defects becomes one entry per defect, "source" ["<label>", "<label>(a)"], ...
+Reply with ONLY a JSON object holding just the new or changed entries, same fields
+as before, and the drops:
+{"findings": [...], "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
 
 appeal = """
 You are seat "{name}". These ledger claims you raised were ranked lower than you
@@ -493,6 +508,8 @@ source_field = "source"
 status_field = "status"
 reject_values = ["rejected"]
 restored_status = "finding"
+account_room = true
+fix_prompt = "ledger_fix"
 
 [[phases]]
 kind = "appeal"
