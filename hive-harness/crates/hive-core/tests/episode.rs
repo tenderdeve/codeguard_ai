@@ -3010,3 +3010,62 @@ prompt = "p"
     assert!(line("a").contains("permission=workspace"), "{dry}");
     assert!(line("b").contains("permission=reject"), "{dry}");
 }
+
+#[tokio::test]
+async fn a_workspace_seat_may_call_its_room_but_not_other_pathless_tools() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut pb = inline(
+        r#"
+schema = "hive.playbook/1"
+name = "roomperm"
+[[seats]]
+name = "a"
+role = "worker"
+permission = "workspace"
+[prompts]
+room = "Ask room"
+other = "Ask other"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "room"
+[[phases]]
+kind = "prompt"
+seat = "a"
+prompt = "other"
+"#,
+        dir.path(),
+    );
+    let room_call = json!({"op": "permission", "toolCall": {"title": "mcp__room__room_post",
+                           "rawInput": {"kind": "post", "body": "see /etc/hosts:1"}}});
+    let other_call = json!({"op": "permission", "toolCall": {"title": "mcp__notes__lookup",
+                            "rawInput": {"query": "x"}}});
+    let scripts = BTreeMap::from([(
+        "a",
+        json!([rule("Ask room", room_call), rule("Ask other", other_call)]),
+    )]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed);
+    let events = events(&run_dir);
+    let decisions: Vec<(String, String)> = find(&events, "permission")
+        .into_iter()
+        .map(|e| {
+            (
+                e["fields"]["tool"].as_str().unwrap().to_string(),
+                e["fields"]["decision"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        decisions,
+        [
+            ("mcp__room__room_post".to_string(), "allow".to_string()),
+            ("mcp__notes__lookup".to_string(), "reject".to_string()),
+        ]
+    );
+}

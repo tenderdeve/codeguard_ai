@@ -36,9 +36,13 @@ pub enum PermissionPolicy {
     Reject,
     /// Always answer `cancelled`.
     Cancel,
-    /// `allow_once` when every path the request names resolves inside this
-    /// directory and that option is offered, otherwise reject.
-    Workspace(PathBuf),
+    /// `allow_once` (when offered) for a tool named exactly as one of
+    /// `allowed_tools`, or when every path the request names resolves inside
+    /// `root`; otherwise reject.
+    Workspace {
+        root: PathBuf,
+        allowed_tools: Vec<String>,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -56,11 +60,19 @@ impl PermissionPolicy {
             Self::AllowOnce => (Answer::Allow, None),
             Self::Reject => (Answer::Reject, None),
             Self::Cancel => (Answer::Cancel, None),
-            Self::Workspace(dir) => {
-                let checked = dir
-                    .canonicalize()
-                    .map_err(|e| format!("workspace {}: {e}", dir.display()))
-                    .and_then(|real| check_workspace(&real, tool_call));
+            Self::Workspace {
+                root,
+                allowed_tools,
+            } => {
+                let named = tool_name(tool_call)
+                    .is_some_and(|name| allowed_tools.iter().any(|t| t == name));
+                let checked = if named {
+                    Ok(())
+                } else {
+                    root.canonicalize()
+                        .map_err(|e| format!("workspace {}: {e}", root.display()))
+                        .and_then(|real| check_workspace(&real, tool_call))
+                };
                 let exact = options
                     .iter()
                     .any(|o| o.get("kind").and_then(Value::as_str) == Some("allow_once"));
@@ -126,6 +138,15 @@ pub struct PermissionDecision {
     pub decision: String,
     /// Why a workspace check rejected it.
     pub reason: Option<String>,
+}
+
+/// The tool's own name: `_meta.claudeCode.toolName` when the agent sends
+/// it, else the title.
+fn tool_name(tool_call: &Value) -> Option<&str> {
+    match tool_call.pointer("/_meta/claudeCode/toolName") {
+        Some(name) => name.as_str(),
+        None => tool_call.get("title").and_then(Value::as_str),
+    }
 }
 
 /// The tool label of a `toolCall`.
@@ -340,10 +361,47 @@ mod tests {
     }
 
     #[test]
+    fn named_tools_pass_without_a_path_and_only_by_exact_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let policy = PermissionPolicy::Workspace {
+            root: dir.path().to_path_buf(),
+            allowed_tools: vec!["mcp__room__room_post".into()],
+        };
+        let options = [
+            json!({"optionId": "once", "kind": "allow_once"}),
+            json!({"optionId": "no", "kind": "reject_once"}),
+        ];
+        let ask = |tool_call: Value| policy.decide(&tool_call, &options).1.decision;
+        let body = json!({"kind": "post", "body": "see /etc/hosts:1"});
+        assert_eq!(
+            ask(json!({"title": "mcp__room__room_post", "rawInput": body})),
+            "allow"
+        );
+        assert_eq!(
+            ask(json!({"title": "Post", "rawInput": body,
+                       "_meta": {"claudeCode": {"toolName": "mcp__room__room_post"}}})),
+            "allow"
+        );
+        for tool_call in [
+            json!({"title": "mcp__room__room_post_all", "rawInput": body}),
+            json!({"title": "mcp__roomy__room_post", "rawInput": body}),
+            json!({"title": "run mcp__room__room_post", "rawInput": body}),
+            json!({"title": "mcp__room__room_post", "rawInput": body,
+                   "_meta": {"claudeCode": {"toolName": "Bash"}}}),
+            json!({"title": "mcp__other__lookup", "rawInput": {"q": "x"}}),
+        ] {
+            assert_eq!(ask(tool_call.clone()), "reject", "{tool_call}");
+        }
+    }
+
+    #[test]
     fn workspace_approves_only_with_an_exact_allow_once() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("a.txt"), "").unwrap();
-        let policy = PermissionPolicy::Workspace(dir.path().to_path_buf());
+        let policy = PermissionPolicy::Workspace {
+            root: dir.path().to_path_buf(),
+            allowed_tools: Vec::new(),
+        };
         let read = call(json!({"path": "a.txt"}));
         let once = json!({"optionId": "once", "kind": "allow_once"});
         let always = json!({"optionId": "always", "kind": "allow_always"});

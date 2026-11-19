@@ -28,6 +28,8 @@ use crate::template::Context;
 use crate::verify::Verifiers;
 
 const REPLY_PREVIEW: usize = 160;
+/// The name every seat's room MCP server is registered under.
+const ROOM_SERVER: &str = "room";
 const DEFAULT_INSTRUCTION: &str = "respond to what is new in the room";
 
 #[derive(Debug, Clone)]
@@ -366,11 +368,17 @@ impl Episode<'_> {
         config.permission = match s.permission {
             Permission::Allow => PermissionPolicy::AllowOnce,
             Permission::Reject => PermissionPolicy::Reject,
-            Permission::Workspace => PermissionPolicy::Workspace(self.opts.workspace.clone()),
+            Permission::Workspace => PermissionPolicy::Workspace {
+                root: self.opts.workspace.clone(),
+                allowed_tools: hive_room::tools()
+                    .iter()
+                    .map(|t| format!("mcp__{ROOM_SERVER}__{}", t.name))
+                    .collect(),
+            },
         };
         let mut mcp = vec![json!({
             "type": "http",
-            "name": "room",
+            "name": ROOM_SERVER,
             "url": self.room_url,
             "headers": [{"name": "Authorization", "value": format!("Bearer {}", slot.token)}],
         })];
