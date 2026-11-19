@@ -481,12 +481,15 @@ if args[0] == "--version":
 if args[0] == "dry-run":
     print('seats:\\n  lead meta={{"claudeCode":{{"options":{{"extraArgs":{{"strict-mcp-config":null}}}}}}}}')
     sys.exit(0)
-run_dir = Path(args[args.index("--run-dir") + 1])
+if args[0] == "replay":
+    run_dir = Path(args[args.index("--out") + 1]) / "20261120T000000Z-audit-team"
+else:
+    run_dir = Path(args[args.index("--run-dir") + 1])
 var_file = Path(args[args.index("--var-file") + 1])
 run_dir.mkdir(parents=True)
 (run_dir / "seen.json").write_text(json.dumps({{
     "env": dict(os.environ), "var_mode": oct(var_file.stat().st_mode & 0o777),
-    "vars": json.loads(var_file.read_text())}}))
+    "vars": json.loads(var_file.read_text()), "argv": args}}))
 def finish(reason, code):
     (run_dir / "run.json").write_text(json.dumps({{"stop_reason": reason,
         "seats": {{}}, "files": {{"report": "report.md"}}, "duration_secs": 1.0}}))
@@ -522,13 +525,15 @@ class Bridge:
     def kill(self): pass
 def start_bridge(incident, target, port, log):
     (tmp / "bridge-bearer").write_text(os.environ["AUDIT_MCP_BEARER"])
-    os.environ["BRIDGE_URL"] = "http://127.0.0.1:1/mcp"
+    os.environ["BRIDGE_URL"] = f"http://127.0.0.1:{{port}}/mcp"
     env = {{"AUDIT_MCP_BEARER": os.environ["AUDIT_MCP_BEARER"], "AUDIT_PRECEDENT_EXCLUDE": ""}}
     if os.environ.get("STUB_MODE") != "meta-fails":
         env["AUDIT_MCP_EXCLUDE"] = ""
     return Bridge(), env
 hb.start_bridge = start_bridge
 hb.cmd_collect = lambda args: (tmp / "collected").write_text(str(args.run_dir)) and 0
+if {replay!r}:
+    sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False,
                        falsify=False, appeal=False, judge=False)
@@ -536,14 +541,15 @@ sys.exit(hive_rs.main_run(args))
 """
 
 
-def start_driver(tmp_path: Path, mode: str, partial: bool = False) -> subprocess.Popen:
+def start_driver(tmp_path: Path, mode: str, partial: bool = False,
+                 replay: list[str] | None = None) -> subprocess.Popen:
     (tmp_path / "target").mkdir(exist_ok=True)
     stub = tmp_path / "hive"
     stub.write_text(STUB_HIVE.format(python=sys.executable, sha="a" * 40))
     stub.chmod(0o755)
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.format(here=str(HERE), tmp=str(tmp_path), incident=str(MORPHO),
-                                    partial=partial))
+                                    partial=partial, replay=replay))
     env = {**os.environ, "HIVE_BIN": str(stub), "STUB_MODE": mode, "HIVE_REV": "",
            "AUDIT_MCP_BEARER": "long-lived-desk-bearer", "PRECEDENT_SERVICE_SECRET": "psecret",
            "ANTHROPIC_API_KEY": "sk-test", "GH_TOKEN": "ghp-test"}
@@ -580,6 +586,37 @@ def test_completed_run_is_collected_with_a_clean_env(tmp_path):
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert meta["harness"]["built_rev"] == "a" * 40
     assert (tmp_path / "collected").exists()
+    assert seen["argv"][:2] == ["run", str(hive_rs.PLAYBOOK)]
+
+
+def test_run_json_pins_codeguard_playbook_cards_and_bearer(tmp_path):
+    proc = start_driver(tmp_path, "complete")
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    run_dir = the_run(tmp_path)
+    meta = json.loads((run_dir / "run.json").read_text())
+    head = subprocess.run(["git", "-C", str(HERE), "rev-parse", "HEAD"], capture_output=True,
+                          text=True, check=True).stdout.strip()
+    assert meta["codeguard"]["rev"] == head and isinstance(meta["codeguard"]["dirty"], bool)
+    assert meta["playbook"]["sha256"] == hive_rs.sha256(hive_rs.PLAYBOOK.read_bytes())
+    assert meta["playbook"]["cards_sha256"] == hive_rs.pack_sha256(hive_rs.PACK / "cards")
+    assert meta["playbook"]["cards_sha256"] != meta["playbook"]["pack_sha256"]
+    assert meta["harness"]["pinned"] is None and meta["models"] == {}
+    bearer = run_dir / hive_rs.BEARER_FILE
+    assert stat.S_IMODE(bearer.stat().st_mode) == 0o600
+    assert bearer.read_text() == (tmp_path / "bridge-bearer").read_text()
+
+
+def test_model_ids_come_from_the_acp_quota_usage(tmp_path):
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    usage = {"jsonrpc": "2.0", "id": 4, "result": {"_meta": {"quota": {"model_usage": [
+        {"model": "claude-haiku-5-5", "token_count": {}},
+        {"model": "claude-opus-5-5", "token_count": {}}]}}}}
+    with (run_dir / "hive" / "acp-lead.jsonl").open("a") as f:
+        f.write(json.dumps(usage) + "\n" + json.dumps({"result": "x"}) + "\n")
+    meta = hive_rs.map_run(run_dir, {})
+    assert meta["models"] == {"lead": ["claude-haiku-5-5", "claude-opus-5-5"], "math": []}
 
 
 def test_sigterm_cleans_up_and_the_run_is_not_graded(tmp_path):
@@ -620,6 +657,94 @@ def test_exception_after_the_var_file_still_cleans_up(tmp_path):
     assert (run_dir / "vars.redacted.json").exists()
     assert not (run_dir / "vars.json").exists() and (tmp_path / "bridge-terminated").exists()
     assert not (run_dir / "hive").exists()
+
+
+# ---- replay -----------------------------------------------------------------
+
+PARENT_BEARER = "parent-bearer-0123456789"
+
+
+def parent_run(root: Path, bearer: bool = True) -> Path:
+    parent = root / "runs" / "morpho-bpa-2026" / "20261120T000000Z-hivers-judged"
+    (parent / "hive").mkdir(parents=True)
+    (parent / "proofs").mkdir()
+    (parent / "proofs" / "ProofA.t.sol").write_text("contract ProofA {}")
+    shutil.copy(MORPHO, parent / "incident.toml")
+    values = {**sentinel_vars(("falsify",), judged=True),
+              "bridge_url": "http://127.0.0.1:8931/mcp", "bridge_bearer": hive_rs.REDACTED}
+    (parent / "vars.redacted.json").write_text(json.dumps(values))
+    (parent / "run.json").write_text(json.dumps({
+        "mode": "hive-rs", "target": str(root / "target"),
+        "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml"}}))
+    if bearer:
+        hive_rs.write_private(parent / hive_rs.BEARER_FILE, PARENT_BEARER)
+    return parent
+
+
+def test_replay_args_parse():
+    args = hive_rs.replay_parser().parse_args(["runs/x", "--from", "judge", "--playbook", "base"])
+    assert (args.run_dir, args.from_phase, args.playbook) == (Path("runs/x"), "judge", "base")
+    assert not args.dry_run and not args.grade_partial
+    with pytest.raises(SystemExit):
+        hive_rs.replay_parser().parse_args(["runs/x"])
+
+
+def test_replay_playbook_defaults_to_the_parent_and_takes_names_or_paths(tmp_path):
+    meta = {"playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml"}}
+    assert hive_rs.replay_playbook(None, meta) == (JUDGED.resolve(), "judged")
+    assert hive_rs.replay_playbook("base", meta) == (hive_rs.PLAYBOOK, "base")
+    other = tmp_path / "variant.toml"
+    assert hive_rs.replay_playbook(str(other), meta) == (other.resolve(), "judged")
+
+
+def test_replay_command_is_hive_replay_from_the_parent_hive_dir(tmp_path):
+    cmd = hive_rs.replay_command(tmp_path / "p", "falsify", JUDGED, tmp_path / "v.json",
+                                 tmp_path / "n" / hive_rs.REPLAY_OUT)
+    assert cmd == ["replay", str(tmp_path / "p" / "hive"), "--from", "falsify", "--playbook",
+                   str(JUDGED), "--var-file", str(tmp_path / "v.json"),
+                   "--out", str(tmp_path / "n" / hive_rs.REPLAY_OUT)]
+
+
+def test_replay_dry_run_prints_the_command_only(tmp_path, monkeypatch, capsys):
+    parent = parent_run(tmp_path)
+    monkeypatch.setenv("HIVE_BIN", "/opt/hive")
+    monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("dry run exported"))
+    assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith(f"/opt/hive replay {parent / 'hive'} --from judge --playbook ")
+    assert str(JUDGED.resolve()) in out and "--out '<new run dir>/replay-out'" in out
+    assert not list((tmp_path / "runs" / "morpho-bpa-2026").glob("*-replay-*"))
+
+
+def test_replay_needs_the_parent_bearer(tmp_path, monkeypatch, capsys):
+    parent = parent_run(tmp_path, bearer=False)
+    monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
+    assert hive_rs.main(["replay", str(parent), "--from", "judge"]) == 1
+    assert hive_rs.BEARER_FILE in capsys.readouterr().err
+
+
+def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
+    parent = parent_run(tmp_path)
+    proc = start_driver(tmp_path, "complete", replay=["replay", str(parent), "--from", "falsify"])
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-replay-falsify")
+    assert not (run_dir / hive_rs.REPLAY_OUT).exists() and not (run_dir / "vars.json").exists()
+    seen = json.loads((run_dir / "hive" / "seen.json").read_text())
+    assert seen["argv"][:6] == ["replay", str(parent / "hive"), "--from", "falsify",
+                                "--playbook", str(JUDGED.resolve())]
+    assert seen["argv"][-2:] == ["--out", str(run_dir / hive_rs.REPLAY_OUT)]
+    parent_vars = json.loads((parent / "vars.redacted.json").read_text())
+    assert seen["vars"] == {**parent_vars, "bridge_bearer": PARENT_BEARER}
+    assert (tmp_path / "bridge-bearer").read_text() == PARENT_BEARER
+    assert (run_dir / hive_rs.BEARER_FILE).read_text() == PARENT_BEARER
+    assert (tmp_path / "target" / hive_rs.PROOFS / "ProofA.t.sol").exists()
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert (meta["parent"], meta["from"], meta["restored_proofs"]) == (str(parent), "falsify", 1)
+    assert meta["playbook"]["name"] == "judged"
+    assert meta["playbook"]["flags"] == ["falsify"]
+    assert meta["graded"] is True and meta["stop_reason"] == "completed"
+    assert (tmp_path / "collected").read_text() == str(run_dir)
 
 
 # ---- judged playbook (arm B) ----------------------------------------------
