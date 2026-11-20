@@ -70,10 +70,13 @@ text (MIT only); "ideas" means rewritten in our own words.
 | evidence.md | Numbers only alongside a cited, quoted line; overrides card wording that accepts numbers alone | F3 | own; follows the harness's `quote_required` verifier (judged arm only) |
 | evidence.md | Room labels `<seat>-F<n>` / `<seat>-S<n>` as `target`; repeats without a new cited line do not count | F2, F3 | own; matches the harness's `pile_on` / `max_objections_per_target` rules (judged arm only) |
 | judge.md | Rule on checked lines, never on objection count; `pile_on` and `evidence_ok: false` objections count for nothing; conceded-without-evidence keeps its severity | F3, F4 | own; mirrors lead.md calibration and the harness's appeal/judge phases (judged arm only) |
+| severity.md | Impact x likelihood rubric; repeatable losses add up; exceeding a configured limit counts at its impact; user loss counts without attacker profit; trusted role lowers severity only when honest use avoids the harm; name the cell | F4 | own; generic severity categorization from public smart-contract contest judging criteria (impact x likelihood, loss vs freeze, trusted-role and external-condition assumptions), rewritten (judged arm only) |
 
 `evidence.md` and `judge.md` exist only here (no `hive/cards` counterpart) and are used
 only by `audit-judged.toml`: every judged seat that cites code (reviewers, prover,
 skeptic, lead, judge) gets `evidence.md` appended to its cards; the host does not.
+`severity.md` is also judged-only: reviewers, lead, judge and host get it appended
+last; the prover and skeptic do not.
 
 Not imported anywhere: pashov shared-rules "do not report admin-only / rounding dust",
 pashov judging "Do Not Report" and "when torn choose lower", ultrafuzz severity caps,

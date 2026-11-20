@@ -233,7 +233,7 @@ What can be compared with what:
 |---|---|---|
 | Python hive episode vs arm A | yes, within harness differences listed above | arm A is the port of the Python episode, same prompts and cards |
 | Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
-| arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
+| arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
 | arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
 
 ### Replay from a phase
