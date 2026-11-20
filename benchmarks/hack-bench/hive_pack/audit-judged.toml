@@ -171,6 +171,8 @@ one claim per post, so that every claim can be followed by its label:
   - then one post (kind "post", `target` "{name}-notes") with the sections
     ## FUNCTIONS, ## CHECKED-SOUND and ## NOT REACHED, every CHECKED-SOUND line
     starting with its own label "{name}-S1", "{name}-S2", ...
+One defect per FOUND or LEAD post: defects with a different trigger, function or
+harm each get their own post and label, never lettered sub-items under one label.
 Cite every line you rely on as the evidence rule in your card says: each quote
 right after its own path:line. Then reply "done"."""
 
@@ -179,7 +181,8 @@ Before the room opens, finish your coverage. Look at the coverage table you buil
 (contract x class x named sub-case). For every cell you marked "not reached", or
 marked sound without naming the exact sub-case you ran, work it now against the
 code. Then post an ADDENDUM with room_post: each new FOUND or LEAD as its own post
-(kind "post", the next free "{name}-F<n>" label as `target`, its severity as `rank`),
+(kind "post", the next free "{name}-F<n>" label as `target`, its severity as `rank`;
+one defect per post, so a different trigger, function or harm takes its own label),
 and one post (kind "post", `target` "{name}-notes") with corrected CHECKED-SOUND lines,
 each with the next free "{name}-S<n>" label, naming the sub-case run and the line read.
 Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
@@ -250,7 +253,8 @@ label of the claim it is about: kind "answer" to answer an objection against you
 concede with `concede`: true and say what changes), "object" to challenge a claim (cite and quote
 the line that breaks it, `rank` = the severity you propose), "support" to back one
 with your own evidence, "post" for a new finding (the next free "{name}-F<n>" label
-as `target`, its severity as `rank`), "pass" if you have nothing. Then reply "done"."""
+as `target`, its severity as `rank`; one defect per post, so a different trigger,
+function or harm takes its own label), "pass" if you have nothing. Then reply "done"."""
 
 pending = """
 Open objections against you (answer each, kind "answer", `re` = its seq): seq {pending}
@@ -275,8 +279,17 @@ precedent echo. A claim you cannot reproduce is FAIL with the reason."""
 
 ledger = """
 The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
-ledger: one entry per distinct claim (merge duplicates of the same root cause and
-list every label merged into it under "source"). Give each entry a status:
+ledger: one entry per distinct defect. Merge two claims into one entry only when one
+code change fixes both AND the harm is the same; list every label merged into it
+under "source". A post that bundles defects (lettered or numbered sub-items, each
+with its own trigger or harm) becomes one entry per sub-item, each with "source"
+naming the post's label and the label suffixed by its letter: ["<label>",
+"<label>(a)"], ["<label>", "<label>(b)"], ... A "sound" entry's "source" names its
+"<seat>-S<n>" label and its "<seat>-notes" label.
+Every room post that opened a label must reach the ledger: as a "source" of an
+entry, or in "dropped" with a "reason" that cites path:line and quotes that line in
+backticks, showing why it is not a claim (a label or seq alone does not count).
+Give each entry a status:
   - "finding": every FOUND or LEAD anyone posted that still stands, and every
     CHECKED-SOUND claim that was overturned (its author conceded to an objection
     that cites and quotes a line, or never answered one);
@@ -299,7 +312,19 @@ Reply with ONLY a JSON object:
   "severity": "<Critical|High|Medium|Low|Informational, or null for sound>",
   "initial_severity": "<as above, or null>",
   "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
-  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...]}"""
+  "objection_answered": true, "proof": "PASS|FAIL|none"}, ...],
+ "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+ledger_fix = """
+Your ledger does not account for these room claims: {gaps}.
+For each, either add it to the ledger, as a new entry (the next free C<n>) or by
+resending an existing entry with the label added to its "source", or drop it with a
+"reason" that cites path:line and quotes that line in backticks; a drop whose quote
+the harness does not find next to its path:line stays a gap. Split bundled posts as
+in the ledger rule.
+Reply with ONLY a JSON object holding just the new or changed entries, same fields
+as before, and the drops:
+{"findings": [...], "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
 
 appeal = """
 You are seat "{name}". These ledger claims you raised were ranked lower than you
@@ -379,8 +404,9 @@ Claims ledger built from the room, after appeals, falsification and rulings (eve
 line must be accounted for):
 {ledger}
 
-Accounting rule: every ledger id must appear in your report: a "finding" as a
-finding, a "sound" entry under "Areas reviewed", a "rejected" entry under "Rejected
+Accounting rule: every ledger id must appear in your report: a "finding" as its own
+finding (one report finding per ledger entry; two entries never share an F-<k>), a
+"sound" entry under "Areas reviewed", a "rejected" entry under "Rejected
 claims" unless you report it after all. A claim two or more seats supported cannot be
 folded into a note, called "convention", "by design" or "worth stating". Ranking a
 claim below its ledger severity, or rejecting it, needs a cited path:line with its
@@ -483,6 +509,8 @@ source_field = "source"
 status_field = "status"
 reject_values = ["rejected"]
 restored_status = "finding"
+account_room = true
+fix_prompt = "ledger_fix"
 
 [[phases]]
 kind = "appeal"

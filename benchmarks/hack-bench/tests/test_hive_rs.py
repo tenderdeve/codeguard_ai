@@ -803,7 +803,7 @@ ARM_A_SHA256 = "391550b8a54dc35709e6b76ef85329bc81e216250adaf518ac7b17bbfa3e205e
 EVIDENCE_CARD = "cards/evidence.md"
 CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "turn", "pending", "ledger",
                    "report", "report_ledger", "fix", "prover"}
-NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge"}
+NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge", "ledger_fix"}
 JUDGING_KINDS = ("appeal", "falsify", "judge")
 JUDGED_COMBOS = [(), ("falsify",), ("appeal",), ("judge",), JUDGING_KINDS]
 
@@ -844,7 +844,8 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
             assert judged["prompts"][name] == body, f"{name} drifted from arm A"
     shared = [p for p in judged["phases"] if p["kind"] not in JUDGING_KINDS]
     extra = {"author_field": "author", "source_field": "source", "status_field": "status",
-             "reject_values": ["rejected"], "restored_status": "finding"}
+             "reject_values": ["rejected"], "restored_status": "finding", "account_room": True,
+             "fix_prompt": "ledger_fix"}
     for mine, phase in zip(shared, base["phases"], strict=True):
         if phase["kind"] == "ledger":
             assert {k: mine.pop(k) for k in extra} == extra
@@ -1122,6 +1123,7 @@ ledger = "LEDGER-PROBE"
 report = "REPORT-PROBE"
 report_ledger = " {{ledger}}"
 fix = "FIX-PROBE {{gaps}}"
+ledger_fix = "LEDGER-FIX-PROBE {{gaps}}"
 [[phases]]
 {table(ledger_phase)}
 prompt = "ledger"
