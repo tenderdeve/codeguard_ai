@@ -825,10 +825,8 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
     for name, role in base["roles"].items():
         mine = dict(judged["roles"][name])
-        if "card_file" in role:
-            cards = [role["card_file"], *([EVIDENCE_CARD] if name != "host" else []),
-                     SEVERITY_CARD]
-            assert mine.pop("card_files") == cards, name
+        if "card_file" in role and name != "host":
+            assert mine.pop("card_files") == [role["card_file"], EVIDENCE_CARD, SEVERITY_CARD], name
             role = {k: v for k, v in role.items() if k != "card_file"}
         assert mine == role, name
     seats = [s for s in judged["seats"] if s["name"] != "judge"]

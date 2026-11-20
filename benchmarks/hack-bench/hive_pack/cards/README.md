@@ -75,7 +75,7 @@ text (MIT only); "ideas" means rewritten in our own words.
 `evidence.md` and `judge.md` exist only here (no `hive/cards` counterpart) and are used
 only by `audit-judged.toml`: every judged seat that cites code (reviewers, prover,
 skeptic, lead, judge) gets `evidence.md` appended to its cards; the host does not.
-`severity.md` is also judged-only: every judged seat gets it appended last.
+`severity.md` is also judged-only: every judged seat but the host gets it appended last.
 
 Not imported anywhere: pashov shared-rules "do not report admin-only / rounding dust",
 pashov judging "Do Not Report" and "when torn choose lower", ultrafuzz severity caps,
