@@ -776,6 +776,23 @@ def test_proofs_are_restored_only_after_the_first_proof_phase(tmp_path, capsys):
     assert hive_rs.restore_proofs(parent, target, JUDGED, "ledger") == {"restored": 1}
 
 
+def test_replay_cost_is_its_own_with_the_cumulative_kept(tmp_path):
+    parent = parent_run(tmp_path)
+    state = parent / "hive" / "state"
+    state.mkdir()
+    for done, costs in ((3, (0.75, 0.5)), (4, (2.0, 1.0))):
+        (state / f"0{done}-x.json").write_text(json.dumps(
+            {"done": done, "seats": {"a": {"cost_usd": costs[0]}, "b": {"cost_usd": costs[1]}}}))
+    seed = hive_rs.seed_cost(parent, JUDGED, "ledger")
+    assert hive_rs.phase_ids(JUDGED).index("ledger") == 3 and seed == 1.25
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    meta = hive_rs.map_run(run_dir, {"harness": {}, "parent": str(parent), "seed_cost_usd": seed})
+    assert (meta["total_cost_usd"], meta["cumulative_cost_usd"]) == (1.75, 3.0)
+    fresh = hive_rs.map_run(run_dir, {"harness": {}})
+    assert fresh["total_cost_usd"] == 3.0 and "cumulative_cost_usd" not in fresh
+
+
 def test_failed_preflight_restores_no_proofs(tmp_path):
     parent = parent_run(tmp_path)
     proc = start_driver(tmp_path, "preflight-fails",
