@@ -801,7 +801,9 @@ def test_replay_without_its_run_dir_is_not_graded(tmp_path):
 
 ARM_A_SHA256 = "391550b8a54dc35709e6b76ef85329bc81e216250adaf518ac7b17bbfa3e205e"
 EVIDENCE_CARD = "cards/evidence.md"
-CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "turn", "pending", "ledger",
+SEVERITY_CARD = "cards/severity.md"
+SEVERITY_ROLES = {"lead", "host"}
+CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "host", "turn", "pending", "ledger",
                    "report", "report_ledger", "fix", "prover"}
 NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge", "ledger_fix"}
 JUDGING_KINDS = ("appeal", "falsify", "judge")
@@ -824,18 +826,22 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
     for name, role in base["roles"].items():
         mine = dict(judged["roles"][name])
-        if "card_file" in role and name != "host":
-            assert mine.pop("card_files") == [role["card_file"], EVIDENCE_CARD], name
+        if "card_file" in role:
+            cards = [role["card_file"], *([EVIDENCE_CARD] if name != "host" else []),
+                     *([SEVERITY_CARD] if name in SEVERITY_ROLES else [])]
+            assert mine.pop("card_files") == cards, name
             role = {k: v for k, v in role.items() if k != "card_file"}
         assert mine == role, name
     seats = [s for s in judged["seats"] if s["name"] != "judge"]
     for mine, seat in zip(seats, base["seats"], strict=True):
         if "card_files" in seat:
-            assert mine["card_files"] == [*seat["card_files"], EVIDENCE_CARD]
+            assert mine["card_files"] == [*seat["card_files"], EVIDENCE_CARD, SEVERITY_CARD]
             mine = {k: v for k, v in mine.items() if k != "card_files"}
             seat = {k: v for k, v in seat.items() if k != "card_files"}
         assert mine == seat
     assert {"name": "judge", "role": "judge", "when": "arbiter"} in judged["seats"]
+    assert judged["roles"]["judge"]["card_files"] == ["cards/judge.md", EVIDENCE_CARD,
+                                                      SEVERITY_CARD]
     assert set(judged["prompts"]) == set(base["prompts"]) | NEW_PROMPTS
     for name, body in base["prompts"].items():
         if name in CHANGED_PROMPTS:
@@ -882,7 +888,8 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
     assert bool(re.search(r"^  judge role=judge ", seat_block, re.MULTILINE)) is arbiter
     assert bool(re.search(r"^  skeptic role=skeptic ", seat_block, re.MULTILINE)) is skeptic
     for facet in FACET_IDS:
-        assert re.search(rf"^  {facet} role=reviewer .*\+cards/evidence\.md ", seat_block,
+        assert re.search(rf"^  {facet} role=reviewer .*\+cards/evidence\.md\+cards/severity\.md ",
+                         seat_block,
                          re.MULTILINE), facet
     kinds = re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE)
     assert kinds == ["blind", "round", "discuss", "ledger",
@@ -930,6 +937,7 @@ def test_judged_playbook_and_brief_are_clean_for_every_incident():
 def test_new_cards_are_scanned_with_the_rest():
     text = hive_rs.cards_text()
     assert "# Evidence rule" in text and "# Role card: judge" in text
+    assert "# Severity rubric" in text
     assert "Own: judged arm" not in text
 
 
