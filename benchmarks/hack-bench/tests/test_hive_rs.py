@@ -802,7 +802,6 @@ def test_replay_without_its_run_dir_is_not_graded(tmp_path):
 ARM_A_SHA256 = "391550b8a54dc35709e6b76ef85329bc81e216250adaf518ac7b17bbfa3e205e"
 EVIDENCE_CARD = "cards/evidence.md"
 SEVERITY_CARD = "cards/severity.md"
-SEVERITY_ROLES = {"lead", "host"}
 CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "host", "turn", "pending", "ledger",
                    "report", "report_ledger", "fix", "prover"}
 NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge", "ledger_fix"}
@@ -828,7 +827,7 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
         mine = dict(judged["roles"][name])
         if "card_file" in role:
             cards = [role["card_file"], *([EVIDENCE_CARD] if name != "host" else []),
-                     *([SEVERITY_CARD] if name in SEVERITY_ROLES else [])]
+                     SEVERITY_CARD]
             assert mine.pop("card_files") == cards, name
             role = {k: v for k, v in role.items() if k != "card_file"}
         assert mine == role, name

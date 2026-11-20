@@ -79,7 +79,7 @@ disallowedTools = [
 mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
 model = "opus"
 fallback_model = "sonnet"
-card_files = ["cards/prover.md", "cards/evidence.md"]
+card_files = ["cards/prover.md", "cards/evidence.md", "cards/severity.md"]
 
 [roles.prover.meta.claudeCode.options]
 disallowedTools = ["mcp__codeguard__generate_report"]
@@ -88,7 +88,7 @@ disallowedTools = ["mcp__codeguard__generate_report"]
 mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
 model = "opus"
 fallback_model = "sonnet"
-card_files = ["cards/skeptic.md", "cards/evidence.md"]
+card_files = ["cards/skeptic.md", "cards/evidence.md", "cards/severity.md"]
 
 [roles.skeptic.meta.claudeCode.options]
 disallowedTools = [
@@ -281,7 +281,8 @@ create_proof_of_code_and_test that passes only if the defect exists (deploy loca
 mocks; no mainnet fork); for any claim that would rank Critical/High, call
 verify_finding. Post each result to the room addressed to the claim's author: PASS or
 FAIL, the test name, whether it genuinely executed, the numbers it observed, the
-precedent echo. A claim you cannot reproduce is FAIL with the reason."""
+precedent echo. A claim you cannot reproduce is FAIL with the reason. After a PASS,
+state the severity rubric cell the measured numbers support."""
 
 ledger = """
 The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
