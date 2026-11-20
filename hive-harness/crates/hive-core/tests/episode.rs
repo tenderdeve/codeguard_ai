@@ -2418,7 +2418,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
     std::fs::write(
         dir.path().join("workspace/design.md"),
         "# Design\nRetries: 3 attempts.\nTimeout: 10s per call.\n\
-         The retry section says timeouts are 30s.\nNo glossary.\n",
+         The retry section says timeouts are 30s.\nNo glossary is given.\n",
     )
     .unwrap();
     let mut pb = Playbook::load(examples_dir().join("review-judged.toml")).unwrap();
@@ -2469,7 +2469,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     blind,
                     posts(&[
-                        json!({"body": "BEN-1: design.md:5 `No glossary.`", "target": "BEN-1", "rank": "should"}),
+                        json!({"body": "BEN-1: design.md:5 `No glossary is given.`", "target": "BEN-1", "rank": "should"}),
                         json!({"body": "CLEAR: design.md:2 `Retries: 3 attempts.`", "target": "BEN-2"}),
                     ])
                 ),
@@ -2487,7 +2487,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     "These items you raised",
                     echo(
-                        r#"{"appeals": [{"id": "I2", "rank": "should", "evidence": "design.md:5 `No glossary.`"}]}"#
+                        r#"{"appeals": [{"id": "I2", "rank": "should", "evidence": "design.md:5 `No glossary is given.`"}]}"#
                     )
                 ),
                 rule(
@@ -2518,7 +2518,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                     "Try to break each",
                     echo(
                         r#"{"results": [
-                    {"id": "I1", "outcome": "held", "evidence": "design.md:4 still contradicts design.md:3"},
+                    {"id": "I1", "outcome": "held", "evidence": "design.md:4 `The retry section says timeouts are 30s.` still contradicts design.md:3"},
                     {"id": "I3", "outcome": "broken", "evidence": "design.md:3 `Timeout: 10s per call.` is not a retry rule"}]}"#
                     )
                 ),
@@ -2552,7 +2552,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                     {"id": "I1", "decision": "keep"},
                     {"id": "I2", "decision": "keep"},
                     {"id": "I3", "decision": "other", "rank": "could", "evidence": "design.md:3 `Timeout: 10s per call.`"},
-                    {"id": "I4", "decision": "other", "rank": "must", "evidence": "design.md:5 `No glossary.`"}]}"#
+                    {"id": "I4", "decision": "other", "rank": "must", "evidence": "design.md:5 `No glossary is given.`"}]}"#
                     )
                 ),
             ]),
@@ -2569,7 +2569,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     "does not account for",
                     echo(
-                        "ACCOUNTING\nI1 -> kept must\nI2 -> kept should\nI3 -> kept could\nI4 -> dropped: design.md:5 `No glossary.`"
+                        "ACCOUNTING\nI1 -> kept must\nI2 -> kept should\nI3 -> kept could\nI4 -> dropped: design.md:5 `No glossary is given.`"
                     )
                 ),
             ]),
