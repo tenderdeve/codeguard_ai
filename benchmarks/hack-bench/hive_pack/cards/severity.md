@@ -36,7 +36,7 @@ every `rank` you post and every severity you assign, change or rule on.
    move it, opinions do not.
 6. Without a cited, quoted line for both the impact and the trigger, rank no higher
    than Medium.
-7. Name the cell whenever you assign, change or rule on a severity, in plain words
-   without backticks or quotes: rubric High impact x Medium likelihood = High.
+7. Name the cell in plain words, no backticks around it: rubric High impact x Medium
+   likelihood = High. Evidence still quotes code in backticks after its path:line.
 
 <!-- Own: judged arm of the hive-rs playbook; generic impact x likelihood categorization in the style of public smart-contract contest judging criteria. -->
