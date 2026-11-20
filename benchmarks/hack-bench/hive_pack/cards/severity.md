@@ -30,8 +30,7 @@ every `rank` you post and every severity you assign, change or rule on.
    repeating the call or loop, not one call.
 2. Breaking a documented invariant or cap is rated by the loss it permits, not by
    the cap itself.
-3. Users losing value counts even when no one profits. "The caller cannot profit in
-   one transaction" lowers nothing when users or the protocol lose value.
+3. Users or the protocol losing value counts even when no one profits.
 4. A trusted role lowers severity when honest, documented use avoids the harm.
 5. An unproven claim with a cited trigger keeps its cell; numbers or a quoted line
    move it, opinions do not.
