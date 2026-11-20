@@ -173,7 +173,8 @@ impl Verifiers {
     /// `quote_exists`, `cites` holds only what was checked and found.
     pub fn check(&self, text: &str) -> Verdict {
         let mut notes = Vec::new();
-        if !has_form(text) {
+        let form = has_form(text);
+        if !form {
             notes.push("form: no quote, file:line or room seq".to_string());
         }
         let mut files = Files::new();
@@ -197,7 +198,8 @@ impl Verifiers {
         } else {
             cites(text)
         };
-        if self.has("quote_required") && !(checked && cites.iter().any(|c| c.starts_with('"'))) {
+        let quoted = checked && cites.iter().any(|c| c.starts_with('"'));
+        if form && self.has("quote_required") && !quoted {
             notes.push("quote_required: no checked quote".to_string());
         }
         Verdict {
@@ -635,6 +637,11 @@ mod tests {
     fn quote_required_without_quote_exists_never_passes() {
         let (_d, mut v) = workspace();
         v.names = vec!["form".into(), "quote_required".into()];
+        assert_eq!(
+            v.check("trust me").notes,
+            ["form: no quote, file:line or room seq"],
+            "no evidence at all is a form failure only"
+        );
         let verdict = v.check("docs/design.md:10 `the retry cap is 30 seconds`");
         assert_eq!(verdict.notes, ["quote_required: no checked quote"]);
     }
