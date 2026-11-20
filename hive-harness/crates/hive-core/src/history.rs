@@ -537,7 +537,8 @@ pub struct Attempt {
 /// Records every attempt and settles the entry: `broken` when any attempt
 /// broke it with evidence that passed the verifiers (an unverified break
 /// counts as `unclear`), else `held` when any attempt held with at least
-/// some evidence (a bare "held" is `unclear`), else `unclear`. A held entry
+/// some evidence (a bare "held" is `unclear`; with `held_needs_check`, only
+/// evidence that passed the verifiers), else `unclear`. A held entry
 /// is marked `survived_falsification`; a broken one is marked `broken` and
 /// then, by `on_broken`: `flag` leaves it there, `lower` moves it one rank
 /// down (or to `broken.rank` when that is lower; it never raises), `set`
@@ -549,13 +550,18 @@ pub fn apply_falsify(
     phase: &str,
     on_broken: &str,
     broken: &Broken,
+    held_needs_check: bool,
 ) -> &'static str {
     let mut result = "unclear";
     for a in attempts {
         let outcome = a.outcome.trim().to_lowercase();
         let counted = match outcome.as_str() {
             "broken" if a.verdict.ok => "broken",
-            "held" if crate::verify::has_form(&a.evidence) => "held",
+            "held"
+                if crate::verify::has_form(&a.evidence) && (a.verdict.ok || !held_needs_check) =>
+            {
+                "held"
+            }
             _ => "unclear",
         };
         result = match (result, counted) {
@@ -935,7 +941,15 @@ mod tests {
             verdict: Evidence::default(),
         };
         assert_eq!(
-            apply_falsify(&mut e, &spec(), &[bare], "f", "flag", &Broken::default()),
+            apply_falsify(
+                &mut e,
+                &spec(),
+                &[bare],
+                "f",
+                "flag",
+                &Broken::default(),
+                false
+            ),
             "unclear"
         );
         assert!(marks(&e).is_empty());
@@ -1096,6 +1110,26 @@ mod tests {
     }
 
     #[test]
+    fn a_hold_needs_checked_evidence_when_asked() {
+        let settle = |ok: bool, held_needs_check: bool| {
+            let mut e = json!({"id": "P1", "rank": "high"});
+            let held = [attempt("b", "held", ok)];
+            apply_falsify(
+                &mut e,
+                &spec(),
+                &held,
+                "f",
+                "flag",
+                &Broken::default(),
+                held_needs_check,
+            )
+        };
+        assert_eq!(settle(false, false), "held");
+        assert_eq!(settle(false, true), "unclear");
+        assert_eq!(settle(true, true), "held");
+    }
+
+    #[test]
     fn falsify_needs_a_verified_break_and_marks_what_held() {
         let mut held = json!({"id": "P1", "rank": "high"});
         let r = apply_falsify(
@@ -1105,6 +1139,7 @@ mod tests {
             "f",
             "lower",
             &Broken::default(),
+            false,
         );
         assert_eq!(r, "held", "an unverified break does not count");
         assert_eq!(marks(&held), [SURVIVED_FALSIFICATION]);
@@ -1118,6 +1153,7 @@ mod tests {
             "f2",
             "lower",
             &Broken::default(),
+            false,
         );
         assert_eq!(r, "broken");
         assert_eq!(
@@ -1140,6 +1176,7 @@ mod tests {
             "f",
             "flag",
             &Broken::default(),
+            false,
         );
         assert_eq!(flagged["rank"], "high");
         assert_eq!(marks(&flagged), [BROKEN]);
@@ -1154,6 +1191,7 @@ mod tests {
                 rank: Some("low".into()),
                 status: None,
             },
+            false,
         );
         assert_eq!(pinned["rank"], "low");
         let mut not_up = json!({"id": "P5", "rank": "medium"});
@@ -1168,6 +1206,7 @@ mod tests {
             "f",
             "lower",
             &up,
+            false,
         );
         assert_eq!(
             not_up["rank"], "low",
@@ -1181,6 +1220,7 @@ mod tests {
             "f",
             "set",
             &up,
+            false,
         );
         assert_eq!(
             (set["rank"].as_str(), set["status"].as_str()),
@@ -1194,7 +1234,8 @@ mod tests {
                 &[attempt("c", "maybe", true)],
                 "f",
                 "flag",
-                &Broken::default()
+                &Broken::default(),
+                false
             ),
             "unclear"
         );
