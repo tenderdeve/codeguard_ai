@@ -4,12 +4,22 @@
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
     hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [...]
     hive_rs.py <incident.toml> [--judged ...] --dry-run   # hive validate + dry-run, no agents
+    hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
 --judged, run as committed. Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
 the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
+
+`replay` starts a new run from a finished one: `hive replay` reuses the parent's
+phases before --from and plays the rest with --playbook (default: the parent's).
+The harness refuses vars that differ from the parent's, so the replay reuses the
+parent's var values, bridge port and bridge bearer (kept 0600 in bridge.bearer).
+Held-out incidents are refused; guards and the bridge use the current
+incidents/<id>.toml. The export is rebuilt; once preflight passes, the parent's
+proofs are copied back into it when --from comes after the first phase that
+writes proofs.
 
 Environment: as run.py (PRECEDENT_SERVICE_SECRET, ...), plus HIVE_HARNESS
 (checkout, default ~/Work/hive-harness), HIVE_BIN (binary, default
@@ -26,6 +36,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import shutil
 import signal
 import subprocess
@@ -33,6 +44,7 @@ import sys
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.parse import urlparse
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -50,6 +62,9 @@ ROOM_NOTES = "(the notes, cross-review and proofs are in the room)"
 REDACTED = "[REDACTED]"
 NULL_META = '"strict-mcp-config":null'
 DEFAULT_PORT = 8921
+BEARER_FILE = "bridge.bearer"
+REPLAY_OUT = "replay-out"
+PROOFS = Path("test") / "auditagent" / "proof-of-code"
 STOP_GRACE = 120
 SECRET_SUFFIXES = ("_API_KEY", "_SECRET", "_TOKEN", "_BEARER")
 STANDARD_FUNCTIONS = frozenset({
@@ -140,6 +155,35 @@ def pack_sha256(pack: Path = PACK) -> str:
     return digest.hexdigest()
 
 
+def git_out(repo: Path, *cmd: str) -> str | None:
+    """Stripped stdout of `git -C repo cmd...`, or None when git fails."""
+    try:
+        return subprocess.run(["git", "-C", str(repo), *cmd], capture_output=True, text=True,
+                              check=True).stdout.strip()
+    except (subprocess.CalledProcessError, OSError):
+        return None
+
+
+def checkout_state(repo: Path) -> tuple[str | None, bool | None]:
+    """(HEAD commit, tracked files modified) of a checkout."""
+    status = git_out(repo, "status", "--porcelain", "--untracked-files=no")
+    return resolve_rev("HEAD", repo), None if status is None else bool(status)
+
+
+def codeguard_info(repo: Path = HERE) -> dict:
+    """The CodeGuard commit the bench runs from."""
+    rev, dirty = checkout_state(repo)
+    return {"rev": rev, "dirty": dirty}
+
+
+def playbook_pins(playbook: Path, pack: Path = PACK) -> dict:
+    return {
+        "sha256": sha256(playbook.read_bytes()),
+        "pack_sha256": pack_sha256(pack),
+        "cards_sha256": pack_sha256(pack / "cards"),
+    }
+
+
 # --------------------------------------------------------------------------
 # Leak guards: what the seats are shown never repeats a held-out answer key
 # --------------------------------------------------------------------------
@@ -205,30 +249,18 @@ def hive_version(binary: Path) -> tuple[str, bool] | None:
 
 
 def resolve_rev(rev: str, harness: Path) -> str | None:
-    try:
-        return subprocess.run(
-            ["git", "-C", str(harness), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
-            capture_output=True, text=True, check=True,
-        ).stdout.strip() or None
-    except (subprocess.CalledProcessError, OSError):
-        return None
+    return git_out(harness, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}") or None
 
 
 def harness_info(harness: Path | None = None, binary: Path | None = None) -> dict:
     """The harness this run uses: checkout state and what the binary was built from."""
     harness = harness or harness_dir()
     binary = binary or hive_bin()
-    try:
-        status = subprocess.run(["git", "-C", str(harness), "status", "--porcelain",
-                                 "--untracked-files=no"], capture_output=True, text=True,
-                                check=True).stdout
-        dirty: bool | None = bool(status.strip())
-    except (subprocess.CalledProcessError, OSError):
-        dirty = None
+    rev, dirty = checkout_state(harness)
     built = hive_version(binary)
     return {
         "checkout": str(harness),
-        "rev": resolve_rev("HEAD", harness),
+        "rev": rev,
         "dirty": dirty,
         "pinned": os.environ.get("HIVE_REV") or None,
         "bin": str(binary),
@@ -323,6 +355,21 @@ def tool_calls(acp_log: Path) -> dict[str, int]:
     return calls
 
 
+def model_ids(acp_log: Path) -> list[str]:
+    """Concrete model ids the agent reported using (prompt results' quota usage)."""
+    found: set[str] = set()
+    for line in acp_log.read_text(errors="replace").splitlines():
+        try:
+            result = json.loads(line).get("result")
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(result, dict):
+            continue
+        usage = ((result.get("_meta") or {}).get("quota") or {}).get("model_usage") or []
+        found |= {u["model"] for u in usage if isinstance(u, dict) and u.get("model")}
+    return sorted(found)
+
+
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
 
 
@@ -406,11 +453,13 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     hive_dir = hive_dir or run_dir / "hive"
     rs = json.loads((hive_dir / "run.json").read_text()) if (hive_dir / "run.json").exists() else {}
     calls: dict[str, int] = {}
+    models: dict[str, list[str]] = {}
     for log in sorted(hive_dir.glob("acp-*.jsonl")):
         seat = log.stem.removeprefix("acp-")
         shutil.copy(log, run_dir / f"transcript-{seat}.jsonl")
         for k, v in tool_calls(log).items():
             calls[k] = calls.get(k, 0) + v
+        models[seat] = model_ids(log)
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
     room = hive_dir / "room.jsonl"
     rows: list[dict] = []
@@ -451,6 +500,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         },
         interaction=(rs.get("room") or {}).get("interaction"),
         tool_calls=calls,
+        models=models,
         finished_at=rs.get("ended_at"),
     )
     if playbook.get("name") == "judged":
@@ -516,23 +566,14 @@ def dry_run(incident: dict, enabled: set[str], judged: bool = False) -> int:
              "--brief", brief_text(incident)], check=False).returncode
 
 
-def main_run(args) -> int:
-    judged = args.judged
-    name = "judged" if judged else "base"
-    playbook = PLAYBOOKS[name]
-    incident = tomllib.loads(args.incident.read_text())
-    enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
-    if args.dry_run:
-        return dry_run(incident, enabled, judged)
+def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path, name: str,
+           values_for, command, prepare=dict, replayed: bool = False) -> int:
+    """Bridge, var file, preflight, the hive process, cleanup, then map and grade.
+    `values_for(bridge_url, bearer)` builds the vars; `command(var_file)` the argv
+    after the hive binary; `prepare()` runs once preflight passed and returns
+    run.json fields."""
     harness = harness_info()
-    export(args.incident)
-    target = hb.export_dest(incident)
-    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
-    run_dir = hb.RUNS / incident["id"] / f"{stamp}-hivers{'-judged' if judged else ''}"
-    run_dir.mkdir(parents=True)
-    shutil.copy(args.incident, run_dir / "incident.toml")
     var_file = run_dir / "vars.json"
-    os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
     previous = {s: signal.signal(s, _stop) for s in (signal.SIGTERM, signal.SIGHUP)}
     proc = bridge = None
     meta: dict = {}
@@ -542,7 +583,8 @@ def main_run(args) -> int:
         try:
             bridge, env = hb.start_bridge(incident, target, args.port, run_dir / "bridge.log")
             bearer = env["AUDIT_MCP_BEARER"]
-            values = run_vars(incident, os.environ["BRIDGE_URL"], bearer, enabled, judged)
+            write_private(run_dir / BEARER_FILE, bearer)
+            values = values_for(os.environ["BRIDGE_URL"], bearer)
             write_private(var_file, json.dumps(values))
             redacted = json.dumps({**values, "bridge_bearer": REDACTED}, indent=2)
             (run_dir / "vars.redacted.json").write_text(redacted)
@@ -554,16 +596,20 @@ def main_run(args) -> int:
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
+            prepared = prepare()
+            judged = name == "judged"
+            enabled = {f for f in playbook_flags(judged) if values.get(f) == "on"}
             meta = {
                 "mode": "hive-rs",
+                "codeguard": codeguard_info(),
                 "harness": harness,
                 "playbook": {
                     "name": name,
-                    "path": str(playbook.relative_to(HERE)),
-                    "sha256": sha256(playbook.read_bytes()),
-                    "pack_sha256": pack_sha256(),
+                    "path": str(playbook.relative_to(HERE)) if playbook.is_relative_to(HERE)
+                    else str(playbook),
+                    **playbook_pins(playbook),
                     "vars_redacted_sha256": sha256(redacted.encode()),
-                    "flags": sorted(f for f in playbook_flags(judged) if values[f] == "on"),
+                    "flags": sorted(enabled),
                 },
                 "incident": incident["id"],
                 "target": str(target),
@@ -576,16 +622,12 @@ def main_run(args) -> int:
                 "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
                 "checklist_sha256": hb.checklist_sha256(),
                 "facets_sha256": sha256(hb.FACETS.read_bytes()),
+                **prepared,
                 "dispatched_at": dt.datetime.now(dt.UTC).isoformat(),
             }
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
             print(run_dir, flush=True)
-            proc = subprocess.Popen(
-                [harness["bin"], "run", str(playbook), "--workspace", str(target),
-                 "--run-dir", str(run_dir / "hive"), "--var-file", str(var_file),
-                 "--brief", brief_text(incident)],
-                env=scrubbed_env(),
-            )
+            proc = subprocess.Popen([harness["bin"], *command(var_file)], env=scrubbed_env())
             exit_code = proc.wait()
         except (KeyboardInterrupt, Stopped) as stop:
             interrupted = str(stop) or "SIGINT"
@@ -605,6 +647,12 @@ def main_run(args) -> int:
     if proc is None:
         print(f"stopped before the run started ({interrupted})", file=sys.stderr)
         return 130
+    problem = adopt_replay(run_dir) if replayed else None
+    if problem:
+        meta.update(exit_code=exit_code, interrupted=interrupted, graded=False, error=problem)
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        print(f"not grading {run_dir}: {problem}", file=sys.stderr)
+        return 1
     meta = map_run(run_dir, meta)
     meta["exit_code"] = exit_code
     meta["interrupted"] = interrupted
@@ -619,7 +667,174 @@ def main_run(args) -> int:
     return hb.cmd_collect(args)
 
 
-def main() -> int:
+def new_run_dir(incident: dict, suffix: str) -> Path:
+    stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
+    run_dir = hb.RUNS / incident["id"] / f"{stamp}-hivers{suffix}"
+    run_dir.parent.mkdir(parents=True, exist_ok=True)
+    run_dir.mkdir(mode=0o700)
+    run_dir.chmod(0o700)
+    return run_dir
+
+
+def main_run(args) -> int:
+    judged = args.judged
+    name = "judged" if judged else "base"
+    playbook = PLAYBOOKS[name]
+    incident = tomllib.loads(args.incident.read_text())
+    enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
+    if args.dry_run:
+        return dry_run(incident, enabled, judged)
+    export(args.incident)
+    target = hb.export_dest(incident)
+    run_dir = new_run_dir(incident, "-judged" if judged else "")
+    shutil.copy(args.incident, run_dir / "incident.toml")
+    os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
+    return launch(
+        args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
+        values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, judged),
+        command=lambda var_file: [
+            "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
+            "--var-file", str(var_file), "--brief", brief_text(incident)],
+    )
+
+
+# --------------------------------------------------------------------------
+# Replay
+# --------------------------------------------------------------------------
+
+
+def replay_playbook(choice: str | None, parent_meta: dict) -> tuple[Path, str]:
+    """(playbook path, name): a PLAYBOOKS name, a path, or the parent's playbook."""
+    parent = parent_meta.get("playbook") or {}
+    if choice in PLAYBOOKS:
+        return PLAYBOOKS[choice], choice
+    path = Path(choice) if choice else HERE / parent["path"]
+    path = path.resolve()
+    named = next((n for n, p in PLAYBOOKS.items() if p.resolve() == path), None)
+    return path, named or parent["name"]
+
+
+def replay_command(parent: Path, phase: str, playbook: Path, var_file: Path,
+                   out: Path) -> list[str]:
+    return ["replay", str(parent / "hive"), "--from", phase, "--playbook", str(playbook),
+            "--var-file", str(var_file), "--out", str(out)]
+
+
+def adopt_replay(run_dir: Path) -> str | None:
+    """Move the run `hive replay` wrote under <run_dir>/replay-out to <run_dir>/hive;
+    why it could not, otherwise."""
+    out = run_dir / REPLAY_OUT
+    made = sorted(p for p in out.iterdir() if p.is_dir()) if out.is_dir() else []
+    if len(made) != 1:
+        return f"hive replay left {len(made)} run dirs in {out}, expected 1"
+    made[0].rename(run_dir / "hive")
+    out.rmdir()
+    return None
+
+
+def proof_phase(playbook: Path) -> str | None:
+    """Id of the first phase whose prompts ask for proof files."""
+    pb = tomllib.loads(playbook.read_text())
+    asks = {k for k, v in (pb.get("prompts") or {}).items()
+            if isinstance(v, str) and PROOFS.as_posix() in v}
+    for phase in pb.get("phases") or []:
+        used = {phase.get(k) for k in ("prompt", "host_prompt", "turn_prompt", "pending_prompt",
+                                       "judge_prompt")}
+        used |= set(phase.get("followups") or [])
+        used |= set((phase.get("role_extra") or {}).values())
+        used |= set((phase.get("role_prompts") or {}).values())
+        if used & asks:
+            return phase["id"]
+    return None
+
+
+def phase_ids(playbook: Path) -> list[str]:
+    ids = [p["id"] for p in tomllib.loads(playbook.read_text()).get("phases") or []]
+    return list(dict.fromkeys(ids))
+
+
+def restore_proofs(parent: Path, target: Path, playbook: Path, phase: str) -> dict:
+    """Copy the parent's proofs into the export when the checkpoint before `phase`
+    comes after the first proof-writing phase; say why not otherwise."""
+    src = parent / "proofs"
+    writer = proof_phase(playbook)
+    ids = phase_ids(playbook)
+    if writer is None or phase not in ids or ids.index(phase) <= ids.index(writer):
+        why = f"--from {phase} is not after {writer or 'any proof-writing phase'}"
+    elif not src.is_dir():
+        why = f"{src} does not exist"
+    else:
+        shutil.copytree(src, target / PROOFS, dirs_exist_ok=True)
+        return {"restored": sum(1 for p in src.rglob("*") if p.is_file())}
+    print(f"not restoring the parent's proofs: {why}", file=sys.stderr)
+    return {"restored": 0, "skipped": why}
+
+
+def current_incident(incident_id: str) -> Path:
+    path = HERE / "incidents" / f"{incident_id}.toml"
+    if not path.is_file():
+        raise SystemExit(f"no incidents/{incident_id}.toml to replay against")
+    return path
+
+
+def main_replay(args) -> int:
+    parent = args.run_dir.resolve()
+    parent_meta = json.loads((parent / "run.json").read_text())
+    incident_path = current_incident(parent_meta["incident"])
+    incident = tomllib.loads(incident_path.read_text())
+    if incident.get("held_out"):
+        print(f"refusing: {incident['id']} is held out and is never replayed", file=sys.stderr)
+        return 1
+    playbook, name = replay_playbook(args.playbook, parent_meta)
+    values = json.loads((parent / "vars.redacted.json").read_text())
+    args.port = urlparse(values["bridge_url"]).port
+    if args.dry_run:
+        out = Path("<new run dir>") / REPLAY_OUT
+        print(shlex.join([str(hive_bin()), *replay_command(parent, args.from_phase, playbook,
+                                                           Path("<var file>"), out)]))
+        return 0
+    bearer_file = parent / BEARER_FILE
+    if not bearer_file.is_file():
+        print(f"{parent} kept no {BEARER_FILE}: hive replay needs the parent's exact vars, "
+              "bridge bearer included", file=sys.stderr)
+        return 1
+    target = hb.export_dest(incident)
+    if Path(parent_meta["target"]) != target:
+        print(f"parent ran in {parent_meta['target']}, the incident now exports to {target}",
+              file=sys.stderr)
+        return 1
+    export(incident_path)
+    run_dir = new_run_dir(incident, f"-replay-{args.from_phase}")
+    shutil.copy(incident_path, run_dir / "incident.toml")
+    os.environ["AUDIT_MCP_BEARER"] = bearer_file.read_text()
+    return launch(
+        args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
+        values_for=lambda url, bearer: {**values, "bridge_url": url, "bridge_bearer": bearer},
+        command=lambda var_file: replay_command(parent, args.from_phase, playbook, var_file,
+                                                run_dir / REPLAY_OUT),
+        prepare=lambda: {"parent": str(parent), "from": args.from_phase,
+                         "proofs": restore_proofs(parent, target, playbook, args.from_phase)},
+        replayed=True,
+    )
+
+
+def replay_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="hive_rs.py replay",
+                                description="replay a hive-rs run from one phase on")
+    p.add_argument("run_dir", type=Path, help="the parent run directory")
+    p.add_argument("--from", dest="from_phase", required=True, help="first phase to play again")
+    p.add_argument("--playbook",
+                   help=f"{' or '.join(PLAYBOOKS)}, or a path; default: the parent's playbook")
+    p.add_argument("--grade-partial", action="store_true",
+                   help="grade a run that did not complete (interrupted or error)")
+    p.add_argument("--dry-run", action="store_true", help="print the hive command only")
+    return p
+
+
+def main(argv: list[str] | None = None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["replay"]:
+        return main_replay(replay_parser().parse_args(argv[1:]))
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("incident", type=Path)
     p.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -636,7 +851,7 @@ def main() -> int:
                    help="judged: authors appeal lowered or rejected claims to the judge seat")
     p.add_argument("--judge", action="store_true",
                    help="judged: the judge seat rules on every disputed claim before the report")
-    args = p.parse_args()
+    args = p.parse_args(argv)
     misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")

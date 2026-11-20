@@ -360,3 +360,89 @@ def test_judged_ledger_sound_entry_that_was_broken_is_not_sound(tmp_path):
     v2 = table(run)["V-2"]
     assert v2.stages["ledger"][0].section is None
     assert v2.status == "NOTICED_DROPPED"
+
+
+FEE_VECTOR = {"file": "ToyVault", "functions": ["_update", "_accrueFee"],
+              "mechanism_any": ["minted after"]}
+
+
+def test_noticed_needs_the_function_in_the_mechanism_sub_item():
+    keyword_only = (
+        "## CHECKED-SOUND math-S1 ToyVault.deposit | reads _accrueFee() first | Defeat failed: "
+        "(a) fee shares minted after the share calc (the mint is earlier); (b) stale totals."
+    )
+    assert funnel.matches(FEE_VECTOR, keyword_only)
+    assert not funnel.noticed(FEE_VECTOR, keyword_only)
+    sub_item = "ToyVault: (a) deposit is fine; (b) _update: fee shares minted after rewards."
+    assert funnel.noticed(FEE_VECTOR, sub_item)
+
+
+def test_noticed_without_functions_is_the_plain_match():
+    vector = {"file": "ToyVault", "mechanism_any": ["minted after"]}
+    for text in ("ToyVault: (a) fee shares minted after rewards", "nothing here"):
+        assert funnel.named_in_item(vector, text)
+        assert funnel.noticed(vector, text) == funnel.matches(vector, text)
+
+
+def test_noticed_counts_the_function_anywhere_in_an_unlettered_chunk():
+    prose = (
+        "## FOUND F2 ToyVault._update claims rewards. Steps: 1. claim. 2. transfer. "
+        "- Fee shares are minted after the rewards are claimed."
+    )
+    assert funnel.noticed(FEE_VECTOR, prose)
+
+
+def test_keyword_only_room_mention_is_not_noticed(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = (
+        "## CHECKED-SOUND users-S1 ToyVault.deposit | class 7 | Defeat failed: "
+        "(a) fee shares minted after the share calc; (b) ToyVault._update is unrelated here."
+    )
+    rows[5]["body"] = "Agreed."
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    v3 = table(run)["V-3"]
+    assert (v3.status, v3.lost_at) == ("MISS", "never surfaced")
+
+
+def write_judged_meta(run: Path, ok: int, checked: int, broken: int, cost: float) -> None:
+    (run / "run.json").write_text(json.dumps({
+        "total_cost_usd": cost,
+        "judging": {"evidence": {"ok": ok, "checked": checked},
+                    "falsify": {"held": 1, "broken": broken, "unclear": 0}},
+    }))
+
+
+def test_aggregate_counts_hits_losses_and_run_totals(tmp_path):
+    a = write_run(tmp_path, "python")
+    b = write_run(tmp_path, "rust")
+    (b / "toy-audit.html").write_text(
+        "<html><body><h2>F-1 — Medium — ToyVault.deposit has no slippage bound</h2>"
+        "File: ToyVault.sol deposit<h2>F-2 — High — unrelated</h2>Other.sol</body></html>"
+    )
+    write_judged_meta(a, 3, 4, 1, 2.5)
+    write_judged_meta(b, 1, 4, 0, 1.25)
+    agg = funnel.aggregate([a, b])
+    assert agg["bugs"]["toy V-1"] == {
+        "hit": 1, "n": 2, "lost_at": {"severity: report low < medium": 1}}
+    assert agg["bugs"]["toy V-4"]["lost_at"] == {"never surfaced": 2}
+    assert [r["unmatched"] for r in agg["runs"]] == [1, 1]
+    assert [r["findings"] for r in agg["runs"]] == [2, 2]
+    assert agg["totals"] == {"evidence_ok_pct": 50, "falsify_broken": 1, "unmatched": 2,
+                             "findings": 4, "cost_usd": 3.75}
+    text = funnel.render_aggregate(agg)
+    assert "| toy V-1 | 1/2 | severity: report low < medium x1 |" in text
+    assert "evidence ok 50%; falsify broken 1; unmatched >=Medium 2; findings 4; cost $3.75" in text
+
+
+def test_aggregate_cli_without_run_json(tmp_path):
+    run = write_run(tmp_path, "headless")
+    out = tmp_path / "agg"
+    done = subprocess.run(
+        [sys.executable, str(HERE / "funnel.py"), "--aggregate", str(run), "--out-dir", str(out)],
+        check=True, capture_output=True, text=True,
+    )
+    assert "| toy V-3 | 0/1 | never surfaced x1 |" in done.stdout
+    assert "evidence ok n/a; falsify broken -;" in done.stdout
+    assert json.loads((out / "aggregate.json").read_text())["totals"]["cost_usd"] is None
+    assert (out / "AGGREGATE.md").read_text() == done.stdout.removesuffix("\n")
