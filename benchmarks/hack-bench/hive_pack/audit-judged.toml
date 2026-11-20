@@ -60,7 +60,7 @@ card_files = ["cards/lead.md", "cards/evidence.md", "cards/severity.md"]
 
 [roles.host]
 model = "sonnet"
-card_file = "cards/host.md"
+card_files = ["cards/host.md", "cards/severity.md"]
 
 [roles.reviewer]
 mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
