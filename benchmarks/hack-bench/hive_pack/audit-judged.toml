@@ -166,9 +166,8 @@ room_post). Instead of a final message, post your notes to the room with room_po
 one claim per post, so that every claim can be followed by its label:
   - each FOUND and each LEAD as its own post (kind "post"), starting with "## FOUND"
     or "## LEADS", with `target` set to its label "{name}-F1", "{name}-F2", ... and
-    `rank` set to its severity by the severity rubric, exactly one of the words
-    Critical, High, Medium, Low or Informational (nothing else in `rank`), and the
-    rubric cell named in the post;
+    `rank` set to its severity by the severity card, exactly one of the words
+    Critical, High, Medium, Low or Informational (nothing else in `rank`);
   - then one post (kind "post", `target` "{name}-notes") with the sections
     ## FUNCTIONS, ## CHECKED-SOUND and ## NOT REACHED, every CHECKED-SOUND line
     starting with its own label "{name}-S1", "{name}-S2", ...
@@ -183,8 +182,8 @@ Before the room opens, finish your coverage. Look at the coverage table you buil
 marked sound without naming the exact sub-case you ran, work it now against the
 code. Then post an ADDENDUM with room_post: each new FOUND or LEAD as its own post
 (kind "post", the next free "{name}-F<n>" label as `target`, its severity by the
-severity rubric as `rank`, the rubric cell named in the post; one defect per post,
-so a different trigger, function or harm takes its own label),
+severity card as `rank`; one defect per post, so a different trigger, function or
+harm takes its own label),
 and one post (kind "post", `target` "{name}-notes") with corrected CHECKED-SOUND lines,
 each with the next free "{name}-S<n>" label, naming the sub-case run and the line read.
 Cells still not reached are listed as NOT REACHED, never as sound. Reply "done"."""
@@ -198,7 +197,7 @@ the claim's label, e.g. "<seat>-F2"):
   - kind "object" if the trigger, the guard analysis or the severity is wrong: cite
     the path:line and quote the line that breaks it (numbers may go with the
     quote, never instead of it), and set `rank` to the severity you think it
-    deserves by the severity rubric, naming the rubric cell;
+    deserves by the severity card;
   - kind "support" if it holds: add your own evidence, and say if you would rank it
     higher or lower and why.
 Also check their CHECKED-SOUND claims that touch your slice ("<seat>-S<n>" labels):
@@ -240,8 +239,8 @@ Rules:
   disagree, ask a third reviewer to settle it from the code;
 - send the prover only claims that survived cross-review (supported, or objections
   answered) and are rated High/Medium or contested on severity, plus at most 2
-  Low-ranked claims that move value or cross a configured limit, so their numbers
-  can be checked against the severity rubric;
+  Low-ranked claims that move value or break a documented invariant or cap, so
+  they get numbers;
 - name the claim (seat + seq + number) in every instruction;
 - "stop": true only when no objection is open, every High/Medium claim has been
   supported or proven, and the last round added nothing new.
@@ -255,12 +254,11 @@ room_post with `to` set to the seat you are replying to and `target` set to the
 label of the claim it is about: kind "answer" to answer an objection against you
 (defend with a cited path:line and its quoted line, numbers only alongside it; or
 concede with `concede`: true and say what changes), "object" to challenge a claim (cite and quote
-the line that breaks it, `rank` = the severity you propose by the severity rubric,
-naming the rubric cell), "support" to back one with your own evidence, "post" for a
-new finding (the next free "{name}-F<n>" label as `target`, its severity by the
-severity rubric as `rank`, naming the rubric cell; one defect per post, so a
-different trigger, function or harm takes its own label), "pass" if you have
-nothing. Then reply "done"."""
+the line that breaks it, `rank` = the severity you propose by the severity card),
+"support" to back one with your own evidence, "post" for a new finding (the next
+free "{name}-F<n>" label as `target`, its severity by the severity card as `rank`;
+one defect per post, so a different trigger, function or harm takes its own label),
+"pass" if you have nothing. Then reply "done"."""
 
 pending = """
 Open objections against you (answer each, kind "answer", `re` = its seq): seq {pending}
@@ -282,7 +280,7 @@ mocks; no mainnet fork); for any claim that would rank Critical/High, call
 verify_finding. Post each result to the room addressed to the claim's author: PASS or
 FAIL, the test name, whether it genuinely executed, the numbers it observed, the
 precedent echo. A claim you cannot reproduce is FAIL with the reason. After a PASS,
-state the severity rubric cell the measured numbers support."""
+state the severity card cell the measured numbers support."""
 
 ledger = """
 The discussion is closed. Call room_read with since=0 (page by page until it says END) and build the claims
@@ -306,11 +304,10 @@ Give each entry a status:
     write a tracked total, at most 12, weakest first (no sub-case named, no line
     quoted, or resting on convention); copy the claim as written into "claim" and
     give no severity (null).
-Severity is the one the supporters converged on, read against the severity rubric;
-an objection whose cited line does not check out lowers nothing. When "severity"
-differs from the author's first rank, "rubric" names the cell that decides it, e.g.
-"High impact x Medium likelihood". When a finding's first post has no rank, put the
-severity its author first stated in "initial_severity". "severity" and
+Severity is the one the supporters converged on; an objection whose cited line does
+not check out lowers nothing. When "severity" differs from the author's first rank,
+"rubric" names the severity card cell that decides it. When a finding's first post
+has no rank, put the severity its author first stated in "initial_severity". "severity" and
 "initial_severity" are exactly one of the words Critical, High, Medium, Low or
 Informational (or null). "author" is exactly one seat name, the seat that first
 posted the claim: one of {roster.reviewer}, prover or skeptic.
@@ -360,8 +357,8 @@ Read the cited lines yourself with read_file. For each appeal decide "keep" (the
 ledger stands), "restore" (back to the author's severity, lifting a rejection) or
 "other" (a severity you name). Rule only on evidence you checked, never on how many
 seats objected. A ruling that moves a claim needs a path:line and its exact line in
-backticks, and a "restore" or "other" ruling names its severity rubric cell in
-"evidence" (impact x likelihood, in plain words). Reply with ONLY a JSON object:
+backticks, and a "restore" or "other" ruling names its severity card cell in
+"evidence". Reply with ONLY a JSON object:
 {"rulings": [{"id": "<id>", "decision": "keep|restore|other",
   "rank": "<severity, for other>", "evidence": "<path:line `quoted line` and why>"}]}"""
 
@@ -382,8 +379,7 @@ judge = """
 Rule on these disputed ledger claims, each with its history:
 {entries}
 
-A "restore" or "other" ruling names its severity rubric cell in "evidence" (impact x
-likelihood, in plain words) next to the cited, quoted line.
+A "restore" or "other" ruling names its severity card cell in "evidence".
 
 Reply with ONLY a JSON object:
 {"rulings": [{"id": "<id>", "decision": "keep|restore|other",
