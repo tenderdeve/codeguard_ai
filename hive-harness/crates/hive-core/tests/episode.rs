@@ -1792,6 +1792,44 @@ async fn a_concession_to_an_evidenced_objection_lowers_the_rank() {
 }
 
 #[tokio::test]
+async fn under_quote_required_a_bare_line_does_not_carry_a_concession() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/cap.md"), "x\nthe cap is 30s\n").unwrap();
+    let toml = CLAIM_ROUNDS.replace(
+        "pile_on = true",
+        "pile_on = true\nverifiers = [\"form\", \"quote_exists\", \"quote_required\"]",
+    );
+    let mut pb = inline(&toml, dir.path());
+    fake_seats(
+        &mut pb,
+        dir.path(),
+        &claim_scripts("cap.md:2 shows it is fine"),
+    );
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(ledger[0]["rank"], "high");
+    assert_eq!(ledger[0]["marks"], json!(["conceded_without_evidence"]));
+    assert_eq!(ledger[0]["history"][1]["evidence_ok"], false);
+    assert_eq!(
+        ledger[0]["history"][1]["notes"],
+        json!(["quote_required: no checked quote"])
+    );
+}
+
+#[tokio::test]
 async fn the_rank_floor_turns_an_unverified_demotion_into_a_gap_and_a_fix() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
