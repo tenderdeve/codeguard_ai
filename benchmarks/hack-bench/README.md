@@ -86,19 +86,25 @@ calc" under a `deposit` entry does not notice a fee-minting bug in `_update`.
 A run dir the funnel cannot read leaves that column n/a, never the score.
 `funnel.py <run-dir> [--out-dir DIR]`
 writes FUNNEL.md/funnel.json: per vector, who raised it, who supported or objected, the
-severity at each stage, ledger proof status and where it was lost. Agent text is keyword
-matched like reports are, so a human confirms each mention from its excerpt.
+severity at each stage, ledger proof status and where it was lost, plus read_file and
+trace_calls counts per seat. Agent text is keyword matched like reports are, so a human
+confirms each mention from its excerpt. A vector nobody noticed is `NEAR` when a FOUND or
+LEADS chunk names one of its functions without its mechanism (lost at "near").
 
 ```bash
 python3 funnel.py --aggregate runs/<id>/<run> [runs/<id>/<run> ...] [--out-dir DIR]
 ```
 
-prints one row per run (hits, findings, unmatched Critical/High/Medium findings,
-evidence ok of checked, falsify broken, cost) and one per bug (`<incident> <vector>`:
-hit k/n and how often it was lost at each stage), then the totals: evidence ok %,
+prints one row per run (hits, surfaced, near, findings, unmatched Critical/High/Medium
+findings, evidence ok of checked, falsify broken, read_file/trace_calls, cost) and one per
+bug (`<incident> <vector>`: hit, surfaced and near k/n and how often it was lost at each
+stage), then per-seat tool counts and the totals: evidence ok %,
 falsify broken, unmatched, findings and cost. With `--out-dir` it also writes
 AGGREGATE.md and aggregate.json. Evidence and falsify counts come from the judged
-arm's `run.json.judging`; arm A runs show `-`.
+arm's `run.json.judging`; arm A runs show `-`. "Surfaced" is any status but MISS and
+NEAR (the vector was noticed somewhere), so a gain from surfaced to hit is a severity or
+reporting gain, and a gain from near or miss to surfaced is a detection gain; the grader
+is unchanged.
 
 Validated against known reports (see `evidence/m0-after.md`): the Oct-2026 single-seat
 baseline (audited HEAD) grades 3/3 on `resupply-2025-head`; run 5 grades 0/3.
@@ -215,7 +221,10 @@ HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
 ```
 
 `--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
-`--judge` adds the opus `judge` seat. Arm B runs the `quote_required` verifier: evidence
+`--judge` adds the opus `judge` seat. `--no-room` (judged only, not with `--skeptic`)
+drops cross-review, discussion and the prover seat: blind notes go straight to the
+ledger. The room is on by default and the default rendered prompts are unchanged;
+`hive_rs.py` derives `room_plain`/`room_skeptic` from it and `--skeptic`. Arm B runs the `quote_required` verifier: evidence
 passes only with a quote the harness found next to its `path:line`, so a bare
 `path:line` or `#seq` fails and "evidence ok" means "quoted and found".
 
@@ -234,7 +243,31 @@ What can be compared with what:
 | Python hive episode vs arm A | yes, within harness differences listed above | arm A is the port of the Python episode, same prompts and cards |
 | Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
 | arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
-| arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
+| arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat); `--no-room` only removes cross, discuss and the prover |
+| arm B vs hunt arm | yes, as two treatments | different team shape, cards and severity card; same rules, verifiers, ledger/report/check mechanics and refuter rules |
+
+### Hunt arm: `--hunt`
+
+`hive_pack/audit-hunt.toml` trades the room debate for depth. An opus mapper splits the
+scope into four units by entry-point flow and lists the trust boundaries (its reply is
+captured as `map`); four sonnet hunters each get `map.units.<seat>` and every checklist
+class, with three passes in one session: trace every entry point (reads, writes,
+external calls in order), attack (one post per defect), chase each own lead (repeat and
+accumulate, who controls the trigger, sibling shapes) and re-rank. An opus prover tests
+at most four Medium+ claims, then the mapper builds the ledger (severity = highest rank
+posted for the claim, `account_room` on) and the lead writes the report under the same
+floor and accounting check as arm B. No cross-review, discussion, falsify, appeal,
+judge, skeptic or facet hints. Severity follows `cards/severity-contest.md` (public
+Code4rena and Sherlock definitions) instead of `cards/severity.md`.
+
+```bash
+python3 hive_rs.py incidents/<id>.toml --hunt --dry-run
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --hunt
+```
+
+`--hunt` takes no `--judged`, `--skeptic` or `--coverage`. Runs land in
+`runs/<id>/<stamp>-hivers-hunt`. A fake-agent test checks that each hunter receives its
+own unit at run time.
 
 ### Replay from a phase
 
