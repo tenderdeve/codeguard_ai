@@ -500,7 +500,8 @@ def _stage_cell(ms: list[Mention], available: bool) -> str:
     return "; ".join(parts)
 
 
-def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: list[str]) -> str:
+def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: list[str],
+           tools: dict[str, dict[str, int]]) -> str:
     lines = [
         f"# Funnel — {name}",
         f"run: {run_dir}",
@@ -523,7 +524,7 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
             f"| {f.id} | {f.status} | {' | '.join(cells)} | {rep} | {first} | {f.lost_at or '-'} |"
         )
     lines.append("")
-    lines.append(f"read_file/trace_calls per seat: {tools_line(seat_tools(run_dir))}")
+    lines.append(f"read_file/trace_calls per seat: {tools_line(tools)}")
     lines.append("")
     lines.append(
         "Cells: seat[·sup/obj/ans]@seq severity (severity is the first one stated near the"
@@ -540,8 +541,8 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
     return "\n".join(lines) + "\n"
 
 
-def to_json(funnel: list[VectorFunnel], stages_here: list[str], tools: dict | None = None) -> dict:
-    return {"stages": stages_here, "vectors": [asdict(f) for f in funnel], "tools": tools or {}}
+def to_json(funnel: list[VectorFunnel], stages_here: list[str], tools: dict) -> dict:
+    return {"stages": stages_here, "vectors": [asdict(f) for f in funnel], "tools": tools}
 
 
 UNMATCHED_LEVELS = frozenset({"critical", "high", "medium"})
@@ -680,9 +681,9 @@ def main() -> int:
     funnel, stages_here = build(args.run_dir, incident, report)
     out = args.out_dir or args.run_dir
     out.mkdir(parents=True, exist_ok=True)
-    text = render(incident["name"], args.run_dir, funnel, stages_here)
-    (out / "FUNNEL.md").write_text(text)
     tools = seat_tools(args.run_dir)
+    text = render(incident["name"], args.run_dir, funnel, stages_here, tools)
+    (out / "FUNNEL.md").write_text(text)
     (out / "funnel.json").write_text(json.dumps(to_json(funnel, stages_here, tools), indent=2))
     print(text)
     return 0
