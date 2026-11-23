@@ -849,6 +849,15 @@ def test_arm_a_playbook_is_unchanged():
         "audit.toml is the control arm; change audit-judged.toml instead")
 
 
+def test_severity_card_keeps_evidence_quotes_and_rederives_rank():
+    text = " ".join((hive_rs.PACK / SEVERITY_CARD).read_text().split())
+    sentences = [s for s in re.split(r"(?<=[.;:])\s", text) if "backtick" in s]
+    assert sentences and all("cell" in s or "path:line" in s for s in sentences)
+    assert not any("without backticks or quotes" in s for s in sentences)
+    assert "quotes code in backticks after its path:line" in text
+    assert "keeps its cell" not in text and "never from the author's first rank" in text
+
+
 def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     base = tomllib.loads(hive_rs.PLAYBOOK.read_text())
     judged = tomllib.loads(JUDGED.read_text())
