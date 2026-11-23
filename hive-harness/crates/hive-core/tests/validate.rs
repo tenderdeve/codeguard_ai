@@ -761,3 +761,14 @@ fn the_judge_may_not_write_the_report_and_appeal_repairs_fit_both_scopes() {
         ["phases[1] (appeal): repair_prompt \"e\" uses {entries}, which is not defined"]
     );
 }
+
+#[test]
+fn catch_up_template_vars_are_checked() {
+    let phase = "[[phases]]\nkind = \"prompt\"\nseat = \"a\"\nprompt = \"p\"\n";
+    let ok = "[defaults]\ncatch_up = \"{name}: done {done_phases}; {ledger|none}\"\n";
+    assert!(errors(&format!("{ok}{phase}")).is_empty());
+    assert_eq!(
+        one(&format!("[defaults]\ncatch_up = \"see {{nope}}\"\n{phase}")),
+        "defaults.catch_up uses {nope}, which is not defined for every seat"
+    );
+}
