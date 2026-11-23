@@ -1463,6 +1463,7 @@ impl Episode<'_> {
                         rank: phase.broken_rank.clone(),
                         status: phase.broken_status.clone(),
                     },
+                    self.verifiers.has("quote_required"),
                 )
             };
             outcome.entry(result).or_default().push(entry_id.clone());

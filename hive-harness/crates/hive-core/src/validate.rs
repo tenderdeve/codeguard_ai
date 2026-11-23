@@ -167,6 +167,10 @@ fn check_rules(pb: &Playbook, out: &mut Validation) {
         ));
     }
     let quoting = rules.verifier_names().iter().any(|n| n == "quote_exists");
+    if !quoting && rules.verifiers.iter().any(|n| n == "quote_required") {
+        out.errors
+            .push("rules.verifiers: quote_required needs quote_exists".into());
+    }
     if !quoting && (rules.quote_window.is_some() || rules.quote_max_bytes.is_some()) {
         out.warnings.push(
             "rules: quote_window and quote_max_bytes only apply with the quote_exists verifier"

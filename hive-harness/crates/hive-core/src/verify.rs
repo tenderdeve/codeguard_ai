@@ -15,6 +15,9 @@
 //! A name without an extension (`Makefile:2`) is a reference only when that
 //! file exists in the workspace; `example.com:8080` is a host, not a file.
 //! - `location`: the text cites at least one `file:line`.
+//! - `quote_required` (with `quote_exists`): the text carries at least one
+//!   quote that `quote_exists` checked and found; a bare `file:line` or room
+//!   seq is not enough.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -28,7 +31,7 @@ use regex::Regex;
 pub const EVIDENCE: &str =
     r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
 
-pub const VERIFIERS: &[&str] = &["form", "quote_exists", "location"];
+pub const VERIFIERS: &[&str] = &["form", "quote_exists", "location", "quote_required"];
 pub const DEFAULT_WINDOW: usize = 3;
 pub const DEFAULT_MAX_BYTES: u64 = 1 << 20;
 /// Quotes shorter than this (non-space characters) are too common to check;
@@ -162,7 +165,7 @@ impl Verifiers {
         self.names.iter().all(|n| n == "form")
     }
 
-    fn has(&self, name: &str) -> bool {
+    pub fn has(&self, name: &str) -> bool {
         self.names.iter().any(|n| n == name)
     }
 
@@ -170,14 +173,15 @@ impl Verifiers {
     /// `quote_exists`, `cites` holds only what was checked and found.
     pub fn check(&self, text: &str) -> Verdict {
         let mut notes = Vec::new();
-        if !has_form(text) {
+        let form = has_form(text);
+        if !form {
             notes.push("form: no quote, file:line or room seq".to_string());
         }
         let mut files = Files::new();
         let refs = self.refs(text);
         for name in &self.names {
             match name.as_str() {
-                "form" | "quote_exists" => {}
+                "form" | "quote_exists" | "quote_required" => {}
                 "location" => {
                     if refs.is_empty() {
                         notes.push("location: no file:line cited".to_string());
@@ -186,13 +190,18 @@ impl Verifiers {
                 other => notes.push(format!("{other}: unknown verifier")),
             }
         }
-        let cites = if self.has("quote_exists") {
+        let checked = self.has("quote_exists");
+        let cites = if checked {
             let (found, missing) = self.quotes(text, &refs, &mut files);
             notes.extend(missing);
             found
         } else {
             cites(text)
         };
+        let quoted = checked && cites.iter().any(|c| c.starts_with('"'));
+        if form && self.has("quote_required") && !quoted {
+            notes.push("quote_required: no checked quote".to_string());
+        }
         Verdict {
             ok: notes.is_empty(),
             cites,
@@ -586,5 +595,54 @@ mod tests {
             !v.check("docs/design.md:10 `line 9\nthe retry cap is 99 seconds`")
                 .ok
         );
+    }
+
+    #[test]
+    fn quote_required_needs_a_checked_quote() {
+        let (_d, mut v) = workspace();
+        let bare = [
+            "docs/design.md:10 shows it is fine",
+            "C2 -> F-2 Low per #7",
+            "C4 -> REJECTED: docs/design.md:10",
+            "docs/design.md:10 `cap is`",
+        ];
+        for text in bare {
+            assert!(v.check(text).ok, "quote_exists alone: {text}");
+        }
+        v.names.push("quote_required".into());
+        for text in bare {
+            let verdict = v.check(text);
+            assert!(!verdict.ok, "{text}");
+            assert_eq!(
+                verdict.notes,
+                ["quote_required: no checked quote"],
+                "{text}"
+            );
+        }
+        assert!(
+            v.check("C2 -> F-2 Low per docs/design.md:10 `the retry cap is 30 seconds`")
+                .ok
+        );
+        let wrong = v.check("docs/design.md:10 `the retry cap is 10 seconds`");
+        assert!(!wrong.ok);
+        assert!(wrong.notes[0].starts_with("quote_exists:"), "{wrong:?}");
+        assert_eq!(wrong.notes[1], "quote_required: no checked quote");
+        assert!(
+            !v.check("see `docs/design.md:10`").ok,
+            "a quoted reference is no quote"
+        );
+    }
+
+    #[test]
+    fn quote_required_without_quote_exists_never_passes() {
+        let (_d, mut v) = workspace();
+        v.names = vec!["form".into(), "quote_required".into()];
+        assert_eq!(
+            v.check("trust me").notes,
+            ["form: no quote, file:line or room seq"],
+            "no evidence at all is a form failure only"
+        );
+        let verdict = v.check("docs/design.md:10 `the retry cap is 30 seconds`");
+        assert_eq!(verdict.notes, ["quote_required: no checked quote"]);
     }
 }

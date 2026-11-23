@@ -30,7 +30,7 @@ JSON examples need no escaping) and an ordered list of phases. Settings resolve
 | `discuss` | a host picks speakers each tick (JSON `next`/`instructions`/`stop`); seats with open objections are forced in and stop is refused while any are open; two bad host replies fall back to round robin | `Episode.discuss` |
 | `ledger` | a seat emits a JSON list under `key`; parsed with a raw-decode scan, entries checked for `required` fields and duplicate ids, sorted by `rank_field`/`rank_order`; one repair prompt if nothing parses | `LEDGER` |
 | `appeal` | ledger entries ranked below their author's claim or rejected (or `select`) go back to their author (or the first of `seat`/`seats`/`roles`) with `{entries}`; replies `{"appeals": [{id, rank, evidence}]}`; the `judge` seat gets `{appeals}` and replies `{"rulings": [{id, decision: keep\|restore\|other, rank, evidence}]}`; later prompts get `{appeals}` | — |
-| `falsify` | the `select`ed entries go to every selected seat except their author with `{entries}`; replies `{"results": [{id, outcome: broken\|held\|unclear, evidence}]}`; a break counts only with evidence that passes the verifiers, a hold only with at least `form` evidence; held entries are marked `survived_falsification`, broken ones `broken`, then `on_broken`: `flag` (default) leaves them, `lower` moves one rank down (or to `broken_rank` if that is lower; never up), `set` sets `broken_rank` (may raise) and/or `broken_status` | — |
+| `falsify` | the `select`ed entries go to every selected seat except their author with `{entries}`; replies `{"results": [{id, outcome: broken\|held\|unclear, evidence}]}`; a break counts only with evidence that passes the verifiers, a hold only with at least `form` evidence (under `quote_required`, evidence that passes the verifiers); held entries are marked `survived_falsification`, broken ones `broken`, then `on_broken`: `flag` (default) leaves them, `lower` moves one rank down (or to `broken_rank` if that is lower; never up), `set` sets `broken_rank` (may raise) and/or `broken_status` | — |
 | `judge` | one seat rules on every disputed entry (an objection or a rank change; or `select`) with `{entries}`, never on entries it wrote, and may not be the report writer; same rulings JSON; `apply = false` makes rulings advisory (recorded with `advisory: true`, ledger untouched); later prompts get `{rulings}` | — |
 | `report` | a seat writes the final artifact (`output`); `ledger_prompt` is appended when the ledger has entries | `LEAD_REPORT` + `LEDGER_RULE` |
 | `check` | every ledger id must appear in the report (after `section`); rejections need evidence; demotions below the ledger rank need evidence when `support_field` names `min_support`+ seats (any demotion under `rules.rank_floor`); one fix prompt on gaps. Evidence must pass the `[rules]` verifiers (default `form`: a quote in backticks or double quotes, a `file:line`, or a room seq `#N`/`seq N`; a bare number does not count) | `ledger_gaps` + `LEDGER_FIX` |
@@ -126,9 +126,9 @@ rank, "checked, nothing there" claims go untested, and the final writer can demo
 items without quoting anything. These knobs let a playbook counter it:
 
     [rules]
-    verifiers = ["form", "quote_exists"]   # default ["form"]; also "location"
-    quote_window = 3                       # quote_exists: lines either side
-    quote_max_bytes = 1048576              # quote_exists: largest file read
+    verifiers = ["form", "quote_exists", "quote_required"]  # default ["form"]; also "location"
+    quote_window = 3                                        # quote_exists: lines either side
+    quote_max_bytes = 1048576                               # quote_exists: largest file read
     pile_on = true
     max_objections_per_target = 2
     concession_needs_evidence = true
@@ -144,8 +144,11 @@ items without quoting anything. These knobs let a playbook counter it:
   checked nor cited. `Makefile:2`-style names count when that file exists;
   `example.com:8080` is a host. Under `quote_exists` only checked-and-found
   citations count as cites (and so as new evidence for pile-on). `location` needs at
-  least one `file:line`. Objections, appeals, rulings, falsification results and the
-  check phase's rejections and demotions all go through the same set.
+  least one `file:line`. `quote_required` (needs `quote_exists`) passes evidence only
+  when it carries at least one anchored quote that `quote_exists` checked and found;
+  a bare `file:line` or `#seq` fails with "no checked quote". Objections, appeals,
+  rulings, falsification results and the check phase's rejections and demotions all
+  go through the same set.
 - **Room**: `room_post` takes `target` (an item label, or `#seq` of the post that
   made it, resolved to that post's target), `rank` (claimed on a post, proposed on
   an object) and `concede` (on an answer). Every event records its `phase` and every

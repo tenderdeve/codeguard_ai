@@ -7,7 +7,7 @@ falsification round, an arbiter rules on every disputed item, and the
 result may not rank an item below the ledger without verified evidence.
 brief: Review the documents in this workspace: what is unclear, wrong or missing?
 workspace: <workspace>
-rules: verifiers=form,quote_exists quote_window=3 quote_max_bytes=1048576 pile_on max_objections_per_target=2 concession_needs_evidence rank_floor
+rules: verifiers=form,quote_exists,quote_required quote_window=3 quote_max_bytes=1048576 pile_on max_objections_per_target=2 concession_needs_evidence rank_floor
 
 seats:
   ada role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (246 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}

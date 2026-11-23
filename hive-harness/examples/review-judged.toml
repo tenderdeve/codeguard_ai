@@ -18,7 +18,7 @@ wrap_up_timeout = 300
 meta = { claudeCode = { options = { disallowedTools = ["Edit", "Write", "NotebookEdit"] } } }
 
 [rules]
-verifiers = ["form", "quote_exists"]
+verifiers = ["form", "quote_exists", "quote_required"]
 quote_window = 3
 pile_on = true
 max_objections_per_target = 2

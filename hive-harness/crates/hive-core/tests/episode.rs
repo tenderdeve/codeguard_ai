@@ -1792,6 +1792,44 @@ async fn a_concession_to_an_evidenced_objection_lowers_the_rank() {
 }
 
 #[tokio::test]
+async fn under_quote_required_a_bare_line_does_not_carry_a_concession() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(dir.path().join("workspace/cap.md"), "x\nthe cap is 30s\n").unwrap();
+    let toml = CLAIM_ROUNDS.replace(
+        "pile_on = true",
+        "pile_on = true\nverifiers = [\"form\", \"quote_exists\", \"quote_required\"]",
+    );
+    let mut pb = inline(&toml, dir.path());
+    fake_seats(
+        &mut pb,
+        dir.path(),
+        &claim_scripts("cap.md:2 shows it is fine"),
+    );
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let ledger: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("ledger.json")).unwrap())
+            .unwrap();
+    assert_eq!(ledger[0]["rank"], "high");
+    assert_eq!(ledger[0]["marks"], json!(["conceded_without_evidence"]));
+    assert_eq!(ledger[0]["history"][1]["evidence_ok"], false);
+    assert_eq!(
+        ledger[0]["history"][1]["notes"],
+        json!(["quote_required: no checked quote"])
+    );
+}
+
+#[tokio::test]
 async fn the_rank_floor_turns_an_unverified_demotion_into_a_gap_and_a_fix() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
@@ -2380,7 +2418,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
     std::fs::write(
         dir.path().join("workspace/design.md"),
         "# Design\nRetries: 3 attempts.\nTimeout: 10s per call.\n\
-         The retry section says timeouts are 30s.\nNo glossary.\n",
+         The retry section says timeouts are 30s.\nNo glossary is given.\n",
     )
     .unwrap();
     let mut pb = Playbook::load(examples_dir().join("review-judged.toml")).unwrap();
@@ -2431,7 +2469,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     blind,
                     posts(&[
-                        json!({"body": "BEN-1: design.md:5 `No glossary.`", "target": "BEN-1", "rank": "should"}),
+                        json!({"body": "BEN-1: design.md:5 `No glossary is given.`", "target": "BEN-1", "rank": "should"}),
                         json!({"body": "CLEAR: design.md:2 `Retries: 3 attempts.`", "target": "BEN-2"}),
                     ])
                 ),
@@ -2449,7 +2487,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     "These items you raised",
                     echo(
-                        r#"{"appeals": [{"id": "I2", "rank": "should", "evidence": "design.md:5 `No glossary.`"}]}"#
+                        r#"{"appeals": [{"id": "I2", "rank": "should", "evidence": "design.md:5 `No glossary is given.`"}]}"#
                     )
                 ),
                 rule(
@@ -2480,7 +2518,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                     "Try to break each",
                     echo(
                         r#"{"results": [
-                    {"id": "I1", "outcome": "held", "evidence": "design.md:4 still contradicts design.md:3"},
+                    {"id": "I1", "outcome": "held", "evidence": "design.md:4 `The retry section says timeouts are 30s.` still contradicts design.md:3"},
                     {"id": "I3", "outcome": "broken", "evidence": "design.md:3 `Timeout: 10s per call.` is not a retry rule"}]}"#
                     )
                 ),
@@ -2514,7 +2552,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                     {"id": "I1", "decision": "keep"},
                     {"id": "I2", "decision": "keep"},
                     {"id": "I3", "decision": "other", "rank": "could", "evidence": "design.md:3 `Timeout: 10s per call.`"},
-                    {"id": "I4", "decision": "other", "rank": "must", "evidence": "design.md:5 `No glossary.`"}]}"#
+                    {"id": "I4", "decision": "other", "rank": "must", "evidence": "design.md:5 `No glossary is given.`"}]}"#
                     )
                 ),
             ]),
@@ -2531,7 +2569,7 @@ async fn review_judged_example_runs_end_to_end_with_fake_seats() {
                 rule(
                     "does not account for",
                     echo(
-                        "ACCOUNTING\nI1 -> kept must\nI2 -> kept should\nI3 -> kept could\nI4 -> dropped: design.md:5 `No glossary.`"
+                        "ACCOUNTING\nI1 -> kept must\nI2 -> kept should\nI3 -> kept could\nI4 -> dropped: design.md:5 `No glossary is given.`"
                     )
                 ),
             ]),

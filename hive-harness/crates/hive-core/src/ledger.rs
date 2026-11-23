@@ -443,6 +443,34 @@ Hope that {helps}."#;
         );
     }
 
+    #[test]
+    fn quote_required_closes_bare_line_and_seq_demotions() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("notes.md"),
+            "a\nthe limit is 5 seconds\nc\n",
+        )
+        .unwrap();
+        let entries = vec![
+            json!({"id": "P1", "weight": "must"}),
+            json!({"id": "P2", "weight": "must"}),
+            json!({"id": "P3", "weight": "must"}),
+        ];
+        let report = "P1 -> kept could per #7\n\
+                      P2 -> dropped: notes.md:2\n\
+                      P3 -> kept could: notes.md:2 `the limit is 5 seconds`";
+        let mut check = floor_check(dir.path());
+        assert!(gaps(&entries, report, &spec(), &check).is_empty());
+        check.verifiers.names.push("quote_required".into());
+        assert_eq!(
+            gaps(&entries, report, &spec(), &check),
+            [
+                "P1 (ranked below the ledger's must floor without evidence that checks out: quote_required: no checked quote)",
+                "P2 (rejected without evidence that checks out: quote_required: no checked quote)",
+            ]
+        );
+    }
+
     fn floor_check(dir: &std::path::Path) -> CheckSpec {
         CheckSpec {
             reject_marker: Some("dropped".into()),

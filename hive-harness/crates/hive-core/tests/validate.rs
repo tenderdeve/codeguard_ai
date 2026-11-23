@@ -511,7 +511,7 @@ fn rules_reject_unknown_verifiers_and_out_of_range_knobs() {
     assert_eq!(
         errs,
         [
-            "rules.verifiers: unknown verifier \"vibes\"; expected one of form, quote_exists, location",
+            "rules.verifiers: unknown verifier \"vibes\"; expected one of form, quote_exists, location, quote_required",
             "rules.quote_window must be at most 200, got 500",
             "rules.quote_max_bytes must be between 1 and 67108864, got 0",
             "rules.max_objections_per_target must be at least 1",
@@ -519,6 +519,18 @@ fn rules_reject_unknown_verifiers_and_out_of_range_knobs() {
             "rules.concession_needs_evidence needs a ledger phase with a rank_field or status_field",
         ]
     );
+}
+
+#[test]
+fn quote_required_needs_quote_exists() {
+    assert_eq!(
+        errors(&format!(
+            "[rules]\nverifiers = [\"quote_required\"]\n{LEDGER}"
+        )),
+        ["rules.verifiers: quote_required needs quote_exists"]
+    );
+    let both = format!("[rules]\nverifiers = [\"quote_exists\", \"quote_required\"]\n{LEDGER}");
+    assert!(errors(&both).is_empty());
 }
 
 #[test]
