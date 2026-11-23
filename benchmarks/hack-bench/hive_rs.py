@@ -485,13 +485,16 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     playbook = dict(meta.get("playbook") or {})
     if (rs.get("playbook") or {}).get("sha256"):
         playbook["run_sha256"] = rs["playbook"]["sha256"]
+    total = rs.get("total_cost_usd") or 0
+    if "seed_cost_usd" in meta:
+        meta["cumulative_cost_usd"] = round(total, 2)
     meta.update(
         harness=harness,
         playbook=playbook,
         stop_reason=rs.get("stop_reason"),
         error=rs.get("error"),
         duration_minutes=round(duration / 60, 1) if duration is not None else None,
-        total_cost_usd=round(rs.get("total_cost_usd") or 0, 2),
+        total_cost_usd=round(total - (meta.get("seed_cost_usd") or 0), 2),
         num_turns=sum(s.get("turns") or 0 for s in seats.values()),
         per_seat={
             n: {k: s.get(k) for k in ("role", "model", "turns", "timeouts", "wrap_ups",
@@ -770,6 +773,31 @@ def restore_proofs(parent: Path, target: Path, playbook: Path, phase: str) -> di
     return {"restored": 0, "skipped": why}
 
 
+def seed_cost(parent: Path, playbook: Path, phase: str) -> float:
+    """Seat cost the parent's checkpoint before `phase` carries into a replay."""
+    ids = phase_ids(playbook)
+    done = ids.index(phase) if phase in ids else None
+    for path in sorted((parent / "hive" / "state").glob("*.json")):
+        cp = json.loads(path.read_text())
+        if cp.get("done") == done:
+            return round(sum(s.get("cost_usd") or 0 for s in (cp.get("seats") or {}).values()), 4)
+    return 0.0
+
+
+def playbook_changed(parent_sha: str | None, playbook: Path) -> bool | None:
+    """Whether `playbook` differs from the one the parent ran, warning when it does;
+    None when the parent recorded no sha."""
+    if not parent_sha:
+        return None
+    sha = sha256(playbook.read_bytes())
+    if sha == parent_sha:
+        return False
+    print(f"warning: replaying with playbook {playbook.name} sha256 {sha[:12]}, but the "
+          f"parent ran sha256 {parent_sha[:12]}: phases before --from came from the "
+          "parent's playbook", file=sys.stderr)
+    return True
+
+
 def current_incident(incident_id: str) -> Path:
     path = HERE / "incidents" / f"{incident_id}.toml"
     if not path.is_file():
@@ -786,6 +814,8 @@ def main_replay(args) -> int:
         print(f"refusing: {incident['id']} is held out and is never replayed", file=sys.stderr)
         return 1
     playbook, name = replay_playbook(args.playbook, parent_meta)
+    parent_sha = (parent_meta.get("playbook") or {}).get("sha256")
+    changed = playbook_changed(parent_sha, playbook)
     values = json.loads((parent / "vars.redacted.json").read_text())
     args.port = urlparse(values["bridge_url"]).port
     if args.dry_run:
@@ -813,6 +843,8 @@ def main_replay(args) -> int:
         command=lambda var_file: replay_command(parent, args.from_phase, playbook, var_file,
                                                 run_dir / REPLAY_OUT),
         prepare=lambda: {"parent": str(parent), "from": args.from_phase,
+                         "parent_playbook_sha256": parent_sha, "playbook_changed": changed,
+                         "seed_cost_usd": seed_cost(parent, playbook, args.from_phase),
                          "proofs": restore_proofs(parent, target, playbook, args.from_phase)},
         replayed=True,
     )

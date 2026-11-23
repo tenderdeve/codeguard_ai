@@ -680,7 +680,8 @@ def parent_run(root: Path, bearer: bool = True) -> Path:
     (parent / "vars.redacted.json").write_text(json.dumps(values))
     (parent / "run.json").write_text(json.dumps({
         "mode": "hive-rs", "target": str(root / "target"), "incident": "morpho-bpa-2026",
-        "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml"}}))
+        "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml",
+                     "sha256": "ee" * 32}}))
     if bearer:
         hive_rs.write_private(parent / hive_rs.BEARER_FILE, PARENT_BEARER)
     return parent
@@ -721,6 +722,21 @@ def test_replay_dry_run_prints_the_command_only(tmp_path, monkeypatch, capsys):
     assert not list((tmp_path / "runs" / "morpho-bpa-2026").glob("*-replay-*"))
 
 
+def test_replay_warns_when_the_playbook_changed_since_the_parent(tmp_path, monkeypatch, capsys):
+    parent = parent_run(tmp_path)
+    monkeypatch.setenv("HIVE_BIN", "/opt/hive")
+    meta = json.loads((parent / "run.json").read_text())
+    meta["playbook"]["sha256"] = hive_rs.sha256(JUDGED.read_bytes())
+    (parent / "run.json").write_text(json.dumps(meta))
+    assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
+    assert "warning" not in capsys.readouterr().err
+    parent = parent_run(tmp_path / "changed")
+    assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
+    err = capsys.readouterr().err
+    assert "warning" in err and "eeeeeeeeeeee" in err
+    assert hive_rs.playbook_changed(None, JUDGED) is None
+
+
 def test_replay_needs_the_parent_bearer(tmp_path, monkeypatch, capsys):
     parent = parent_run(tmp_path, bearer=False)
     monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
@@ -748,6 +764,8 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert stat.S_IMODE(run_dir.stat().st_mode) == 0o700
     meta = json.loads((run_dir / "run.json").read_text())
     assert (meta["parent"], meta["from"], meta["proofs"]) == (str(parent), "falsify", {"restored": 1})
+    assert (meta["parent_playbook_sha256"], meta["playbook_changed"]) == ("ee" * 32, True)
+    assert meta["seed_cost_usd"] == 0.0 and meta["cumulative_cost_usd"] == meta["total_cost_usd"]
     assert meta["playbook"]["name"] == "judged"
     assert meta["playbook"]["flags"] == ["falsify"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
@@ -774,6 +792,23 @@ def test_proofs_are_restored_only_after_the_first_proof_phase(tmp_path, capsys):
     assert not (target / hive_rs.PROOFS).exists()
     assert "not restoring" in capsys.readouterr().err
     assert hive_rs.restore_proofs(parent, target, JUDGED, "ledger") == {"restored": 1}
+
+
+def test_replay_cost_is_its_own_with_the_cumulative_kept(tmp_path):
+    parent = parent_run(tmp_path)
+    state = parent / "hive" / "state"
+    state.mkdir()
+    for done, costs in ((3, (0.75, 0.5)), (4, (2.0, 1.0))):
+        (state / f"0{done}-x.json").write_text(json.dumps(
+            {"done": done, "seats": {"a": {"cost_usd": costs[0]}, "b": {"cost_usd": costs[1]}}}))
+    seed = hive_rs.seed_cost(parent, JUDGED, "ledger")
+    assert hive_rs.phase_ids(JUDGED).index("ledger") == 3 and seed == 1.25
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    meta = hive_rs.map_run(run_dir, {"harness": {}, "parent": str(parent), "seed_cost_usd": seed})
+    assert (meta["total_cost_usd"], meta["cumulative_cost_usd"]) == (1.75, 3.0)
+    fresh = hive_rs.map_run(run_dir, {"harness": {}})
+    assert fresh["total_cost_usd"] == 3.0 and "cumulative_cost_usd" not in fresh
 
 
 def test_failed_preflight_restores_no_proofs(tmp_path):
@@ -814,6 +849,15 @@ def test_arm_a_playbook_is_unchanged():
         "audit.toml is the control arm; change audit-judged.toml instead")
 
 
+def test_severity_card_keeps_evidence_quotes_and_rederives_rank():
+    text = " ".join((hive_rs.PACK / SEVERITY_CARD).read_text().split())
+    sentences = [s for s in re.split(r"(?<=[.;:])\s", text) if "backtick" in s]
+    assert sentences and all("cell" in s or "path:line" in s for s in sentences)
+    assert not any("without backticks or quotes" in s for s in sentences)
+    assert "quotes code in backticks after its path:line" in text
+    assert "keeps its cell" not in text and "never from the author's first rank" in text
+
+
 def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     base = tomllib.loads(hive_rs.PLAYBOOK.read_text())
     judged = tomllib.loads(JUDGED.read_text())
@@ -825,8 +869,9 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
     for name, role in base["roles"].items():
         mine = dict(judged["roles"][name])
-        if "card_file" in role and name != "host":
-            assert mine.pop("card_files") == [role["card_file"], EVIDENCE_CARD, SEVERITY_CARD], name
+        if "card_file" in role:
+            extra = [SEVERITY_CARD] if name == "host" else [EVIDENCE_CARD, SEVERITY_CARD]
+            assert mine.pop("card_files") == [role["card_file"], *extra], name
             role = {k: v for k, v in role.items() if k != "card_file"}
         assert mine == role, name
     seats = [s for s in judged["seats"] if s["name"] != "judge"]
