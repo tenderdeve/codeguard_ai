@@ -223,8 +223,7 @@ HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
 `--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
 `--judge` adds the opus `judge` seat. `--no-room` (judged only, not with `--skeptic`)
 drops cross-review, discussion and the prover seat: blind notes go straight to the
-ledger. The room is on by default and the default rendered prompts are unchanged;
-`hive_rs.py` derives `room_plain`/`room_skeptic` from it and `--skeptic`. Arm B runs the `quote_required` verifier: evidence
+ledger. Arm B runs the `quote_required` verifier: evidence
 passes only with a quote the harness found next to its `path:line`, so a bare
 `path:line` or `#seq` fails and "evidence ok" means "quoted and found".
 
@@ -248,26 +247,17 @@ What can be compared with what:
 
 ### Hunt arm: `--hunt`
 
-`hive_pack/audit-hunt.toml` trades the room debate for depth. An opus mapper splits the
-scope into four units by entry-point flow and lists the trust boundaries (its reply is
-captured as `map`); four sonnet hunters each get `map.units.<seat>` and every checklist
-class, with three passes in one session: trace every entry point (reads, writes,
-external calls in order), attack (one post per defect), chase each own lead (repeat and
-accumulate, who controls the trigger, sibling shapes) and re-rank. An opus prover tests
-at most four Medium+ claims, then the mapper builds the ledger (severity = highest rank
-posted for the claim, `account_room` on) and the lead writes the report under the same
-floor and accounting check as arm B. No cross-review, discussion, falsify, appeal,
-judge, skeptic or facet hints. Severity follows `cards/severity-contest.md` (public
-Code4rena and Sherlock definitions) instead of `cards/severity.md`.
+`hive_pack/audit-hunt.toml`: an opus mapper splits the scope into four units by
+entry-point flow and lists trust boundaries; four sonnet hunters each get their unit
+(`map.units.<seat>`) and every checklist class, and trace, attack and chase it in one
+session; an opus prover tests at most four Medium+ claims; the ledger keeps the highest
+posted rank, and report and accounting work as in arm B. No cross-review, discussion,
+falsify, appeal, judge, skeptic or facets. Severity: `cards/severity-contest.md`.
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --hunt --dry-run
 HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --hunt
 ```
-
-`--hunt` takes no `--judged`, `--skeptic` or `--coverage`. Runs land in
-`runs/<id>/<stamp>-hivers-hunt`. A fake-agent test checks that each hunter receives its
-own unit at run time.
 
 ### Replay from a phase
 
