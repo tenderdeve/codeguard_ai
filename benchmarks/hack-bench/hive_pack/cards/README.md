@@ -70,12 +70,20 @@ text (MIT only); "ideas" means rewritten in our own words.
 | evidence.md | Numbers only alongside a cited, quoted line; overrides card wording that accepts numbers alone | F3 | own; follows the harness's `quote_required` verifier (judged arm only) |
 | evidence.md | Room labels `<seat>-F<n>` / `<seat>-S<n>` as `target`; repeats without a new cited line do not count | F2, F3 | own; matches the harness's `pile_on` / `max_objections_per_target` rules (judged arm only) |
 | judge.md | Rule on checked lines, never on objection count; `pile_on` and `evidence_ok: false` objections count for nothing; conceded-without-evidence keeps its severity | F3, F4 | own; mirrors lead.md calibration and the harness's appeal/judge phases (judged arm only) |
+| severity-contest.md | Code4rena High/Medium/QA definitions and centralization rules; Sherlock high/medium definitions, replayed-loss note, "likelihood is not considered", trusted-roles note; own rules: impact decides the level, no likelihood discount below Medium, repeated loss counts in total, later admin intervention does not mitigate a permissionless trigger, malicious trusted role out of scope, user input mistakes Low | F4 | docs.code4rena.com/competitions/severity-categorization / public docs / verbatim excerpts with attribution; docs.sherlock.xyz Criteria for Issue Validity IV, V / public docs / verbatim excerpts with attribution; rules 1-7 own (hunt arm only) |
+| hunter.md | Map before hunting; sequence tracing across entry points sharing state; push/pull per destination; attack every class and boundary; impact chase; no sound tables, "tried -> outcome" lines | F1, F5, F7 | own; 0xsimao_0xsimao-ai simao-method.md / no license / ideas only; pashov_skills senior-auditor-sop.md / MIT / ideas (hunt arm only) |
+| mapper.md | Entry points, units by flow balanced by reading effort, shared state between units, trust boundaries with what each external party can do | F5 | own (hunt arm only) |
 | severity.md | Impact x likelihood rubric; repeatable losses add up; a broken invariant or cap is rated by the loss it permits; user loss counts without attacker profit; trusted role lowers severity when honest, documented use avoids the harm; no cited impact and trigger caps at Medium; name the cell | F4 | own; generic severity categorization from public smart-contract contest judging criteria (impact x likelihood, loss vs freeze, trusted-role and external-condition assumptions), rewritten (judged arm only) |
 
 `evidence.md` and `judge.md` exist only here (no `hive/cards` counterpart) and are used
 only by `audit-judged.toml`: every judged seat that cites code (reviewers, prover,
 skeptic, lead, judge) gets `evidence.md` appended to its cards; the host does not.
 `severity.md` is also judged-only: every judged seat, the host included, gets it appended last.
+
+`hunter.md`, `mapper.md` and `severity-contest.md` are used only by `audit-hunt.toml`:
+hunters get `hunter.md`, the mapper `mapper.md`, and every hunt seat gets `evidence.md`
+and `severity-contest.md` (in place of `severity.md`). They carry generic method and
+public severity definitions only, no incident-specific hints.
 
 Not imported anywhere: pashov shared-rules "do not report admin-only / rounding dust",
 pashov judging "Do Not Report" and "when torn choose lower", ultrafuzz severity caps,
