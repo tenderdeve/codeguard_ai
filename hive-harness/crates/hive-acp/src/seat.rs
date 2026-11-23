@@ -309,6 +309,7 @@ pub struct Seat {
     next_id: AtomicU64,
     session_id: Option<String>,
     session: Value,
+    capabilities: Value,
     model: Option<String>,
     cancel_grace: Duration,
     kill_grace: Duration,
@@ -372,7 +373,7 @@ impl Seat {
                 errlog.log.line("stderr", &line);
             }
         });
-        let seat = Self {
+        let mut seat = Self {
             shared,
             child,
             pgid,
@@ -380,20 +381,26 @@ impl Seat {
             next_id: AtomicU64::new(0),
             session_id: None,
             session: Value::Null,
+            capabilities: Value::Null,
             model: None,
             cancel_grace: config.cancel_grace,
             kill_grace: config.kill_grace,
             startup_timeout: config.startup_timeout,
             tasks: vec![reader, writer, stderr_task],
         };
-        seat.startup_request(
-            "initialize",
-            json!({
-                "protocolVersion": 1,
-                "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
-            }),
-        )
-        .await?;
+        let init = seat
+            .startup_request(
+                "initialize",
+                json!({
+                    "protocolVersion": 1,
+                    "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false},
+                }),
+            )
+            .await?;
+        seat.capabilities = init
+            .get("agentCapabilities")
+            .cloned()
+            .unwrap_or(Value::Null);
         Ok(seat)
     }
 
@@ -420,6 +427,43 @@ impl Seat {
             self.switch_model(&hint).await?;
         }
         Ok(())
+    }
+
+    /// Reopens an earlier session with `session/load`; only for agents
+    /// that advertise `loadSession`. Updates the agent replays while loading
+    /// are not part of any turn.
+    pub async fn load_session(
+        &mut self,
+        session_id: &str,
+        options: SessionOptions,
+    ) -> Result<(), AcpError> {
+        if !self.can_load_session() {
+            return Err(self.protocol("the agent does not advertise loadSession"));
+        }
+        let mut params = json!({
+            "sessionId": session_id,
+            "cwd": options.cwd,
+            "mcpServers": options.mcp_servers,
+        });
+        if let Some(meta) = options.meta {
+            params["_meta"] = meta;
+        }
+        let session = self.startup_request("session/load", params).await?;
+        *lock(&self.shared.turn) = TurnState::default();
+        self.session_id = Some(session_id.to_string());
+        self.session = session;
+        if let Some(hint) = options.model_hint {
+            self.switch_model(&hint).await?;
+        }
+        Ok(())
+    }
+
+    /// True when `initialize` advertised `agentCapabilities.loadSession`.
+    pub fn can_load_session(&self) -> bool {
+        self.capabilities
+            .get("loadSession")
+            .and_then(Value::as_bool)
+            == Some(true)
     }
 
     pub fn name(&self) -> &str {
