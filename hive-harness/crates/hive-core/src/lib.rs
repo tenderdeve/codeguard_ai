@@ -2,6 +2,7 @@
 //! an ordered list of phases; [`run`] plays them against ACP agents that
 //! share one room.
 
+pub mod checkpoint;
 mod dryrun;
 mod episode;
 pub mod history;

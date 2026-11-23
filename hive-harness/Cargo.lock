@@ -586,6 +586,7 @@ dependencies = [
  "hive-acp",
  "hive-room",
  "libc",
+ "rand",
  "regex",
  "serde",
  "serde_json",
