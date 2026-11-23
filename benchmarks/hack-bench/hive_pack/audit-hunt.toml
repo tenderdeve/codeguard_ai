@@ -1,17 +1,9 @@
 schema = "hive.playbook/1"
 name = "audit-hunt"
 description = """
-A deep hunt instead of a room debate: a mapper splits the scope into code units by
-entry-point flow and lists the trust boundaries; one hunter per unit traces every
-entry point, attacks it with every checklist class and chases each lead to its worst
-reachable impact; a prover tests the strongest claims; the ledger keeps the highest
-rank posted for each claim and the report may not rank below it. Severity follows
-public contest definitions (cards/severity-contest.md). Evidence is checked against
-the code as in audit-judged.toml.
-
-Run-time values come from a private var file written by hive_rs.py --hunt:
-bridge_url, bridge_bearer and refute. The mapper's reply is captured as `map`;
-each hunter reads its unit from map.units.<seat>."""
+Mapper splits the scope into units; one hunter per unit traces, attacks and chases its
+leads; a prover tests the strongest claims; ledger, report and accounting as in
+audit-judged.toml. Vars from hive_rs.py --hunt; the mapper's reply is captured as map."""
 brief = "Audit the incident: a mapper splits the code into units, one hunter per unit traces and attacks it, a prover tests the strongest claims, then report."
 
 [rules]
@@ -129,9 +121,8 @@ order of calls with trace_calls. Do not hunt for defects and do not post to the 
    that several units reach is named in each of them.
 3. List the trust boundaries: every external system the scope calls (tokens, other
    protocols, contracts outside scope, privileged roles) and, for each, what it can
-   do to this code: revert, return wrong values, lose or withhold value, take value
-   from positions this code holds, change its own settings. Name the calls that
-   cross each boundary.
+   do to this code: revert, return wrong or stale values, reenter, change its own
+   settings. Name the calls that cross each boundary.
 
 Reply with ONLY a JSON object:
 {"units": {"hunt1": "<unit>", "hunt2": "<unit>", "hunt3": "<unit>", "hunt4": "<unit>"},
@@ -178,8 +169,7 @@ after its own path:line. For an attempt that held, write one line in your reply,
 
 chase = """
 Pass C, chase your own leads. For each FOUND and LEADS you posted:
-  - worst reachable impact: repeat it, loop it, let it accumulate across callers and
-    time, and give the total a party can reach;
+  - worst reachable impact, repeated as often as a party can;
   - who controls the trigger: any caller, any holder, a counterparty, an external
     system from the trust boundaries, normal operation, or only a trusted role;
   - the same shape in sibling functions and in code of other units that yours calls:
@@ -259,7 +249,10 @@ page until it says END) and read all of it. Proofs already written are under
 test/auditagent/proof-of-code/. You may write more proofs for strong candidates
 nobody proved.
 
-Now act as the final reviewer and write the report under these rules:
+Now act as the final reviewer and write the report under the rules below, read for
+this team: hunters owned code units, not checklist slices, and there was no
+cross-review; there are no CHECKED-SOUND claims, so skip that step and that section;
+rank by the severity card, which replaces the severity ladder in these rules.
 
 {refute}"""
 
