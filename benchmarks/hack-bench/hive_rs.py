@@ -577,8 +577,8 @@ def dry_run(incident: dict, enabled: set[str], arm: str = "base", room: bool = T
 def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path, name: str,
            values_for, command, prepare=dict, replayed: bool = False) -> int:
     """Bridge, var file, preflight, the hive process, cleanup, then map and grade.
-    `values_for(bridge_url, bearer)` builds the vars; `command(var_file)` the argv
-    after the hive binary; `prepare()` runs once preflight passed and returns
+    `values_for(bridge_url, bearer)` builds the vars; `command(var_file, brief)` the
+    argv after the hive binary; `prepare()` runs once preflight passed and returns
     run.json fields."""
     harness = harness_info()
     brief = brief_text(incident, name)
@@ -635,7 +635,8 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             }
             (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
             print(run_dir, flush=True)
-            proc = subprocess.Popen([harness["bin"], *command(var_file)], env=scrubbed_env())
+            proc = subprocess.Popen([harness["bin"], *command(var_file, brief)],
+                                    env=scrubbed_env())
             exit_code = proc.wait()
         except (KeyboardInterrupt, Stopped) as stop:
             interrupted = str(stop) or "SIGINT"
@@ -700,9 +701,9 @@ def main_run(args) -> int:
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
         values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, name, args.room),
-        command=lambda var_file: [
+        command=lambda var_file, brief: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
-            "--var-file", str(var_file), "--brief", brief_text(incident, name)],
+            "--var-file", str(var_file), "--brief", brief],
     )
 
 
@@ -845,7 +846,7 @@ def main_replay(args) -> int:
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
         values_for=lambda url, bearer: {**values, "bridge_url": url, "bridge_bearer": bearer},
-        command=lambda var_file: replay_command(parent, args.from_phase, playbook, var_file,
+        command=lambda var_file, _brief: replay_command(parent, args.from_phase, playbook, var_file,
                                                 run_dir / REPLAY_OUT),
         prepare=lambda: {"parent": str(parent), "from": args.from_phase,
                          "parent_playbook_sha256": parent_sha, "playbook_changed": changed,

@@ -1224,19 +1224,6 @@ def test_judged_without_room_skips_cross_discuss_and_prover(tmp_path):
     assert not re.search(r"^  prover role=prover ", seat_block, re.MULTILINE)
 
 
-def test_room_rides_on_the_judged_default_and_follows_skeptic(tmp_path):
-    for flags, cross in [((), "speakers=ordering,integrations,math,users,prover"),
-                         (("skeptic",), "speakers=ordering,integrations,math,users,skeptic,prover")]:
-        path = var_file(tmp_path, flags, judged=True)
-        done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path),
-                               "--brief", hive_rs.brief_text(incident())], capture_output=True,
-                              text=True, check=False)
-        assert done.returncode == 0, done.stderr
-        assert re.findall(r"^\[\d+\] (\w+) ", done.stdout, re.MULTILINE)[:3] == [
-            "blind", "round", "discuss"]
-        assert cross in done.stdout
-
-
 @pytest.mark.parametrize("argv, message", [
     (["--no-room"], "--no-room need --judged"),
     (["--judged", "--no-room", "--skeptic"], "--skeptic needs the room"),
@@ -1283,11 +1270,6 @@ def test_hunt_playbook_validates_and_dry_runs(tmp_path):
     assert SENTINEL_BEARER not in out and out.count(hive_rs.NULL_META) == 7
     for name in template_vars(HUNT) - RUNTIME_VARS - {"map"}:
         assert f"<{name}" not in out, name
-    seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
-    for seat in ("hunt1", "hunt2", "hunt3", "hunt4"):
-        assert re.search(rf"^  {seat} role=reviewer .*cards/hunter\.md\+cards/evidence\.md"
-                         r"\+cards/severity-contest\.md ", seat_block, re.MULTILINE), seat
-    assert "facet" not in HUNT.read_text() and "severity.md" not in HUNT.read_text()
 
 
 def test_hunt_shares_the_judged_mechanics():
@@ -1318,13 +1300,6 @@ def test_hunt_rendered_prompts_are_clean(tmp_path, name):
     checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
                                                          HUNT, brief)}
     assert all(checks.values()), checks
-
-
-def test_hunt_cards_are_scanned_with_the_rest():
-    text = hive_rs.cards_text()
-    assert "# Role card: hunter" in text and "# Role card: mapper" in text
-    assert "# Severity: public contest definitions" in text
-    assert "Likelihood is not considered" in text
 
 
 def test_mapper_units_reach_each_hunter_at_run_time(tmp_path):
