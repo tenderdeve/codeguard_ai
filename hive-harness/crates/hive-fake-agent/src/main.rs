@@ -17,6 +17,11 @@
 //! - `deaf`: ends the turn, then never reads stdin again.
 //! - `flood {count}`: sends `count` permission requests without reading stdin
 //!   until all are written, then replies with how many were answered.
+//! - `session`: replies `<session id> loaded=<true|false>`.
+//!
+//! With `HIVE_FAKE_LOAD_SESSION` set it advertises `loadSession`, names new
+//! sessions `fake-session-<pid>`, and answers `session/load` by adopting the
+//! given id after replaying one old message chunk.
 //!
 //! With `HIVE_FAKE_IGNORE=<method>` in its environment the agent never answers
 //! that method.
@@ -52,6 +57,7 @@ struct State {
     flood: Vec<oneshot::Receiver<Value>>,
     pause: Option<oneshot::Receiver<()>>,
     deaf: bool,
+    loaded: bool,
     rules: Vec<Rule>,
 }
 
@@ -221,6 +227,10 @@ async fn main() {
     writer.abort();
 }
 
+fn load_sessions() -> bool {
+    std::env::var_os("HIVE_FAKE_LOAD_SESSION").is_some()
+}
+
 fn handle(state: &Shared, out: &Out, message: Value) {
     let id = message.get("id").cloned();
     let Some(method) = message.get("method").and_then(Value::as_str) else {
@@ -238,12 +248,42 @@ fn handle(state: &Shared, out: &Out, message: Value) {
         return;
     }
     match (method, id) {
-        ("initialize", Some(id)) => out.reply(
-            &id,
-            json!({"protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}),
-        ),
+        ("initialize", Some(id)) => {
+            let capabilities = if load_sessions() {
+                json!({"loadSession": true})
+            } else {
+                json!({})
+            };
+            out.reply(
+                &id,
+                json!({"protocolVersion": 1, "agentCapabilities": capabilities, "authMethods": []}),
+            );
+        }
+        ("session/load", Some(id)) if load_sessions() => {
+            let session_id = params
+                .get("sessionId")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            {
+                let mut s = state.borrow_mut();
+                s.session_id = session_id.clone();
+                s.loaded = true;
+                s.mcp_servers = params
+                    .get("mcpServers")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+            }
+            out.text(&session_id, "replayed from an earlier session");
+            out.reply(&id, session_response(&session_id));
+        }
         ("session/new", Some(id)) => {
-            let session_id = "fake-session-1".to_string();
+            let session_id = if load_sessions() {
+                format!("fake-session-{}", std::process::id())
+            } else {
+                "fake-session-1".to_string()
+            };
             {
                 let mut s = state.borrow_mut();
                 s.session_id = session_id.clone();
@@ -469,6 +509,14 @@ async fn run_prompt(state: Shared, out: Out, id: Value, script: Value) {
             "end_turn"
         }
         "deaf" => "end_turn",
+        "session" => {
+            let line = {
+                let s = state.borrow();
+                format!("{} loaded={}", s.session_id, s.loaded)
+            };
+            out.text(&session_id, &line);
+            "end_turn"
+        }
         "flood" => {
             let waits = std::mem::take(&mut state.borrow_mut().flood);
             let mut answered = 0;
