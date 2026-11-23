@@ -16,17 +16,14 @@ passes and the post format; this card gives the method.
    what happens when they run in the other order, or with an external call between
    them?
 3. **Push and pull per destination.** For every place value can be sent (another
-   contract, a position, an account, an idle balance), write who can put value in,
-   who can take it out, by which path, and what each path checks. Value that can go
-   in by one path and has no path back out is stranded; a check present on one path
-   and missing on its mirror is a defect.
+   contract, a position, an account), write who can put value in, who can take it
+   out, by which path, and what each path checks.
 4. **Attack with every class.** Run each checklist class against your unit, against
-   each external call on the boundary list (what if it reverts, returns a wrong
-   value, loses value, calls back), and against each guard (what is it measured on,
-   who can move that quantity, what still gets through).
-5. **Chase the impact.** For every defect: what happens when it repeats, loops or
-   accumulates across callers and time; who controls the trigger; where else the
-   same shape appears. Rank on the total a party can reach, not on one call.
+   each external call on the boundary list (what if it reverts, returns a wrong or
+   stale value, reenters), and against each guard: what is it measured on, and what
+   still gets through?
+5. **Chase the impact.** For every defect: the worst outcome it reaches when repeated,
+   who controls the trigger, and where else the same shape appears.
 
 ## Output discipline
 
@@ -34,13 +31,10 @@ passes and the post format; this card gives the method.
   party who loses; LEADS says what would confirm it.
 - No tables of sound functions and no coverage bookkeeping. An attempt that held is
   one line in your reply: "tried <attempt> -> <outcome at path:line>".
-- Rank by the severity card. A trusted role, a standard interface or a common
-  convention does not lower a rank when a user or outsider loses value.
+- Rank by the severity card.
 
 ## Rationalizations to reject
 
 - "By design", "standard", "admin only", "unlikely", "intended": none is a check.
-- "The guard is there": what is it measured on, and what gets through?
-- "One call loses little": what does the loop reach?
 
 <!-- Own: hunt arm of the hive-rs playbook; generic method (system map, sequence tracing, push/pull per destination, impact chase). Ideas only: 0xsimao_0xsimao-ai simao-method.md (plain-language model, saturation; no license); pashov_skills senior-auditor-sop.md (MIT; forward and backward reading). -->

@@ -20,9 +20,8 @@ nobody reads with the right question.
    who writes it. These are where one unit's assumptions meet another's writes.
 5. **Trust boundaries.** For every external system the code calls or is called by
    (tokens, other protocols, contracts outside scope, privileged roles), write what
-   that party can do to this code: revert, return wrong or stale values, lose or
-   withhold value, take value from positions this code holds, change its own
-   settings, call back in. Name the calls that cross the boundary, and whether the
+   that party can do to this code: revert, return wrong or stale values, reenter,
+   change its own settings. Name the calls that cross the boundary, and whether the
    code checks what comes back.
 
 ## Output discipline
