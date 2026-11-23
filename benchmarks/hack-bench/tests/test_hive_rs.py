@@ -680,7 +680,8 @@ def parent_run(root: Path, bearer: bool = True) -> Path:
     (parent / "vars.redacted.json").write_text(json.dumps(values))
     (parent / "run.json").write_text(json.dumps({
         "mode": "hive-rs", "target": str(root / "target"), "incident": "morpho-bpa-2026",
-        "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml"}}))
+        "playbook": {"name": "judged", "path": "hive_pack/audit-judged.toml",
+                     "sha256": "ee" * 32}}))
     if bearer:
         hive_rs.write_private(parent / hive_rs.BEARER_FILE, PARENT_BEARER)
     return parent
@@ -721,6 +722,21 @@ def test_replay_dry_run_prints_the_command_only(tmp_path, monkeypatch, capsys):
     assert not list((tmp_path / "runs" / "morpho-bpa-2026").glob("*-replay-*"))
 
 
+def test_replay_warns_when_the_playbook_changed_since_the_parent(tmp_path, monkeypatch, capsys):
+    parent = parent_run(tmp_path)
+    monkeypatch.setenv("HIVE_BIN", "/opt/hive")
+    meta = json.loads((parent / "run.json").read_text())
+    meta["playbook"]["sha256"] = hive_rs.sha256(JUDGED.read_bytes())
+    (parent / "run.json").write_text(json.dumps(meta))
+    assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
+    assert "warning" not in capsys.readouterr().err
+    parent = parent_run(tmp_path / "changed")
+    assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
+    err = capsys.readouterr().err
+    assert "warning" in err and "eeeeeeeeeeee" in err
+    assert hive_rs.playbook_changed(None, JUDGED) is None
+
+
 def test_replay_needs_the_parent_bearer(tmp_path, monkeypatch, capsys):
     parent = parent_run(tmp_path, bearer=False)
     monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
@@ -748,6 +764,8 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert stat.S_IMODE(run_dir.stat().st_mode) == 0o700
     meta = json.loads((run_dir / "run.json").read_text())
     assert (meta["parent"], meta["from"], meta["proofs"]) == (str(parent), "falsify", {"restored": 1})
+    assert (meta["parent_playbook_sha256"], meta["playbook_changed"]) == ("ee" * 32, True)
+    assert meta["seed_cost_usd"] == 0.0 and meta["cumulative_cost_usd"] == meta["total_cost_usd"]
     assert meta["playbook"]["name"] == "judged"
     assert meta["playbook"]["flags"] == ["falsify"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"

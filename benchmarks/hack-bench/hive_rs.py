@@ -784,6 +784,20 @@ def seed_cost(parent: Path, playbook: Path, phase: str) -> float:
     return 0.0
 
 
+def playbook_changed(parent_sha: str | None, playbook: Path) -> bool | None:
+    """Whether `playbook` differs from the one the parent ran, warning when it does;
+    None when the parent recorded no sha."""
+    if not parent_sha:
+        return None
+    sha = sha256(playbook.read_bytes())
+    if sha == parent_sha:
+        return False
+    print(f"warning: replaying with playbook {playbook.name} sha256 {sha[:12]}, but the "
+          f"parent ran sha256 {parent_sha[:12]}: phases before --from came from the "
+          "parent's playbook", file=sys.stderr)
+    return True
+
+
 def current_incident(incident_id: str) -> Path:
     path = HERE / "incidents" / f"{incident_id}.toml"
     if not path.is_file():
@@ -800,6 +814,8 @@ def main_replay(args) -> int:
         print(f"refusing: {incident['id']} is held out and is never replayed", file=sys.stderr)
         return 1
     playbook, name = replay_playbook(args.playbook, parent_meta)
+    parent_sha = (parent_meta.get("playbook") or {}).get("sha256")
+    changed = playbook_changed(parent_sha, playbook)
     values = json.loads((parent / "vars.redacted.json").read_text())
     args.port = urlparse(values["bridge_url"]).port
     if args.dry_run:
@@ -827,6 +843,7 @@ def main_replay(args) -> int:
         command=lambda var_file: replay_command(parent, args.from_phase, playbook, var_file,
                                                 run_dir / REPLAY_OUT),
         prepare=lambda: {"parent": str(parent), "from": args.from_phase,
+                         "parent_playbook_sha256": parent_sha, "playbook_changed": changed,
                          "seed_cost_usd": seed_cost(parent, playbook, args.from_phase),
                          "proofs": restore_proofs(parent, target, playbook, args.from_phase)},
         replayed=True,
