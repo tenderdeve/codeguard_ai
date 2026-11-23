@@ -424,14 +424,15 @@ def test_aggregate_counts_hits_losses_and_run_totals(tmp_path):
     write_judged_meta(b, 1, 4, 0, 1.25)
     agg = funnel.aggregate([a, b])
     assert agg["bugs"]["toy V-1"] == {
-        "hit": 1, "n": 2, "lost_at": {"severity: report low < medium": 1}}
+        "hit": 1, "surfaced": 2, "near": 0, "n": 2,
+        "lost_at": {"severity: report low < medium": 1}}
     assert agg["bugs"]["toy V-4"]["lost_at"] == {"never surfaced": 2}
     assert [r["unmatched"] for r in agg["runs"]] == [1, 1]
     assert [r["findings"] for r in agg["runs"]] == [2, 2]
     assert agg["totals"] == {"evidence_ok_pct": 50, "falsify_broken": 1, "unmatched": 2,
                              "findings": 4, "cost_usd": 3.75}
     text = funnel.render_aggregate(agg)
-    assert "| toy V-1 | 1/2 | severity: report low < medium x1 |" in text
+    assert "| toy V-1 | 1/2 | 2/2 | 0/2 | severity: report low < medium x1 |" in text
     assert "evidence ok 50%; falsify broken 1; unmatched >=Medium 2; findings 4; cost $3.75" in text
 
 
@@ -442,7 +443,65 @@ def test_aggregate_cli_without_run_json(tmp_path):
         [sys.executable, str(HERE / "funnel.py"), "--aggregate", str(run), "--out-dir", str(out)],
         check=True, capture_output=True, text=True,
     )
-    assert "| toy V-3 | 0/1 | never surfaced x1 |" in done.stdout
+    assert "| toy V-3 | 0/1 | 0/1 | 0/1 | never surfaced x1 |" in done.stdout
     assert "evidence ok n/a; falsify broken -;" in done.stdout
     assert json.loads((out / "aggregate.json").read_text())["totals"]["cost_usd"] is None
     assert (out / "AGGREGATE.md").read_text() == done.stdout.removesuffix("\n")
+
+
+def test_function_named_in_a_finding_without_the_mechanism_is_near(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = (
+        "## FOUND users-F1: ToyVault.withdraw sends the caller more than its share (Medium)\n"
+        "File: ToyVault.sol\n"
+    )
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    t = table(run)
+    v4 = t["V-4"]
+    assert (v4.status, v4.lost_at) == ("NEAR", "near (function named, mechanism not)")
+    assert [(m.seat, m.source, m.severity) for m in v4.near] == [("users", "room#4", "medium")]
+    assert t["V-3"].status == "NOTICED_DROPPED"
+    assert t["V-1"].near == []
+
+
+def test_function_named_only_in_checked_sound_is_not_near(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = "## CHECKED-SOUND users-S1 ToyVault.withdraw | class 5 | holds"
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    assert table(run)["V-4"].status == "MISS"
+
+
+def test_near_reads_hive_md_without_a_room(tmp_path):
+    run = tmp_path / "notes"
+    run.mkdir()
+    (run / "incident.toml").write_text(INCIDENT)
+    (run / "hive.md").write_text(
+        "### Reviewer: math\n\n## LEADS\n- **ToyVault.withdraw** may round the wrong way\n")
+    (run / "report.md").write_text(REPORT_MD)
+    v4 = table(run)["V-4"]
+    assert v4.status == "NEAR" and v4.near[0].seat == "math"
+
+
+def acp_tool_call(name: str) -> str:
+    return json.dumps({"params": {"update": {"sessionUpdate": "tool_call",
+                                             "_meta": {"claudeCode": {"toolName": name}}}}})
+
+
+def test_tool_counts_per_seat_and_near_in_the_aggregate(tmp_path):
+    run = write_run(tmp_path, "python")
+    rows = room_rows(False)
+    rows[3]["body"] = "## FOUND users-F1: ToyVault.withdraw sends too much\nFile: ToyVault.sol"
+    (run / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows))
+    (run / "transcript-hunt1.jsonl").write_text("\n".join(
+        [acp_tool_call("mcp__codeguard__read_file")] * 3
+        + [acp_tool_call("mcp__codeguard__trace_calls"), acp_tool_call("mcp__room__room_post"),
+           "not json"]))
+    assert funnel.seat_tools(run) == {"hunt1": {"read_file": 3, "trace_calls": 1}}
+    agg = funnel.aggregate([run])
+    assert agg["bugs"]["toy V-4"]["near"] == 1
+    assert agg["bugs"]["toy V-4"]["surfaced"] == 0
+    text = funnel.render_aggregate(agg)
+    assert "| 0/4 | 3/4 | 1/4 | 2 | 1 | - | - | 3/1 | - |" in text
+    assert "hunt1 3/1" in text

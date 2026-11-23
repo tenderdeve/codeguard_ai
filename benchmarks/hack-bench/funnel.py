@@ -12,10 +12,13 @@ hive/ subdir; a run with none of them (headless, desk) has a report stage only.
 A mention is a finding-sized chunk of agent text that names the vector's file
 and mechanism near one of its functions, the same test the report grader
 applies, with the function named in the same chunk (or in the lettered
-sub-item the mechanism sits in). Writes FUNNEL.md and funnel.json to --out-dir
-(default: the run dir). --aggregate prints, per bug, hit k/n and where it was
-lost, and per run the findings, unmatched >=Medium findings, evidence ok,
-falsify broken and cost; with --out-dir it also writes AGGREGATE.md and
+sub-item the mechanism sits in). A vector nobody noticed is NEAR when a FOUND or
+LEADS chunk names one of its functions without its mechanism. Writes FUNNEL.md and
+funnel.json to --out-dir (default: the run dir), with read_file and trace_calls
+counts per seat. --aggregate prints, per bug, hit, surfaced (noticed at any stage,
+so a surfaced miss is a severity or reporting loss) and near k/n and where it was
+lost, and per run the findings, unmatched >=Medium findings, evidence ok, falsify
+broken, tool calls and cost; with --out-dir it also writes AGGREGATE.md and
 aggregate.json.
 """
 
@@ -44,6 +47,9 @@ SKIP_SECTIONS = ("FUNCTIONS",)
 CAP_SEVERITY = re.compile(r"\b(?=(?:Critical|High|Medium|Low|Informational)\b)")
 BLIND_DONE = re.compile(r"^Blind round complete", re.I)
 SUB_ITEM = re.compile(r"(?:(?<=\s)|^)(?:\([a-z]\)|[a-z][.)])\s")
+FINDING_SECTIONS = ("FOUND", "LEAD")
+TRACKED_TOOLS = ("read_file", "trace_calls")
+DETECTED = frozenset({"HIT", "BELOW_SEVERITY", "NOTICED_DROPPED", "JUDGED_SOUND"})
 
 
 @dataclass
@@ -71,6 +77,7 @@ class VectorFunnel:
     lost_at: str | None
     stages: dict[str, list[Mention]]
     report: dict
+    near: list[Mention] = field(default_factory=list)
 
 
 def _find(run_dir: Path, name: str) -> Path | None:
@@ -157,13 +164,19 @@ def item_bounds(text: str, at: int) -> tuple[int, int]:
     return start, min((s for s in starts if s > at), default=len(text))
 
 
+def function_pattern(vector: dict) -> re.Pattern | None:
+    names = "|".join(re.escape(f) for f in vector.get("functions", []))
+    if not names:
+        return None
+    return re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
+
+
 def named_in_item(vector: dict, text: str) -> bool:
     """A mechanism phrase whose chunk, or lettered sub-item when it sits in one,
     names one of the vector's functions; any chunk when the vector lists none."""
-    names = "|".join(re.escape(f) for f in vector.get("functions", []))
-    if not names:
+    fn = function_pattern(vector)
+    if fn is None:
         return True
-    fn = re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
     return any(
         fn.search(text[slice(*item_bounds(text, at))])
         for at in grade.mechanism_offsets(vector, text)
@@ -218,6 +231,31 @@ def room_stage_mentions(vector: dict, room: list[dict]) -> list[Mention]:
                 )
             )
             break
+    return out
+
+
+def near_mentions(vector: dict, room: list[dict], notes: str) -> list[Mention]:
+    """FOUND or LEADS chunks that name one of the vector's functions without its
+    mechanism: one per room post, or per reviewer in notes without a room."""
+    fn = function_pattern(vector)
+    if fn is None:
+        return []
+    posts = [(f"room#{r['seq']}", r["seat"], r["body"]) for r in room if r["kind"] == "post"]
+    if not room:
+        posts = [
+            ("hive.md", head.group(1) if head else None, part)
+            for part in re.split(r"(?m)^(?=\s*#{1,6}\s*Reviewer:)", notes)
+            if part.strip()
+            for head in [REVIEWER.match(part.splitlines()[0])]
+        ]
+    out = []
+    for source, seat, body in posts:
+        for section, text in chunks(body):
+            if (section or "").upper().startswith(FINDING_SECTIONS) and fn.search(text) \
+                    and not noticed(vector, text):
+                out.append(Mention("near", source, seat, "near", chunk_severity(text), section,
+                                   text[:200]))
+                break
     return out
 
 
@@ -325,16 +363,20 @@ def _judged_sound(m: Mention) -> bool:
     return bool(m.section and "SOUND" in m.section.upper())
 
 
-def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False) -> str:
+def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False,
+           near: bool = False) -> str:
     """The verdict; for a MISS, JUDGED_SOUND when the agents only ever cleared
     the vector (CHECKED-SOUND), NOTICED_DROPPED when they or the report
-    discussed it otherwise, MISS when nobody did."""
+    discussed it otherwise, NEAR when only a finding or lead named its function,
+    MISS when nobody did."""
     if verdict != "MISS":
         return verdict
     seen = [m for ms in mentions.values() for m in ms]
     if seen and not dropped and all(_judged_sound(m) for m in seen):
         return "JUDGED_SOUND"
-    return "NOTICED_DROPPED" if dropped or seen else "MISS"
+    if dropped or seen:
+        return "NOTICED_DROPPED"
+    return "NEAR" if near else "MISS"
 
 
 def build(
@@ -346,12 +388,15 @@ def build(
     results = {r.id: r for r in grade.grade_all(vectors, blocks)}
     mentions = collect_mentions(run_dir, vectors)
     room = load_room(run_dir)
+    notes_path = _find(run_dir, "hive.md")
+    notes = notes_path.read_text(encoding="utf-8", errors="replace") if notes_path else ""
     stages_here = available_stages(run_dir, room, load_ledger(run_dir), report)
     out = []
     for v in vectors:
         r = results[v["id"]]
         per = mentions[v["id"]]
         dropped = grade.unreported_mentions(v, text, blocks) if r.verdict == "MISS" else []
+        near = near_mentions(v, room, notes)
         present = [s for s in STAGES[:3] if per[s]] + (["report"] if r.verdict != "MISS" else [])
         first = present[0] if present else None
         raised = next((m.seat for s in STAGES[:3] for m in per[s]), None)
@@ -363,7 +408,7 @@ def build(
         elif dropped:
             lost = "report (discussed outside any finding)"
         elif not present:
-            lost = "never surfaced"
+            lost = "near (function named, mechanism not)" if near else "never surfaced"
         elif all(_judged_sound(m) for s in STAGES[:3] for m in per[s]):
             lost = f"{present[0]} (judged sound)"
         else:
@@ -373,7 +418,7 @@ def build(
             VectorFunnel(
                 id=v["id"],
                 title=v["title"],
-                status=status(r.verdict, per, bool(dropped)),
+                status=status(r.verdict, per, bool(dropped), bool(near)),
                 min_severity=v["min_severity"],
                 first_stage=first,
                 raised_by=raised,
@@ -387,9 +432,50 @@ def build(
                     "excerpt": r.excerpt,
                     "dropped": dropped,
                 },
+                near=near,
             )
         )
     return out, stages_here
+
+
+def tool_calls(acp_log: Path) -> dict[str, int]:
+    """Tool calls per tool name from an ACP frame log."""
+    calls: dict[str, int] = {}
+    for line in acp_log.read_text(errors="replace").splitlines():
+        try:
+            update = json.loads(line).get("params", {}).get("update", {})
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(update, dict) or update.get("sessionUpdate") != "tool_call":
+            continue
+        name = (
+            ((update.get("_meta") or {}).get("claudeCode") or {}).get("toolName")
+            or update.get("title")
+            or update.get("kind")
+            or "tool"
+        )
+        calls[name] = calls.get(name, 0) + 1
+    return calls
+
+
+def seat_tools(run_dir: Path) -> dict[str, dict[str, int]]:
+    """read_file and trace_calls counts per seat, from the seats' ACP logs."""
+    logs = sorted(run_dir.glob("transcript-*.jsonl")) or sorted(run_dir.glob("hive/acp-*.jsonl"))
+    out = {}
+    for log in logs:
+        seat = log.stem.removeprefix("transcript-").removeprefix("acp-")
+        calls = tool_calls(log)
+        out[seat] = {
+            tool: sum(n for name, n in calls.items() if name.split("__")[-1] == tool)
+            for tool in TRACKED_TOOLS
+        }
+    return out
+
+
+def tools_line(tools: dict[str, dict[str, int]]) -> str:
+    return ", ".join(
+        f"{seat} {c['read_file']}/{c['trace_calls']}" for seat, c in tools.items()
+    ) or "none"
 
 
 def _stage_cell(ms: list[Mention], available: bool) -> str:
@@ -437,6 +523,8 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
             f"| {f.id} | {f.status} | {' | '.join(cells)} | {rep} | {first} | {f.lost_at or '-'} |"
         )
     lines.append("")
+    lines.append(f"read_file/trace_calls per seat: {tools_line(seat_tools(run_dir))}")
+    lines.append("")
     lines.append(
         "Cells: seat[·sup/obj/ans]@seq severity (severity is the first one stated near the"
     )
@@ -447,11 +535,13 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
         for s in STAGES[:3]:
             for m in f.stages[s]:
                 lines.append(f"- {f.id} {m.source} ({m.seat}, {m.section or m.kind}): {m.excerpt}")
+        for m in f.near if f.status == "NEAR" else []:
+            lines.append(f"- {f.id} near {m.source} ({m.seat}): {m.excerpt}")
     return "\n".join(lines) + "\n"
 
 
-def to_json(funnel: list[VectorFunnel], stages_here: list[str]) -> dict:
-    return {"stages": stages_here, "vectors": [asdict(f) for f in funnel]}
+def to_json(funnel: list[VectorFunnel], stages_here: list[str], tools: dict | None = None) -> dict:
+    return {"stages": stages_here, "vectors": [asdict(f) for f in funnel], "tools": tools or {}}
 
 
 UNMATCHED_LEVELS = frozenset({"critical", "high", "medium"})
@@ -479,6 +569,7 @@ def run_summary(run_dir: Path) -> dict:
         "evidence_checked": evidence.get("checked"),
         "falsify_broken": (judging.get("falsify") or {}).get("broken"),
         "cost_usd": meta.get("total_cost_usd"),
+        "tools": seat_tools(run_dir),
     }
 
 
@@ -492,9 +583,12 @@ def aggregate(run_dirs: list[Path]) -> dict:
     bugs: dict[str, dict] = {}
     for r in runs:
         for vid, v in r["vectors"].items():
-            bug = bugs.setdefault(f"{r['incident']} {vid}", {"hit": 0, "n": 0, "lost_at": {}})
+            bug = bugs.setdefault(f"{r['incident']} {vid}",
+                                  {"hit": 0, "surfaced": 0, "near": 0, "n": 0, "lost_at": {}})
             bug["n"] += 1
             bug["hit"] += v["status"] == "HIT"
+            bug["surfaced"] += v["status"] in DETECTED
+            bug["near"] += v["status"] == "NEAR"
             if v["lost_at"]:
                 bug["lost_at"][v["lost_at"]] = bug["lost_at"].get(v["lost_at"], 0) + 1
     ok, checked = _total(runs, "evidence_ok"), _total(runs, "evidence_checked")
@@ -519,22 +613,35 @@ def render_aggregate(agg: dict) -> str:
     lines = [
         f"# Funnel aggregate — {len(agg['runs'])} runs",
         "",
-        "| run | hits | findings | unmatched >=Medium | evidence ok | falsify broken | cost $ |",
-        "|---|---|---|---|---|---|---|",
+        (
+            "| run | hits | surfaced | near | findings | unmatched >=Medium | evidence ok "
+            "| falsify broken | read/trace | cost $ |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in agg["runs"]:
-        hits = sum(v["status"] == "HIT" for v in r["vectors"].values())
+        statuses = [v["status"] for v in r["vectors"].values()]
+        n = len(statuses)
         evidence = (
             f"{r['evidence_ok']}/{r['evidence_checked']}" if r["evidence_checked"] else "-"
         )
+        reads = sum(c["read_file"] for c in r["tools"].values())
+        traces = sum(c["trace_calls"] for c in r["tools"].values())
         lines.append(
-            f"| {r['run']} | {hits}/{len(r['vectors'])} | {r['findings']} | {r['unmatched']} | "
-            f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['cost_usd'])} |"
+            f"| {r['run']} | {statuses.count('HIT')}/{n} | "
+            f"{sum(s in DETECTED for s in statuses)}/{n} | {statuses.count('NEAR')}/{n} | "
+            f"{r['findings']} | {r['unmatched']} | {evidence} | {_cell(r['falsify_broken'])} | "
+            f"{reads}/{traces} | {_cell(r['cost_usd'])} |"
         )
-    lines += ["", "| bug | hit k/n | lost at |", "|---|---|---|"]
+    lines += ["", "| bug | hit k/n | surfaced k/n | near k/n | lost at |", "|---|---|---|---|---|"]
     for name, bug in agg["bugs"].items():
         lost = "; ".join(f"{where} x{n}" for where, n in sorted(bug["lost_at"].items())) or "-"
-        lines.append(f"| {name} | {bug['hit']}/{bug['n']} | {lost} |")
+        lines.append(
+            f"| {name} | {bug['hit']}/{bug['n']} | {bug['surfaced']}/{bug['n']} | "
+            f"{bug['near']}/{bug['n']} | {lost} |"
+        )
+    lines += ["", "read_file/trace_calls per seat:"]
+    lines += [f"- {r['run']}: {tools_line(r['tools'])}" for r in agg["runs"]]
     t = agg["totals"]
     pct = f"{t['evidence_ok_pct']}%" if t["evidence_ok_pct"] is not None else "n/a"
     lines += [
@@ -575,7 +682,8 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     text = render(incident["name"], args.run_dir, funnel, stages_here)
     (out / "FUNNEL.md").write_text(text)
-    (out / "funnel.json").write_text(json.dumps(to_json(funnel, stages_here), indent=2))
+    tools = seat_tools(args.run_dir)
+    (out / "funnel.json").write_text(json.dumps(to_json(funnel, stages_here, tools), indent=2))
     print(text)
     return 0
 
