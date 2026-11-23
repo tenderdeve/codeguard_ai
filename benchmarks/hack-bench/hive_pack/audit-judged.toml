@@ -14,7 +14,9 @@ disputed claim before the report (judge).
 Run-time values come from a private var file written by hive_rs.py --judged:
 bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
 the flags skeptic, coverage, falsify, appeal, judge and arbiter (off by default;
-arbiter is on when appeal or judge is)."""
+arbiter is on when appeal or judge is), and room (on by default; off skips
+cross-review, discussion and the prover; room_plain and room_skeptic pick the
+cross and discuss phases for it)."""
 brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
 
 [vars]
@@ -24,6 +26,9 @@ falsify = "off"
 appeal = "off"
 judge = "off"
 arbiter = "off"
+room = "on"
+room_plain = "on"
+room_skeptic = "off"
 appeals = "none"
 rulings = "none"
 
@@ -145,6 +150,7 @@ card_files = ["cards/reviewer.md", "cards/reviewer-users.md", "cards/evidence.md
 [[seats]]
 name = "prover"
 role = "prover"
+when = "room"
 
 [[seats]]
 name = "skeptic"
@@ -464,7 +470,7 @@ followups = ["coverage"]
 [[phases]]
 kind = "round"
 id = "cross"
-when = "!skeptic"
+when = "room_plain"
 roles = ["reviewer"]
 prompt = "cross"
 min_seats = 2
@@ -472,7 +478,7 @@ min_seats = 2
 [[phases]]
 kind = "round"
 id = "cross"
-when = "skeptic"
+when = "room_skeptic"
 roles = ["reviewer", "skeptic"]
 role_prompts = { skeptic = "skeptic" }
 prompt = "cross"
@@ -481,7 +487,7 @@ min_seats = 2
 [[phases]]
 kind = "discuss"
 id = "discuss"
-when = "!skeptic"
+when = "room_plain"
 host = "host"
 roles = ["reviewer", "prover"]
 host_prompt = "host"
@@ -494,7 +500,7 @@ width = 2
 [[phases]]
 kind = "discuss"
 id = "discuss"
-when = "skeptic"
+when = "room_skeptic"
 host = "host"
 roles = ["reviewer", "skeptic", "prover"]
 host_prompt = "host"
