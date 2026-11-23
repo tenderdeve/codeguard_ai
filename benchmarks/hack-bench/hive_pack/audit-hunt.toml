@@ -1,0 +1,350 @@
+schema = "hive.playbook/1"
+name = "audit-hunt"
+description = """
+A deep hunt instead of a room debate: a mapper splits the scope into code units by
+entry-point flow and lists the trust boundaries; one hunter per unit traces every
+entry point, attacks it with every checklist class and chases each lead to its worst
+reachable impact; a prover tests the strongest claims; the ledger keeps the highest
+rank posted for each claim and the report may not rank below it. Severity follows
+public contest definitions (cards/severity-contest.md). Evidence is checked against
+the code as in audit-judged.toml.
+
+Run-time values come from a private var file written by hive_rs.py --hunt:
+bridge_url, bridge_bearer and refute. The mapper's reply is captured as `map`;
+each hunter reads its unit from map.units.<seat>."""
+brief = "Audit the incident: a mapper splits the code into units, one hunter per unit traces and attacks it, a prover tests the strongest claims, then report."
+
+[rules]
+verifiers = ["form", "quote_exists", "quote_required"]
+quote_window = 3
+pile_on = true
+max_objections_per_target = 2
+concession_needs_evidence = true
+rank_floor = true
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+wrap_up = """
+Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
+[defaults.meta.claudeCode.options]
+tools = []
+settingSources = []
+disallowedTools = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[roles.lead]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 3600
+card_files = ["cards/lead.md", "cards/evidence.md", "cards/severity-contest.md"]
+
+[roles.mapper]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_files = ["cards/mapper.md", "cards/evidence.md", "cards/severity-contest.md"]
+
+[roles.mapper.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.reviewer]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "sonnet"
+card_files = ["cards/hunter.md", "cards/evidence.md", "cards/severity-contest.md"]
+
+[roles.reviewer.meta.claudeCode.options]
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.prover]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+card_files = ["cards/prover.md", "cards/evidence.md", "cards/severity-contest.md"]
+
+[roles.prover.meta.claudeCode.options]
+disallowedTools = ["mcp__codeguard__generate_report"]
+
+[[seats]]
+name = "lead"
+role = "lead"
+
+[[seats]]
+name = "mapper"
+role = "mapper"
+
+[[seats]]
+name = "hunt1"
+role = "reviewer"
+
+[[seats]]
+name = "hunt2"
+role = "reviewer"
+
+[[seats]]
+name = "hunt3"
+role = "reviewer"
+
+[[seats]]
+name = "hunt4"
+role = "reviewer"
+
+[[seats]]
+name = "prover"
+role = "prover"
+
+[prompts]
+map = """
+{brief}
+
+You are seat "{name}", the mapper. Four hunters will each take one unit of this code
+and go deep on it; your map decides what each of them reads. The code is at the
+bridge root: enumerate it with list_contracts, read it with read_file and follow the
+order of calls with trace_calls. Do not hunt for defects and do not post to the room.
+
+1. List every external or public function in scope that changes state, with who can
+   call it.
+2. Split the scope into exactly four units by entry-point flow. A unit is a set of
+   entry points that share state and run through the same internal paths, with the
+   contracts and internal functions they reach. Balance the units by how much code a
+   hunter must read, not by file. Each entry point belongs to one unit; internal code
+   that several units reach is named in each of them.
+3. List the trust boundaries: every external system the scope calls (tokens, other
+   protocols, contracts outside scope, privileged roles) and, for each, what it can
+   do to this code: revert, return wrong values, lose or withhold value, take value
+   from positions this code holds, change its own settings. Name the calls that
+   cross each boundary.
+
+Reply with ONLY a JSON object:
+{"units": {"hunt1": "<unit>", "hunt2": "<unit>", "hunt3": "<unit>", "hunt4": "<unit>"},
+ "boundaries": "<trust boundaries>"}
+Each unit is plain text: its entry points (Contract.function and caller), the
+internal functions and state they read and write, and the other units it shares
+state with."""
+
+hunt = """
+{brief}
+
+You are seat "{name}", one of four hunters on a team of AI agents that share one
+room (tools room_read and room_post). A mapper split the code into units; you own
+one and nobody else hunts it. The code is at the bridge root: read it with read_file
+and follow the order of calls with trace_calls. Call audit_checklist: every class
+applies to your unit.
+
+Your unit:
+{map.units.$seat|the mapper gave no unit for you: take the whole scope}
+
+Trust boundaries of the whole system:
+{map.boundaries|none listed: build your own list first}
+
+Pass A, trace. Call trace_calls on every entry point of your unit. For each one,
+write in your reply the ordered steps it runs: every state read, state write and
+external call, each with its path:line. Mark every value read before a write or an
+external call that can change it and used after. Do not post yet; reply with the
+trace."""
+
+attack = """
+Pass B, attack. Work through your trace with every checklist class and the trust
+boundaries. Post every defect to the room with room_post, one defect per post (a
+different trigger, function or harm takes its own post and label):
+  - kind "post", `target` its label "{name}-F1", "{name}-F2", ..., and `rank` its
+    severity by the severity card, exactly one of the words Critical, High, Medium,
+    Low or Informational;
+  - the body starts with "## FOUND" (the trigger shown through cited lines, the party
+    who loses and how much) or "## LEADS" (concrete but unconfirmed: what you
+    suspect, where, and what would confirm it).
+Cite every line you rely on as the evidence rule in your card says: each quote right
+after its own path:line. For an attempt that held, write one line in your reply,
+"tried <attempt> -> <outcome at path:line>", and post nothing about it. Reply
+"done"."""
+
+chase = """
+Pass C, chase your own leads. For each FOUND and LEADS you posted:
+  - worst reachable impact: repeat it, loop it, let it accumulate across callers and
+    time, and give the total a party can reach;
+  - who controls the trigger: any caller, any holder, a counterparty, an external
+    system from the trust boundaries, normal operation, or only a trusted role;
+  - the same shape in sibling functions and in code of other units that yours calls:
+    each new instance is a new post with the next free "{name}-F<n>" label.
+Then re-rank by the severity card. When the chase changes a claim's severity, post
+kind "post" with the same `target` label and the new `rank`, the body starting with
+"## RERANK" and the cited lines that move it. Reply "done"."""
+
+prove = """
+You are seat "{name}", the prover. Call room_read with since=0 (page by page until it
+says END) and read every hunter's posts ({roster.reviewer}).
+
+Context: this is an authorized audit of code the requester owns, run on a local
+copy; nothing is deployed. Your job is verification. Take the claims whose highest
+posted rank is Medium or above, strongest impact first, and verify at most four.
+For each: call match_historical_exploits with a plain-language hypothesis of the bug
+class and an anchor (the Contract.function you read in the code); write a Foundry
+test under test/auditagent/proof-of-code/ with create_proof_of_code_and_test that
+passes only if the defect exists (deploy local mocks; no mainnet fork); for any claim
+that would rank Critical/High, call verify_finding. Post each result to the room
+addressed to the claim's author, `target` set to the claim's label:
+  - PASS: kind "support", with the test name, whether it genuinely executed, the
+    numbers it observed, the precedent echo, and as `rank` the severity the measured
+    numbers support by the severity card;
+  - FAIL because the code stops the defect: kind "object", citing the path:line and
+    quoting the line that stops it;
+  - FAIL for any other reason (the test could not be built or run): kind "pass",
+    with the reason.
+Then reply "done"."""
+
+ledger = """
+The hunt is closed. Call room_read with since=0 (page by page until it says END) and
+build the claims ledger: one entry per distinct defect. Merge two claims into one
+entry only when one code change fixes both AND the harm is the same; list every
+label merged into it under "source". A post that bundles defects (lettered or
+numbered sub-items, each with its own trigger or harm) becomes one entry per
+sub-item, each with "source" naming the post's label and the label suffixed by its
+letter: ["<label>", "<label>(a)"], ["<label>", "<label>(b)"], ...
+Every room post that opened a label must reach the ledger: as a "source" of an
+entry, or in "dropped" with a "reason" that cites path:line and quotes that line in
+backticks, showing why it is not a claim (a label or seq alone does not count).
+Give each entry a status:
+  - "finding": every FOUND or LEADS claim that still stands;
+  - "rejected": a claim the prover's kind "object" post showed cannot happen, citing
+    and quoting the line that stops it.
+"severity" is the highest rank posted under any of the entry's source labels (the
+first post, a RERANK, or the prover's PASS), never lower. "initial_severity" is the
+rank of the first post. "rubric" names the severity card definition that decides
+"severity". "severity" and "initial_severity" are exactly one of the words Critical,
+High, Medium, Low or Informational. "author" is exactly one seat name, the seat that
+first posted the claim: one of {roster.reviewer} or prover.
+Reply with ONLY a JSON object:
+{"findings": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+  "source": ["<label or #seq>", ...], "status": "finding|rejected",
+  "severity": "<Critical|High|Medium|Low|Informational>",
+  "initial_severity": "<as above, or null>",
+  "rubric": "<the severity card definition>",
+  "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
+  "proof": "PASS|FAIL|none"}, ...],
+ "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+ledger_fix = """
+Your ledger does not account for these room claims: {gaps}.
+For each, either add it to the ledger, as a new entry (the next free C<n>) or by
+resending an existing entry with the label added to its "source", or drop it with a
+"reason" that cites path:line and quotes that line in backticks; a drop whose quote
+the harness does not find next to its path:line stays a gap. Split bundled posts as
+in the ledger rule.
+Reply with ONLY a JSON object holding just the new or changed entries, same fields
+as before, and the drops:
+{"findings": [...], "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+report = """
+The hunt is closed. The room holds the hunters' claims (one post per defect, and
+their re-ranks) and the prover's test results: call room_read with since=0 (page by
+page until it says END) and read all of it. Proofs already written are under
+test/auditagent/proof-of-code/. You may write more proofs for strong candidates
+nobody proved.
+
+Now act as the final reviewer and write the report under these rules:
+
+{refute}"""
+
+report_ledger = """
+
+
+Claims ledger built from the room (every line must be accounted for):
+{ledger}
+
+Accounting rule: every ledger id must appear in your report: a "finding" as its own
+finding (one report finding per ledger entry; two entries never share an F-<k>), a
+"rejected" entry under "Rejected claims" unless you report it after all. Ranking a
+claim below its ledger severity, or rejecting it, needs a cited path:line with its
+exact line in backticks that breaks it. Ranking it ABOVE the ledger is allowed and
+expected when the case for the higher severity holds: the ledger is the team's floor,
+not a ceiling.
+The floor overrides the report rules above where they differ: "reviewer severities
+are opinions" and "an unproven candidate is reported as Medium" do not lower a
+ledger entry. An entry whose proof failed or was not attempted keeps its ledger
+severity and is marked unproven (in the report: "Proof: unproven (<reason>)"); only
+a cited, quoted line that breaks it lets you rank it lower.
+End your reply with a section "LEDGER ACCOUNTING", one line per id, one of:
+  C<n> -> F-<k> <Severity>
+  C<n> -> F-<k> <Severity> (unproven)          (the ledger severity, nothing lower)
+  C<n> -> REJECTED: path/File.sol:N `the exact line at N`"""
+
+fix = """
+Your LEDGER ACCOUNTING does not account for: {gaps}.
+For each, either report it as a finding at or above its ledger severity (an unproven
+one keeps its ledger severity, marked unproven), or keep the lower rank or the
+rejection with a cited path:line and its exact line in backticks that breaks it; the
+harness checks that the citation exists and the quote is there. Then call
+generate_report again with the same filename so the report you ship carries the same
+severities as the accounting. Reply with the corrected LEDGER ACCOUNTING section."""
+
+[[phases]]
+kind = "prompt"
+id = "map"
+seat = "mapper"
+prompt = "map"
+capture = "map"
+
+[[phases]]
+kind = "blind"
+id = "hunt"
+roles = ["reviewer"]
+prompt = "hunt"
+followups = ["attack", "chase"]
+reveal = "manual"
+
+[[phases]]
+kind = "round"
+id = "prove"
+roles = ["prover"]
+prompt = "prove"
+
+[[phases]]
+kind = "ledger"
+id = "ledger"
+seat = "mapper"
+prompt = "ledger"
+key = "findings"
+required = ["title", "author"]
+rank_field = "severity"
+rank_order = ["Critical", "High", "Medium", "Low", "Informational"]
+support_field = "supported_by"
+author_field = "author"
+source_field = "source"
+status_field = "status"
+reject_values = ["rejected"]
+restored_status = "finding"
+account_room = true
+fix_prompt = "ledger_fix"
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "lead"
+prompt = "report"
+ledger_prompt = "report_ledger"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "LEDGER ACCOUNTING"
+reject_marker = "REJECTED"
+min_support = 2
