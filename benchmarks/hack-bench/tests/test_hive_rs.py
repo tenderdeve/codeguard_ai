@@ -27,6 +27,7 @@ FACET_IDS = [f["id"] for f in run.facets()]
 RUNTIME_VARS = {"since", "pending", "pending_note", "instruction", "tick", "max_ticks",
                 "width", "ledger", "gaps", "workspace", "entries", "appeals", "rulings"}
 JUDGED = hive_rs.PLAYBOOKS["judged"]
+HUNT = hive_rs.PLAYBOOKS["hunt"]
 SENTINEL_BEARER = "sentinel-bearer-0000"
 MORPHO = HERE / "incidents" / "morpho-bpa-2026.toml"
 
@@ -35,9 +36,9 @@ def incident(name: str = "morpho-bpa-2026") -> dict:
     return next(i for i in run.all_incidents() if i["id"] == name)
 
 
-def sentinel_vars(flags=(), judged: bool = False) -> dict:
+def sentinel_vars(flags=(), judged: bool = False, room: bool = True) -> dict:
     values = hive_rs.run_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(flags),
-                              judged)
+                              "judged" if judged else "base", room)
     values["refute"] = "REFUTE-SENTINEL"
     values["facet"] = {f: f"FACET-{f}-SENTINEL" for f in FACET_IDS}
     return values
@@ -539,7 +540,7 @@ if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False,
-                       falsify=False, appeal=False, judge=False)
+                       falsify=False, appeal=False, judge=False, hunt=False, room=True)
 sys.exit(hive_rs.main_run(args))
 """
 
@@ -767,7 +768,7 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert (meta["parent_playbook_sha256"], meta["playbook_changed"]) == ("ee" * 32, True)
     assert meta["seed_cost_usd"] == 0.0 and meta["cumulative_cost_usd"] == meta["total_cost_usd"]
     assert meta["playbook"]["name"] == "judged"
-    assert meta["playbook"]["flags"] == ["falsify"]
+    assert meta["playbook"]["flags"] == ["falsify", "room", "room_plain"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert (tmp_path / "collected").read_text() == str(run_dir)
 
@@ -865,7 +866,9 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     assert judged["defaults"] == base["defaults"] and judged["brief"] == base["brief"]
     assert base["vars"].items() <= judged["vars"].items()
     assert set(judged["vars"]) - set(base["vars"]) == {*JUDGING_KINDS, "arbiter", "appeals",
-                                                       "rulings"}
+                                                       "rulings", *hive_rs.ROOM_FLAGS}
+    assert {f: judged["vars"][f] for f in hive_rs.ROOM_FLAGS} == {
+        "room": "on", "room_plain": "on", "room_skeptic": "off"}
     assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
     for name, role in base["roles"].items():
         mine = dict(judged["roles"][name])
@@ -876,6 +879,8 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
         assert mine == role, name
     seats = [s for s in judged["seats"] if s["name"] != "judge"]
     for mine, seat in zip(seats, base["seats"], strict=True):
+        if seat["name"] == "prover":
+            assert mine.pop("when") == "room"
         if "card_files" in seat:
             assert mine["card_files"] == [*seat["card_files"], EVIDENCE_CARD, SEVERITY_CARD]
             mine = {k: v for k, v in mine.items() if k != "card_files"}
@@ -899,6 +904,9 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
             assert {k: mine.pop(k) for k in extra} == extra
         if phase["kind"] == "blind" and phase["when"] == "!coverage":
             assert (phase.pop("reveal"), mine.pop("reveal")) == ("auto", "manual")
+        if phase["kind"] in ("round", "discuss"):
+            room = {"!skeptic": "room_plain", "skeptic": "room_skeptic"}[phase.pop("when")]
+            assert mine.pop("when") == room
         assert mine == phase
     kinds = [p["kind"] for p in judged["phases"]]
     assert kinds.index("ledger") < kinds.index("appeal") < kinds.index("falsify") \
@@ -950,14 +958,16 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
 
 def test_judged_run_vars_derive_the_arbiter_flag():
     def flags(enabled):
-        values = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(enabled), judged=True)
-        return {f for f in hive_rs.playbook_flags(True) if values[f] == "on"}
-    assert flags(()) == set()
-    assert flags(("falsify",)) == {"falsify"}
-    assert flags(("appeal",)) == {"appeal", "arbiter"}
-    assert flags(("judge", "skeptic")) == {"judge", "arbiter", "skeptic"}
+        values = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(enabled), "judged")
+        return {f for f in hive_rs.playbook_flags("judged") if values[f] == "on"}
+    assert flags(()) == {"room", "room_plain"}
+    assert flags(("falsify",)) == {"falsify", "room", "room_plain"}
+    assert flags(("appeal",)) == {"appeal", "arbiter", "room", "room_plain"}
+    assert flags(("judge", "skeptic")) == {"judge", "arbiter", "skeptic", "room", "room_skeptic"}
     base = hive_rs.run_vars(incident(), "http://x/mcp", "tok", {"skeptic"})
-    assert not set(base) & {*JUDGING_KINDS, "arbiter"}
+    assert not set(base) & {*JUDGING_KINDS, "arbiter", *hive_rs.ROOM_FLAGS}
+    off = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(), "judged", room=False)
+    assert {f for f in hive_rs.playbook_flags("judged") if off[f] == "on"} == set()
 
 
 @pytest.mark.parametrize("flag", ["--falsify", "--appeal", "--judge"])
@@ -991,7 +1001,7 @@ def test_judged_rendered_prompts_are_clean(tmp_path, name):
     path = tmp_path / "vars.json"
     hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
         inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER,
-        {"skeptic", "coverage", *JUDGING_KINDS}, judged=True)))
+        {"skeptic", "coverage", *JUDGING_KINDS}, "judged")))
     code, out = hive_rs.dry_run_text(path, hive_rs.brief_text(inc), playbook=JUDGED)
     assert code == 0, out
     assert '] judge "judge"' in out and '] falsify "falsify"' in out
@@ -1194,3 +1204,154 @@ ledger_prompt = "report_ledger"
               .splitlines()]
     (gaps,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
     assert sorted(g.split()[0] for g in gaps) == ["C2", "C5", "C6"], gaps
+
+
+# ---- no-room judged arm and hunt arm ------------------------------------------
+
+
+def test_judged_without_room_skips_cross_discuss_and_prover(tmp_path):
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(sentinel_vars(("falsify",), judged=True, room=False)))
+    done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident())], capture_output=True, text=True,
+                          check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    out = done.stdout
+    assert re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE) == [
+        "blind", "ledger", "falsify", "report", "check"]
+    seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
+    assert not re.search(r"^  prover role=prover ", seat_block, re.MULTILINE)
+
+
+def test_room_rides_on_the_judged_default_and_follows_skeptic(tmp_path):
+    for flags, cross in [((), "speakers=ordering,integrations,math,users,prover"),
+                         (("skeptic",), "speakers=ordering,integrations,math,users,skeptic,prover")]:
+        path = var_file(tmp_path, flags, judged=True)
+        done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path),
+                               "--brief", hive_rs.brief_text(incident())], capture_output=True,
+                              text=True, check=False)
+        assert done.returncode == 0, done.stderr
+        assert re.findall(r"^\[\d+\] (\w+) ", done.stdout, re.MULTILINE)[:3] == [
+            "blind", "round", "discuss"]
+        assert cross in done.stdout
+
+
+@pytest.mark.parametrize("argv, message", [
+    (["--no-room"], "--no-room need --judged"),
+    (["--judged", "--no-room", "--skeptic"], "--skeptic needs the room"),
+    (["--hunt", "--judged"], "--hunt runs its own playbook"),
+    (["--hunt", "--coverage"], "--hunt runs its own playbook"),
+])
+def test_arm_flags_are_checked(argv, message):
+    done = subprocess.run([sys.executable, str(HERE / "hive_rs.py"), str(MORPHO), *argv,
+                           "--dry-run"], capture_output=True, text=True, check=False,
+                          env={**os.environ, "HIVE_BIN": "/nonexistent/hive"})
+    assert done.returncode == 2 and message in done.stderr
+
+
+def test_hunt_run_vars_and_brief():
+    inc = incident()
+    values = hive_rs.run_vars(inc, "http://x/mcp", "tok", set(), "hunt")
+    assert set(values) == {"bridge_url", "bridge_bearer", "refute"}
+    assert hive_rs.playbook_flags("hunt") == ()
+    brief = hive_rs.brief_text(inc, "hunt")
+    assert inc["task"]["scope"] in brief and inc["task"]["out_of_scope"] in brief
+    assert hive_rs.brief_text(inc) == hive_rs.brief_text(inc, "judged")
+
+
+def test_hunt_playbook_validates_and_dry_runs(tmp_path):
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
+        incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(), "hunt")))
+    done = subprocess.run([hive(), "validate", str(HUNT), "--var-file", str(path)],
+                          capture_output=True, text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    assert "(7 seats, 6 phases)" in done.stdout
+    done = subprocess.run([hive(), "dry-run", str(HUNT), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident(), "hunt")], capture_output=True,
+                          text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    out = done.stdout
+    assert re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE) == [
+        "prompt", "blind", "round", "ledger", "report", "check"]
+    assert '[1] prompt "map"  seats=mapper capture=map' in out
+    assert '[2] blind "hunt"  seats=hunt1,hunt2,hunt3,hunt4 reveal=manual' in out
+    assert out.count("<map.units.$seat|") == 4
+    assert SENTINEL_BEARER not in out and out.count(hive_rs.NULL_META) == 7
+    for name in template_vars(HUNT) - RUNTIME_VARS - {"map"}:
+        assert f"<{name}" not in out, name
+    seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
+    for seat in ("hunt1", "hunt2", "hunt3", "hunt4"):
+        assert re.search(rf"^  {seat} role=reviewer .*cards/hunter\.md\+cards/evidence\.md"
+                         r"\+cards/severity-contest\.md ", seat_block, re.MULTILINE), seat
+    assert "facet" not in HUNT.read_text() and "severity.md" not in HUNT.read_text()
+
+
+def test_hunt_shares_the_judged_mechanics():
+    hunt = tomllib.loads(HUNT.read_text())
+    judged = tomllib.loads(JUDGED.read_text())
+    assert hunt["rules"] == judged["rules"] and hunt["defaults"] == judged["defaults"]
+    for kind in ("ledger", "report", "check"):
+        mine = next(p for p in hunt["phases"] if p["kind"] == kind)
+        theirs = next(p for p in judged["phases"] if p["kind"] == kind)
+        assert {k: v for k, v in mine.items() if k != "seat"} == \
+            {k: v for k, v in theirs.items() if k != "seat"}, kind
+    assert hunt["prompts"]["ledger_fix"] == judged["prompts"]["ledger_fix"]
+    kinds = {p["kind"] for p in hunt["phases"]}
+    assert not kinds & {"discuss", "appeal", "falsify", "judge"}
+
+
+@pytest.mark.parametrize("name", ["silo-vaults-2025", "morpho-bpa-2026", "superrare-2025",
+                                  "resupply-2025-prehack"])
+def test_hunt_rendered_prompts_are_clean(tmp_path, name):
+    hive()
+    inc = incident(name)
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
+        inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(), "hunt")))
+    brief = hive_rs.brief_text(inc, "hunt")
+    code, out = hive_rs.dry_run_text(path, brief, playbook=HUNT)
+    assert code == 0, out
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
+                                                         HUNT, brief)}
+    assert all(checks.values()), checks
+
+
+def test_hunt_cards_are_scanned_with_the_rest():
+    text = hive_rs.cards_text()
+    assert "# Role card: hunter" in text and "# Role card: mapper" in text
+    assert "# Severity: public contest definitions" in text
+    assert "Likelihood is not considered" in text
+
+
+def test_mapper_units_reach_each_hunter_at_run_time(tmp_path):
+    fake = Path(hive()).with_name("hive-fake-agent")
+    if not fake.exists():
+        pytest.skip(f"no {fake}: cargo build -p hive-fake-agent in the harness")
+    units = {f"hunt{i}": f"UNIT-{i}-SENTINEL" for i in range(1, 5)}
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps([{"match": 'You are seat "mapper"', "script": {
+        "op": "echo", "text": json.dumps({"units": units, "boundaries": "BOUNDARY-SENTINEL"})}}]))
+    shutil.copytree(hive_rs.PACK / "cards", tmp_path / "cards")
+    playbook = tmp_path / "hunt.toml"
+    playbook.write_text(HUNT.read_text().replace(
+        'agent = "claude"\n',
+        f'agent = "claude"\ncommand = [{json.dumps(str(fake))}]\n'
+        f'env = {{ HIVE_FAKE_SCRIPT = {json.dumps(str(rules))} }}\n', 1))
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
+        incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(), "hunt")))
+    (tmp_path / "ws").mkdir()
+    done = subprocess.run([hive(), "run", str(playbook), "--workspace", str(tmp_path / "ws"),
+                           "--run-dir", str(tmp_path / "run"), "--var-file", str(path),
+                           "--brief", "BRIEF"], capture_output=True, text=True, check=False,
+                          timeout=120)
+    assert done.returncode == 0, done.stderr
+    for seat, unit in units.items():
+        log = (tmp_path / "run" / f"acp-{seat}.jsonl").read_text()
+        assert f"Your unit:\\n{unit}\\n" in log and "BOUNDARY-SENTINEL" in log, seat
+        assert all(other not in log for other in units.values() if other != unit), seat
+        assert log.count('"session/prompt"') == 3, seat
