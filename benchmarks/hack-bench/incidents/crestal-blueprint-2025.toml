@@ -26,7 +26,7 @@ dest = "~/Work/targets/blind/crestal"
 # The repo ships no audits, findings or contest chat; the defaults stay as a guard.
 path_exclude = ["audits/", "*.pdf"]
 precedent_exclude = ["crestal"]
-leak_markers = ["hack-bench", "crestal-network-judging", "sherlock-audit/2025-03-crestal", "2025-03-crestal-network"]
+leak_markers = ["hack-bench", "crestal-network-judging", "sherlock-audit/2025-03-crestal", "2025-03-crestal-network", "sherlock"]
 
 [task]
 protocol = "Crestal agent deployment"
