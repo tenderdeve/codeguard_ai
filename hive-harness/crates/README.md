@@ -11,8 +11,8 @@ reaches parity.
 | `hive-room` | `hive/room.py` | Room served over streamable HTTP MCP via `rmcp` (stateless, JSON responses). Same tools and paging. Fixes: the brief stays visible in the blind round (visibility is by kind); `answer`/`pass` clear only the objections named by `re`, or else those from seats in `to`; seats cannot post `brief`/`system`/`host` kinds; every read is one lock acquisition. |
 | `hive-fake-agent` | — | Scripted ACP agent for tests (echo, hang, grandchild, permission, room calls, env, stderr). `HIVE_FAKE_SCRIPT=<rules.json>` answers plain prompts by substring rules, so a whole playbook can run on fake seats. |
 | `hive-core` | `hive/conductor.py` | Generic episode engine driven by a `hive.playbook/1` TOML file. Nothing task-specific in code: roles, prompts, ledger fields and rank order are playbook data. |
-| `hive-cli` | `run_episode.py` | The `hive` binary: `validate`, `dry-run`, `run`, `serve-mcp`. |
-| `hive-serve` | — | MCP server behind `hive serve-mcp`: an outside client lists playbooks and starts, watches and cancels runs. Its own crate so `hive-cli` stays an argument parser and the server can be tested in-process. |
+| `hive-cli` | `run_episode.py` | The `hive` binary: `validate`, `dry-run`, `run`, `resume`, `replay`, `serve-mcp`. |
+| `hive-serve` | — | MCP server behind `hive serve-mcp`: an outside client lists playbooks and starts, watches cancels, resumes and replays runs. Its own crate so `hive-cli` stays an argument parser and the server can be tested in-process. |
 
 ## Playbooks
 
@@ -213,6 +213,47 @@ waiting for them. Exit code 130. On unix the run directory is created mode 0700.
 `run.json` is rewritten (atomically) after every turn and phase start, so it shows
 turns, cost and the open phase while a run is going.
 
+### Resume and replay
+
+    cargo run -p hive-cli -- resume <run dir> [--var-file vars.toml] [--var k=v] [--playbook <path>]
+    cargo run -p hive-cli -- replay <run dir> --from <phase id> --playbook <new.toml> [--var-file ...] [--out <dir>]
+
+Before the first phase and after each finished phase the run writes a checkpoint,
+`state/<NN>-<phase>.json` (`00-start.json` first; NN = phases done), atomically,
+mode 0600 and redacted like every other run file: the playbook's sha256 and phase
+list, workspace, brief, the variables phases set (captures, `ledger`, `report`,
+`appeals`, `rulings`), the ledger and report, the room, each seat's room cursor,
+turn counts, cost and ACP session id, the timeline and the resume count. Run-time
+vars (var file, `--var`, server var files, client vars) are stored only as salted
+sha256 hashes, never their values.
+
+`resume` continues from the last checkpoint: the phase that was running starts
+again from scratch (never mid-turn). It refuses, before touching the run, when the
+playbook is not byte-identical to the one the run started with, when every phase
+already finished, or when a run-time var is missing, differs or was not there
+before (messages name the vars, never their values), so pass the same var files
+again. The room log the stopped session left is kept as
+`room.pre-resume-<n>.jsonl` and `room.jsonl` restarts from the checkpoint. Events
+go on in the same `events.jsonl` after a `resumed` event; `run.json` counts
+`resumes`; turn counts and cost carry over. A seat whose agent advertises
+`loadSession` gets its stored session back through `session/load`; any other seat
+gets a fresh session and the catch-up prompt before its first prompt (`catch_up`
+in `[defaults]`, rendered with the globals, the seat's variables and
+`{done_phases}`; the default asks it to read the room from seq 0 and shows
+`{ledger|none yet}`). `seat_open` events of a resumed run say `session: loaded` or
+`new`. A run killed outright (its `run.json` still says `running`) resumes the
+same way; nothing stops two `resume`s of one run directory at once, so do not.
+
+`replay` starts a new run (next to the source run unless `--out` says otherwise)
+from the checkpoint taken before phase `--from` of the new playbook: the phases
+before it must have the same ids and kinds in both, or it refuses listing the
+differences. Earlier checkpoints are copied (stamped with the new playbook), the
+ledger and report files are rewritten from the checkpoint, and only the phases
+from `--from` on run, on fresh sessions with the catch-up prompt. The source run's
+vars must be supplied with the same values; the new playbook may take more.
+`run.json` records `replayed_from`. Use it to re-judge or re-report an old run
+without paying for the phases that produced its ledger.
+
 ## Serve
 
     HIVE_SERVE_TOKEN=<at least 16 chars> cargo run -p hive-cli -- serve-mcp \
@@ -247,6 +288,8 @@ or, as a `session/new.mcpServers` entry,
 | `run_status` | `run_id` | `running`, `stop_reason`, `error`, `current_phase`, `phases_done`, per-seat `turns`/`cost_usd`/`alive`/..., `total_cost_usd`, `elapsed_secs`, `cancel` once asked; `stale` when a run.json was left `running` by a process that died |
 | `run_events` | `run_id`, `since?` (rows already read, 0), `max_chars?` (default 40000) | raw `events.jsonl` rows, then `MORE: ... since=N`, `END of events.` or, while running, `END of events so far` |
 | `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json`, with the run's secrets redacted |
+| `run_resume` | `run_id`, `vars?` | `{run_id, run_dir}`: the stopped run continues under its id (see Resume and replay); refused while it is live, past `--max-concurrent`, for a playbook no longer under the roots, a workspace that no longer passes the workspace checks, or vars that do not match |
+| `run_replay` | `run_id`, `from`, `playbook`, `vars?` | `{run_id, run_dir}` of a new run that reuses the run's work before phase `from` and plays the rest with `playbook`; the same guards as `run_start` |
 | `run_cancel` | `run_id` | first call `requested` (seats close cleanly, run ends `interrupted`); second call `forced` (seats still closing are killed) |
 
 Playbooks are only run from under `--playbooks` roots, and files or directories
