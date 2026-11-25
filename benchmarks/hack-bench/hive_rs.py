@@ -883,7 +883,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: authors appeal lowered or rejected claims to the judge seat")
     p.add_argument("--judge", action="store_true",
                    help="judged: the judge seat rules on every disputed claim before the report")
+    p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
     args = p.parse_args(argv)
+    if args.facets:
+        hb.FACETS = args.facets.resolve()
     misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
