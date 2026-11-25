@@ -1469,8 +1469,14 @@ output = "result.md"
         .unwrap();
     assert_eq!(summary.stop_reason, StopReason::Completed);
     let mut seen = 0;
-    for entry in std::fs::read_dir(&run_dir).unwrap() {
+    let files = std::fs::read_dir(&run_dir)
+        .unwrap()
+        .chain(std::fs::read_dir(run_dir.join("state")).unwrap());
+    for entry in files {
         let path = entry.unwrap().path();
+        if path.is_dir() {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             !text.contains("disk-secret-77"),
@@ -1482,7 +1488,7 @@ output = "result.md"
         }
         seen += 1;
     }
-    assert!(seen >= 6, "{seen} files");
+    assert!(seen >= 11, "{seen} files");
     let report = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
     assert_eq!(report, "A1: [REDACTED] in the report");
     let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();
