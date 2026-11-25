@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
-use hive_core::{DryRunOptions, Playbook, RunOptions, StopReason, Validation};
+use hive_core::{
+    DryRunOptions, Playbook, ResumeOptions, RunError, RunOptions, RunSummary, StopReason,
+    Validation,
+};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
@@ -53,6 +56,36 @@ enum Command {
         #[arg(long)]
         run_dir: Option<PathBuf>,
         /// Do not echo events to stderr.
+        #[arg(long)]
+        quiet: bool,
+    },
+    /// Continue an interrupted run from its last checkpoint; the phase that
+    /// was running starts again. Supply the same --var/--var-file values.
+    Resume {
+        run_dir: PathBuf,
+        /// The playbook, when it is no longer at the path the run recorded;
+        /// it must be byte-identical.
+        #[arg(long)]
+        playbook: Option<PathBuf>,
+        #[command(flatten)]
+        vars: VarArgs,
+        #[arg(long)]
+        quiet: bool,
+    },
+    /// Start a new run that reuses a run's work before phase --from and plays
+    /// the rest with another playbook (same phases before --from).
+    Replay {
+        run_dir: PathBuf,
+        #[arg(long)]
+        from: String,
+        #[arg(long)]
+        playbook: PathBuf,
+        #[command(flatten)]
+        vars: VarArgs,
+        /// The new run goes to <out>/<UTC stamp>-<playbook name>; default: next
+        /// to the source run.
+        #[arg(long)]
+        out: Option<PathBuf>,
         #[arg(long)]
         quiet: bool,
     },
@@ -128,6 +161,13 @@ fn load(path: &Path, vars: VarArgs) -> Result<(Playbook, Validation), ExitCode> 
         eprintln!("error: {e}");
         ExitCode::from(2)
     })?;
+    load_bound(path, vars)
+}
+
+fn load_bound(
+    path: &Path,
+    vars: BTreeMap<String, Value>,
+) -> Result<(Playbook, Validation), ExitCode> {
     let playbook = Playbook::load(path)
         .map_err(|e| {
             eprintln!("error: {e}");
@@ -240,7 +280,73 @@ async fn dispatch(cli: Cli) -> ExitCode {
                 echo: !quiet,
                 force: CancellationToken::new(),
             };
-            run(&pb, options).await
+            let stop = CancellationToken::new();
+            watch_signals(stop.clone(), options.force.clone());
+            finish(hive_core::run(&pb, options, stop).await)
+        }
+        Command::Resume {
+            run_dir,
+            playbook,
+            vars,
+            quiet,
+        } => {
+            let Some(saved) = hive_core::checkpoint::latest(&run_dir) else {
+                eprintln!(
+                    "error: {}: no checkpoint under state/; nothing to resume",
+                    run_dir.display()
+                );
+                return ExitCode::from(2);
+            };
+            let vars = match vars.collect() {
+                Ok(vars) => vars,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    return ExitCode::from(2);
+                }
+            };
+            let problems = hive_core::checkpoint::var_problems(&saved, &vars, false);
+            if !problems.is_empty() {
+                for problem in problems {
+                    eprintln!("error: cannot resume {}: {problem}", run_dir.display());
+                }
+                return ExitCode::from(2);
+            }
+            let path = playbook.unwrap_or(saved.playbook.path);
+            let (pb, _) = match load_bound(&path, vars) {
+                Ok(loaded) => loaded,
+                Err(code) => return code,
+            };
+            let options = ResumeOptions {
+                echo: !quiet,
+                ..Default::default()
+            };
+            let stop = CancellationToken::new();
+            watch_signals(stop.clone(), options.force.clone());
+            finish(hive_core::resume(&pb, &run_dir, options, stop).await)
+        }
+        Command::Replay {
+            run_dir,
+            from,
+            playbook,
+            vars,
+            out,
+            quiet,
+        } => {
+            let (pb, _) = match load(&playbook, vars) {
+                Ok(loaded) => loaded,
+                Err(code) => return code,
+            };
+            let out = out
+                .or_else(|| run_dir.parent().map(Path::to_path_buf))
+                .unwrap_or_else(|| PathBuf::from("runs"));
+            let options = ResumeOptions {
+                echo: !quiet,
+                ..Default::default()
+            };
+            let stop = CancellationToken::new();
+            watch_signals(stop.clone(), options.force.clone());
+            let new_dir = hive_core::run_dir(&out, &pb);
+            finish(hive_core::replay(&pb, &run_dir, &from, new_dir, options, stop).await)
         }
         Command::ServeMcp {
             playbooks,
@@ -339,10 +445,12 @@ async fn any_signal(streams: &mut [tokio::signal::unix::Signal]) {
     .await
 }
 
-async fn run(pb: &Playbook, options: RunOptions) -> ExitCode {
-    let stop = CancellationToken::new();
-    watch_signals(stop.clone(), options.force.clone());
-    match hive_core::run(pb, options, stop).await {
+fn finish(result: Result<RunSummary, RunError>) -> ExitCode {
+    match result {
+        Err(err @ (RunError::Resume { .. } | RunError::Replay { .. })) => {
+            eprintln!("error: {err}");
+            ExitCode::from(2)
+        }
         Err(err) => {
             eprintln!("error: {err}");
             ExitCode::FAILURE
