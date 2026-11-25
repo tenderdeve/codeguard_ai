@@ -1194,3 +1194,11 @@ ledger_prompt = "report_ledger"
               .splitlines()]
     (gaps,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
     assert sorted(g.split()[0] for g in gaps) == ["C2", "C5", "C6"], gaps
+
+
+def test_generic_facets_match_ids_and_give_nothing_away():
+    generic = tomllib.loads((HERE / "facets-generic.toml").read_text())["facets"]
+    assert [f["id"] for f in generic] == [f["id"] for f in hive_rs.hb.facets()]
+    for incident in hive_rs.hb.all_incidents():
+        for facet in generic:
+            assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
