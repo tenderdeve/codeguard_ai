@@ -29,8 +29,12 @@ passes and the post format; this card gives the method.
 
 - One room post per defect. FOUND needs the trigger shown through cited lines and the
   party who loses; LEADS says what would confirm it.
-- No tables of sound functions and no coverage bookkeeping. An attempt that held is
-  one line in your reply: "tried <attempt> -> <outcome at path:line>".
+- Post every concrete suspicion; an unconfirmed one is LEADS. The rank carries how
+  much it matters, so a Low rank or a dependence on another party is never a reason
+  to stay silent.
+- No tables of sound functions and no coverage bookkeeping. Only an attempt the code
+  stops for every caller is one line in your reply: "tried <attempt> -> <outcome at
+  path:line>".
 - Rank by the severity card.
 
 ## Rationalizations to reject

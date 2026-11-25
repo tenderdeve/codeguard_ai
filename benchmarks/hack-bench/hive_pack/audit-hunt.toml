@@ -41,7 +41,7 @@ card_files = ["cards/lead.md", "cards/evidence.md", "cards/severity-contest.md"]
 mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
 model = "opus"
 fallback_model = "sonnet"
-card_files = ["cards/mapper.md", "cards/evidence.md", "cards/severity-contest.md"]
+card_files = ["cards/mapper.md", "cards/evidence.md"]
 
 [roles.mapper.meta.claudeCode.options]
 disallowedTools = [
@@ -122,7 +122,9 @@ order of calls with trace_calls. Do not hunt for defects and do not post to the 
 3. List the trust boundaries: every external system the scope calls (tokens, other
    protocols, contracts outside scope, privileged roles) and, for each, what it can
    do to this code: revert, return wrong or stale values, reenter, change its own
-   settings. Name the calls that cross each boundary.
+   settings. Name the calls that cross each boundary. Say what each party can do,
+   never whether a defect that depends on it matters: that is the hunters' and the
+   lead's call.
 
 Reply with ONLY a JSON object:
 {"units": {"hunt1": "<unit>", "hunt2": "<unit>", "hunt3": "<unit>", "hunt4": "<unit>"},
@@ -163,8 +165,11 @@ different trigger, function or harm takes its own post and label):
     who loses and how much) or "## LEADS" (concrete but unconfirmed: what you
     suspect, where, and what would confirm it).
 Cite every line you rely on as the evidence rule in your card says: each quote right
-after its own path:line. For an attempt that held, write one line in your reply,
-"tried <attempt> -> <outcome at path:line>", and post nothing about it. Reply
+after its own path:line. Post every concrete suspicion: one you could not confirm
+is a LEADS post, not a line in your reply. Never leave a claim unposted because it
+ranks Low or needs a trusted role, an external system or another unit to act; the
+rank says that. Only an attempt the code stops for every caller, at a cited line,
+is one reply line "tried <attempt> -> <outcome at path:line>" and no post. Reply
 "done"."""
 
 chase = """
