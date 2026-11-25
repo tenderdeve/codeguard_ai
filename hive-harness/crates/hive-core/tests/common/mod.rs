@@ -1,11 +1,14 @@
 #![allow(dead_code)]
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use hive_core::{Playbook, RunOptions};
+use serde_json::{Value, json};
+use tokio_util::sync::CancellationToken;
 
 /// `target/<profile>/hive-fake-agent`, built on first use if missing.
 pub fn fake_agent() -> &'static Path {
@@ -73,4 +76,55 @@ pub fn all_dead(pids: &[i32]) -> bool {
         std::thread::sleep(Duration::from_millis(50));
     }
     false
+}
+
+pub fn echo(text: &str) -> Value {
+    json!({"op": "echo", "text": text})
+}
+
+pub fn rule(needle: &str, script: Value) -> Value {
+    json!({"match": needle, "script": script})
+}
+
+/// Points every seat at the fake agent with its own rule file.
+pub fn fake_seats(pb: &mut Playbook, dir: &Path, scripts: &BTreeMap<&str, Value>) {
+    pb.defaults.run.cancel_grace = Some(0.5);
+    pb.defaults.run.kill_grace = Some(1.0);
+    pb.defaults.run.startup_timeout = Some(10.0);
+    for seat in &mut pb.seats {
+        seat.settings.command = Some(vec![fake_agent().display().to_string()]);
+        let file = rules(
+            dir,
+            &seat.name,
+            scripts
+                .get(seat.name.as_str())
+                .cloned()
+                .unwrap_or(json!([])),
+        );
+        seat.settings.env.insert("HIVE_FAKE_SCRIPT".into(), file);
+    }
+    for role in pb.roles.values_mut() {
+        role.command = None;
+    }
+}
+
+pub fn options(dir: &Path) -> RunOptions {
+    let workspace = dir.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    RunOptions {
+        workspace,
+        run_dir: dir.join("run"),
+        brief: None,
+        vars: BTreeMap::new(),
+        secrets: Vec::new(),
+        echo: false,
+        force: CancellationToken::new(),
+    }
+}
+
+pub fn inline(toml: &str, dir: &Path) -> Playbook {
+    let pb = Playbook::parse(toml, dir.to_path_buf()).unwrap();
+    let report = hive_core::validate(&pb);
+    assert!(report.is_ok(), "{:?}", report.errors);
+    pb
 }
