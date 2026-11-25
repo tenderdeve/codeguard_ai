@@ -9,9 +9,10 @@
 
 The playbook is hive_pack/audit.toml (arm A), hive_pack/audit-judged.toml with
 --judged, or hive_pack/audit-hunt.toml with --hunt, run as committed. Run-time
-values (bridge URL and a per-run bearer, the facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
-the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
-<run-dir>/hive/; this script maps it to what `run.py collect` grades.
+values (bridge URL and a per-run bearer, the facet briefs and cross-review peers
+per seat, the refuter rules, the flags) go to the harness in a 0600 var file in
+the run directory, deleted when the run ends. The harness writes its own run
+into <run-dir>/hive/; this script maps it to what `run.py collect` grades.
 
 `replay` starts a new run from a finished one: `hive replay` reuses the parent's
 phases before --from and plays the rest with --playbook (default: the parent's).
