@@ -982,7 +982,7 @@ def _adjudicate(
     return ("PROVEN_SEVERITY_HELD", f"severity_floor={severity}; {reason}")
 
 
-CHECKLIST_PATH = Path(__file__).with_name("audit_checklist.md")
+CHECKLIST_PATH = Path(os.environ.get("AUDIT_CHECKLIST") or Path(__file__).with_name("audit_checklist.md"))
 
 
 def audit_checklist_text() -> str:
