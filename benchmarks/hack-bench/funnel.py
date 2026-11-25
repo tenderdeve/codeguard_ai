@@ -12,8 +12,12 @@ hive/ subdir; a run with none of them (headless, desk) has a report stage only.
 A mention is a finding-sized chunk of agent text that names the vector's file
 and mechanism near one of its functions, the same test the report grader
 applies, with the function named in the same chunk (or in the lettered
-sub-item the mechanism sits in). Writes FUNNEL.md and funnel.json to --out-dir
-(default: the run dir). --aggregate prints, per bug, hit k/n and where it was
+sub-item the mechanism sits in). A vector is DETECTED when a report finding (any
+severity) or a ledger finding names it. A vector nobody noticed is NEAR when a
+FOUND or LEADS chunk names one of its functions and at least two of its bug-class
+stems (words of its mechanism phrases that are rare in the run's findings) but not
+the mechanism itself. Writes FUNNEL.md and funnel.json to --out-dir (default: the run
+dir). --aggregate prints, per bug, hit, detected and near k/n and where it was
 lost, and per run the findings, unmatched >=Medium findings, evidence ok,
 falsify broken and cost; with --out-dir it also writes AGGREGATE.md and
 aggregate.json.
@@ -44,6 +48,20 @@ SKIP_SECTIONS = ("FUNCTIONS",)
 CAP_SEVERITY = re.compile(r"\b(?=(?:Critical|High|Medium|Low|Informational)\b)")
 BLIND_DONE = re.compile(r"^Blind round complete", re.I)
 SUB_ITEM = re.compile(r"(?:(?<=\s)|^)(?:\([a-z]\)|[a-z][.)])\s")
+FINDING_SECTIONS = ("FOUND", "LEAD")
+TERM = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
+NEAR_MIN_TERMS = 2
+STEM = 5
+NEAR_STOP = frozenset({
+    "about", "above", "after", "again", "against", "also", "another", "back", "because",
+    "been", "before", "being", "below", "between", "both", "cannot", "contract", "could",
+    "does", "doesn", "down", "during", "each", "either", "every", "from", "function",
+    "functions", "further", "gets", "have", "into", "more", "most", "must", "never", "once",
+    "only", "other", "over", "same", "should", "since", "some", "such", "than", "that",
+    "their", "them", "then", "there", "these", "they", "this", "those", "through", "under",
+    "until", "upon", "user", "users", "very", "were", "what", "when", "where", "which",
+    "while", "will", "with", "within", "without", "would",
+})
 
 
 @dataclass
@@ -71,6 +89,8 @@ class VectorFunnel:
     lost_at: str | None
     stages: dict[str, list[Mention]]
     report: dict
+    detected: bool = False
+    near: list[Mention] = field(default_factory=list)
 
 
 def _find(run_dir: Path, name: str) -> Path | None:
@@ -150,6 +170,13 @@ def matches(vector: dict, text: str, need_file: bool = True) -> bool:
     return grade.near_match(vector, text, need_file) is not None
 
 
+def function_pattern(vector: dict) -> re.Pattern | None:
+    names = "|".join(re.escape(f) for f in vector.get("functions", []))
+    if not names:
+        return None
+    return re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
+
+
 def item_bounds(text: str, at: int) -> tuple[int, int]:
     """The lettered sub-item (``(a)``, ``b)``) around ``at``, else the whole chunk."""
     starts = [m.start() for m in SUB_ITEM.finditer(text)]
@@ -160,10 +187,9 @@ def item_bounds(text: str, at: int) -> tuple[int, int]:
 def named_in_item(vector: dict, text: str) -> bool:
     """A mechanism phrase whose chunk, or lettered sub-item when it sits in one,
     names one of the vector's functions; any chunk when the vector lists none."""
-    names = "|".join(re.escape(f) for f in vector.get("functions", []))
-    if not names:
+    fn = function_pattern(vector)
+    if fn is None:
         return True
-    fn = re.compile(rf"(?<![A-Za-z0-9_])(?:{names})(?![A-Za-z0-9_])", re.IGNORECASE)
     return any(
         fn.search(text[slice(*item_bounds(text, at))])
         for at in grade.mechanism_offsets(vector, text)
@@ -241,6 +267,66 @@ def notes_mentions(vector: dict, notes: str) -> list[Mention]:
                     )
                 )
                 break
+    return out
+
+
+def stems(text: str) -> set[str]:
+    """Content words of four letters or more, cut to their first five: ``refill``
+    and ``refills`` are one."""
+    words = {w.lower() for w in TERM.findall(text)}
+    return {w[:STEM] for w in words if len(w) >= 4 and w not in NEAR_STOP}
+
+
+def post_chunks(room: list[dict], notes: str) -> list[tuple[str, str | None, str | None, str]]:
+    """(source, seat, section, text) of every chunk of the seats' posts, or of the
+    reviewers' notes when there is no room."""
+    posts = [(f"room#{r['seq']}", r["seat"], r["body"]) for r in room if r["kind"] == "post"]
+    if not room:
+        posts = [
+            ("hive.md", head.group(1) if head else None, part)
+            for part in re.split(r"(?m)^(?=\s*#{1,6}\s*Reviewer:)", notes)
+            if part.strip()
+            for head in [REVIEWER.match(part.splitlines()[0])]
+        ]
+    return [
+        (source, seat, section, text)
+        for source, seat, body in posts
+        for section, text in chunks(body)
+    ]
+
+
+def class_stems(vector: dict, docs: list[set[str]]) -> set[str]:
+    """Stems of the vector's mechanism phrases that at most a quarter of the run's
+    FOUND and LEADS chunks use: its bug class without the codebase's common
+    vocabulary or its own file and function names."""
+    phrases = [*vector["mechanism_any"], *vector.get("mechanism_unordered", [])]
+    named = stems(" ".join([vector["file"], *vector.get("functions", [])]))
+    common = max(1, len(docs) // 4)
+    return {
+        s for s in set().union(*map(stems, phrases))
+        if s not in named and sum(s in d for d in docs) <= common
+    }
+
+
+def near_mentions(
+    vector: dict, posted: list[tuple[str, str | None, str | None, str]]
+) -> list[Mention]:
+    """FOUND or LEADS chunks that name one of the vector's functions and at least
+    two of its bug-class stems, but not its mechanism: one per source."""
+    fn = function_pattern(vector)
+    if fn is None:
+        return []
+    found = [c for c in posted if (c[2] or "").upper().startswith(FINDING_SECTIONS)]
+    docs = [stems(text) for *_, text in found]
+    terms = class_stems(vector, docs)
+    out: list[Mention] = []
+    for (source, seat, section, text), doc in zip(found, docs, strict=True):
+        if any(m.source == source for m in out) or len(terms & doc) < NEAR_MIN_TERMS:
+            continue
+        if fn.search(text) and not grade.mechanism_offsets(vector, text):
+            out.append(
+                Mention("near", source, seat, "near", chunk_severity(text), section, text[:200])
+            )
     return out
 
 
@@ -325,16 +411,26 @@ def _judged_sound(m: Mention) -> bool:
     return bool(m.section and "SOUND" in m.section.upper())
 
 
-def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False) -> str:
+def status(
+    verdict: str, mentions: dict[str, list[Mention]], dropped: bool = False, near: bool = False
+) -> str:
     """The verdict; for a MISS, JUDGED_SOUND when the agents only ever cleared
     the vector (CHECKED-SOUND), NOTICED_DROPPED when they or the report
-    discussed it otherwise, MISS when nobody did."""
+    discussed it otherwise, NEAR when a finding only came close, MISS when
+    nobody did."""
     if verdict != "MISS":
         return verdict
     seen = [m for ms in mentions.values() for m in ms]
     if seen and not dropped and all(_judged_sound(m) for m in seen):
         return "JUDGED_SOUND"
-    return "NOTICED_DROPPED" if dropped or seen else "MISS"
+    if dropped or seen:
+        return "NOTICED_DROPPED"
+    return "NEAR" if near else "MISS"
+
+
+def detected(reported: bool, mentions: dict[str, list[Mention]]) -> bool:
+    """Reported as a finding at any severity, or kept in the ledger as one."""
+    return reported or any(not _judged_sound(m) for m in mentions.get("ledger", []))
 
 
 def build(
@@ -347,11 +443,16 @@ def build(
     mentions = collect_mentions(run_dir, vectors)
     room = load_room(run_dir)
     stages_here = available_stages(run_dir, room, load_ledger(run_dir), report)
+    notes = _find(run_dir, "hive.md")
+    posted = post_chunks(room, notes.read_text(encoding="utf-8", errors="replace") if notes else "")
     out = []
     for v in vectors:
         r = results[v["id"]]
         per = mentions[v["id"]]
         dropped = grade.unreported_mentions(v, text, blocks) if r.verdict == "MISS" else []
+        found = detected(r.detected, per)
+        missed = status(r.verdict, per, bool(dropped)) == "MISS"
+        near = near_mentions(v, posted) if missed and not found else []
         present = [s for s in STAGES[:3] if per[s]] + (["report"] if r.verdict != "MISS" else [])
         first = present[0] if present else None
         raised = next((m.seat for s in STAGES[:3] for m in per[s]), None)
@@ -362,8 +463,10 @@ def build(
             lost = f"severity: {where} {r.reported_severity} < {v['min_severity']}"
         elif dropped:
             lost = "report (discussed outside any finding)"
+        elif r.detected:
+            lost = "report (a finding the grader cannot credit: no file, or another vector's)"
         elif not present:
-            lost = "never surfaced"
+            lost = "near (function and class named, mechanism not)" if near else "never surfaced"
         elif all(_judged_sound(m) for s in STAGES[:3] for m in per[s]):
             lost = f"{present[0]} (judged sound)"
         else:
@@ -373,7 +476,7 @@ def build(
             VectorFunnel(
                 id=v["id"],
                 title=v["title"],
-                status=status(r.verdict, per, bool(dropped)),
+                status=status(r.verdict, per, bool(dropped), bool(near)),
                 min_severity=v["min_severity"],
                 first_stage=first,
                 raised_by=raised,
@@ -387,6 +490,8 @@ def build(
                     "excerpt": r.excerpt,
                     "dropped": dropped,
                 },
+                detected=found,
+                near=near,
             )
         )
     return out, stages_here
@@ -415,10 +520,13 @@ def _stage_cell(ms: list[Mention], available: bool) -> str:
 
 
 def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: list[str]) -> str:
+    n = len(funnel)
     lines = [
         f"# Funnel — {name}",
         f"run: {run_dir}",
         f"stages in this run: {' -> '.join(stages_here) or 'none'}",
+        f"hit {sum(f.status == 'HIT' for f in funnel)}/{n}, detected "
+        f"{sum(f.detected for f in funnel)}/{n}, near {sum(f.status == 'NEAR' for f in funnel)}/{n}",
         "",
         "| vector | status | blind | room | ledger | report | first seen | lost at |",
         "|---|---|---|---|---|---|---|---|",
@@ -447,6 +555,8 @@ def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: li
         for s in STAGES[:3]:
             for m in f.stages[s]:
                 lines.append(f"- {f.id} {m.source} ({m.seat}, {m.section or m.kind}): {m.excerpt}")
+        for m in f.near:
+            lines.append(f"- {f.id} near {m.source} ({m.seat}): {m.excerpt}")
     return "\n".join(lines) + "\n"
 
 
@@ -472,7 +582,10 @@ def run_summary(run_dir: Path) -> dict:
     return {
         "run": str(run_dir),
         "incident": incident["id"],
-        "vectors": {f.id: {"status": f.status, "lost_at": f.lost_at} for f in funnel},
+        "vectors": {
+            f.id: {"status": f.status, "lost_at": f.lost_at, "detected": f.detected}
+            for f in funnel
+        },
         "findings": len({b.label for b in blocks if not b.lead}),
         "unmatched": len(grade.unmatched_serious(blocks, vectors, results, UNMATCHED_LEVELS)),
         "evidence_ok": evidence.get("ok"),
@@ -492,9 +605,13 @@ def aggregate(run_dirs: list[Path]) -> dict:
     bugs: dict[str, dict] = {}
     for r in runs:
         for vid, v in r["vectors"].items():
-            bug = bugs.setdefault(f"{r['incident']} {vid}", {"hit": 0, "n": 0, "lost_at": {}})
+            bug = bugs.setdefault(
+                f"{r['incident']} {vid}", {"hit": 0, "detected": 0, "near": 0, "n": 0, "lost_at": {}}
+            )
             bug["n"] += 1
             bug["hit"] += v["status"] == "HIT"
+            bug["detected"] += v["detected"]
+            bug["near"] += v["status"] == "NEAR"
             if v["lost_at"]:
                 bug["lost_at"][v["lost_at"]] = bug["lost_at"].get(v["lost_at"], 0) + 1
     ok, checked = _total(runs, "evidence_ok"), _total(runs, "evidence_checked")
@@ -519,22 +636,33 @@ def render_aggregate(agg: dict) -> str:
     lines = [
         f"# Funnel aggregate — {len(agg['runs'])} runs",
         "",
-        "| run | hits | findings | unmatched >=Medium | evidence ok | falsify broken | cost $ |",
-        "|---|---|---|---|---|---|---|",
+        (
+            "| run | hits | detected | near | findings | unmatched >=Medium | evidence ok "
+            "| falsify broken | cost $ |"
+        ),
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in agg["runs"]:
-        hits = sum(v["status"] == "HIT" for v in r["vectors"].values())
+        vs = r["vectors"].values()
+        n = len(vs)
+        counts = (
+            f"{sum(v['status'] == 'HIT' for v in vs)}/{n} | {sum(v['detected'] for v in vs)}/{n} | "
+            f"{sum(v['status'] == 'NEAR' for v in vs)}/{n}"
+        )
         evidence = (
             f"{r['evidence_ok']}/{r['evidence_checked']}" if r["evidence_checked"] else "-"
         )
         lines.append(
-            f"| {r['run']} | {hits}/{len(r['vectors'])} | {r['findings']} | {r['unmatched']} | "
+            f"| {r['run']} | {counts} | {r['findings']} | {r['unmatched']} | "
             f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['cost_usd'])} |"
         )
-    lines += ["", "| bug | hit k/n | lost at |", "|---|---|---|"]
+    lines += ["", "| bug | hit k/n | detected k/n | near k/n | lost at |", "|---|---|---|---|---|"]
     for name, bug in agg["bugs"].items():
         lost = "; ".join(f"{where} x{n}" for where, n in sorted(bug["lost_at"].items())) or "-"
-        lines.append(f"| {name} | {bug['hit']}/{bug['n']} | {lost} |")
+        lines.append(
+            f"| {name} | {bug['hit']}/{bug['n']} | {bug['detected']}/{bug['n']} | "
+            f"{bug['near']}/{bug['n']} | {lost} |"
+        )
     t = agg["totals"]
     pct = f"{t['evidence_ok_pct']}%" if t["evidence_ok_pct"] is not None else "n/a"
     lines += [
