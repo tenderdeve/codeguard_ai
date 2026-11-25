@@ -1202,3 +1202,10 @@ def test_generic_facets_match_ids_and_give_nothing_away():
     for incident in hive_rs.hb.all_incidents():
         for facet in generic:
             assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
+
+
+def test_generic_checklist_gives_nothing_away():
+    text = (HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist-generic.md").read_text()
+    assert len(re.findall(r"^\d+\. ", text, re.M)) == 28
+    for incident in hive_rs.hb.all_incidents():
+        assert hive_rs.giveaways(incident, text) == []
