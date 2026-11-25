@@ -255,6 +255,30 @@ pub async fn resume(
     opts: ResumeOptions,
     stop: CancellationToken,
 ) -> Result<RunSummary, RunError> {
+    let cp = resumable(pb, run_dir, &opts.vars)?;
+    let options = RunOptions {
+        workspace: cp.workspace.clone(),
+        run_dir: run_dir.to_path_buf(),
+        brief: Some(cp.brief.clone()),
+        vars: opts.vars,
+        secrets: opts.secrets,
+        echo: opts.echo,
+        force: opts.force,
+    };
+    let restore = Restore {
+        cp,
+        mode: Mode::Resume,
+    };
+    start(pb, options, stop, Some(restore)).await
+}
+
+/// The checkpoint [`resume`] would continue `run_dir` from with `pb` and
+/// `vars` (on top of the vars bound into `pb`), or why it refuses.
+pub fn resumable(
+    pb: &Playbook,
+    run_dir: &Path,
+    vars: &BTreeMap<String, Value>,
+) -> Result<Checkpoint, RunError> {
     let refuse = |reason: String| RunError::Resume {
         path: run_dir.to_path_buf(),
         reason,
@@ -272,24 +296,11 @@ pub async fn resume(
     if cp.done >= pb.phases.len() {
         return Err(refuse("every phase has already finished".into()));
     }
-    let problems = checkpoint::var_problems(&cp, &runtime_vars(pb, &opts.vars), false);
+    let problems = checkpoint::var_problems(&cp, &runtime_vars(pb, vars), false);
     if !problems.is_empty() {
         return Err(refuse(problems.join("; ")));
     }
-    let options = RunOptions {
-        workspace: cp.workspace.clone(),
-        run_dir: run_dir.to_path_buf(),
-        brief: Some(cp.brief.clone()),
-        vars: opts.vars,
-        secrets: opts.secrets,
-        echo: opts.echo,
-        force: opts.force,
-    };
-    let restore = Restore {
-        cp,
-        mode: Mode::Resume,
-    };
-    start(pb, options, stop, Some(restore)).await
+    Ok(cp)
 }
 
 /// Starts a new run in `run_dir` that reuses everything `source` did before
@@ -303,28 +314,7 @@ pub async fn replay(
     opts: ResumeOptions,
     stop: CancellationToken,
 ) -> Result<RunSummary, RunError> {
-    let refuse = |reason: String| RunError::Replay {
-        path: source.to_path_buf(),
-        reason,
-    };
-    let index = (0..pb.phases.len())
-        .find(|&i| pb.phase_id(i) == from)
-        .ok_or_else(|| refuse(format!("the new playbook has no phase {from:?}")))?;
-    let all = checkpoint::all(source);
-    let cp = all.get(&index).cloned().ok_or_else(|| {
-        refuse(format!(
-            "the run has no checkpoint before phase {from:?}: it did not finish the phases before it"
-        ))
-    })?;
-    let mut problems = checkpoint::replay_problems(&cp.playbook, pb, index);
-    problems.extend(checkpoint::var_problems(
-        &cp,
-        &runtime_vars(pb, &opts.vars),
-        true,
-    ));
-    if !problems.is_empty() {
-        return Err(refuse(problems.join("; ")));
-    }
+    let (cp, copies) = replayable(pb, source, from, &opts.vars)?;
     let options = RunOptions {
         workspace: cp.workspace.clone(),
         run_dir,
@@ -339,10 +329,40 @@ pub async fn replay(
         mode: Mode::Replay {
             source: source.to_path_buf(),
             from: from.to_string(),
-            copies: all.range(..=index).map(|(_, c)| c.clone()).collect(),
+            copies,
         },
     };
     start(pb, options, stop, Some(restore)).await
+}
+
+/// The checkpoint [`replay`] would start from (taken before phase `from`)
+/// and the ones before it, or why it refuses.
+pub fn replayable(
+    pb: &Playbook,
+    source: &Path,
+    from: &str,
+    vars: &BTreeMap<String, Value>,
+) -> Result<(Checkpoint, Vec<Checkpoint>), RunError> {
+    let refuse = |reason: String| RunError::Replay {
+        path: source.to_path_buf(),
+        reason,
+    };
+    let index = (0..pb.phases.len())
+        .find(|&i| pb.phase_id(i) == from)
+        .ok_or_else(|| refuse(format!("the new playbook has no phase {from:?}")))?;
+    let all = checkpoint::all(source);
+    let cp = all.get(&index).cloned().ok_or_else(|| {
+        refuse(format!(
+            "the run has no checkpoint before phase {from:?}: it did not finish the phases before it"
+        ))
+    })?;
+    let mut problems = checkpoint::replay_problems(&cp.playbook, pb, index);
+    problems.extend(checkpoint::var_problems(&cp, &runtime_vars(pb, vars), true));
+    if !problems.is_empty() {
+        return Err(refuse(problems.join("; ")));
+    }
+    let copies = all.range(..=index).map(|(_, c)| c.clone()).collect();
+    Ok((cp, copies))
 }
 
 fn short(hash: &str) -> &str {
@@ -587,6 +607,14 @@ async fn start(
                 "replayed",
                 json!({"source": source, "from": from, "copied": copies.len()}),
             );
+            if let Some(state) = lock(&episode.ledger).as_ref() {
+                episode.tel.event(
+                    "",
+                    None,
+                    "ledger",
+                    json!({"entries": state.entries.len(), "file": state.file, "restored": true}),
+                );
+            }
         }
     }
 

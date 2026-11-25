@@ -17,7 +17,8 @@ pub mod verify;
 
 pub use dryrun::{DryRunOptions, dry_run};
 pub use episode::{
-    ResumeOptions, RunError, RunOptions, RunSummary, StopReason, replay, resume, run, run_dir,
+    ResumeOptions, RunError, RunOptions, RunSummary, StopReason, replay, replayable, resumable,
+    resume, run, run_dir,
 };
 pub use hive_acp::Secrets;
 pub use playbook::{
