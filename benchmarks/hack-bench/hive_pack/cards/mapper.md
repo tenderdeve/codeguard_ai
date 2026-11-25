@@ -22,7 +22,8 @@ nobody reads with the right question.
    (tokens, other protocols, contracts outside scope, privileged roles), write what
    that party can do to this code: revert, return wrong or stale values, reenter,
    change its own settings. Name the calls that cross the boundary, and whether the
-   code checks what comes back.
+   code checks what comes back. Describe what each party can do, not whether it is
+   trusted enough to ignore.
 
 ## Output discipline
 
