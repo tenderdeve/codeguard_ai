@@ -389,20 +389,7 @@ impl Runs {
     ) -> Result<Value, String> {
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
-        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
-        let (vars, refused) = self.client_vars(&pb, vars);
-        if !refused.is_empty() {
-            return Err(refused.join("\n"));
-        }
-        let pb = pb.bind(vars);
-        let report = hive_core::validate(&pb);
-        if !report.is_ok() {
-            return Err(self.server_redactor().redact_text(&format!(
-                "playbook {} is not valid:\n{}",
-                path.display(),
-                report.errors.join("\n")
-            )));
-        }
+        let pb = self.bound_playbook(&path, vars)?;
         let secrets = self.run_secrets(&pb);
         let namer = pb.clone();
         let out = self.config.out.clone();
@@ -426,25 +413,17 @@ impl Runs {
         )
     }
 
-    /// The playbook a checkpointed run recorded, loaded from under the roots,
-    /// with the server vars and the client's allowed `vars` bound and the
-    /// result validated. Vars must match the ones the run started with.
-    fn checkpointed_playbook(
+    /// The playbook at `path` (already resolved under the roots) with the
+    /// server vars and the client's allowed `vars` bound, validated.
+    fn bound_playbook(
         &self,
-        path: &str,
-        saved: &hive_core::checkpoint::Checkpoint,
+        path: &Path,
         vars: BTreeMap<String, Value>,
-        extra_ok: bool,
     ) -> Result<Playbook, String> {
-        let path = playbooks::resolve(self.roots()?, path)?;
-        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
+        let pb = Playbook::load(path).map_err(|e| e.to_string())?;
         let (vars, refused) = self.client_vars(&pb, vars);
         if !refused.is_empty() {
             return Err(refused.join("\n"));
-        }
-        let problems = hive_core::checkpoint::var_problems(saved, &vars, extra_ok);
-        if !problems.is_empty() {
-            return Err(problems.join("\n"));
         }
         let pb = pb.bind(vars);
         let report = hive_core::validate(&pb);
@@ -467,17 +446,11 @@ impl Runs {
         vars: BTreeMap<String, Value>,
     ) -> Result<Value, String> {
         let dir = self.dir_of(id)?;
-        if lock(&self.entries)
-            .get(id)
-            .is_some_and(|e| e.live.is_some())
-        {
-            return Err(format!("run {id:?} is still running"));
-        }
         let saved = hive_core::checkpoint::latest(&dir)
             .ok_or_else(|| format!("run {id:?} has no checkpoint to resume from"))?;
         self.same_workspace(&saved.workspace)?;
-        let path = saved.playbook.path.display().to_string();
-        let pb = self.checkpointed_playbook(&path, &saved, vars, false)?;
+        let path = playbooks::resolve(self.roots()?, &saved.playbook.path.display().to_string())?;
+        let pb = self.bound_playbook(&path, vars)?;
         hive_core::resumable(&pb, &dir, &BTreeMap::new()).map_err(|e| e.to_string())?;
         let secrets = self.run_secrets(&pb);
         let server_secrets = self.server_secrets.clone();
@@ -511,7 +484,7 @@ impl Runs {
         let saved = hive_core::checkpoint::latest(&source)
             .ok_or_else(|| format!("run {id:?} has no checkpoints to replay"))?;
         self.same_workspace(&saved.workspace)?;
-        let pb = self.checkpointed_playbook(playbook, &saved, vars, true)?;
+        let pb = self.bound_playbook(&playbooks::resolve(self.roots()?, playbook)?, vars)?;
         hive_core::replayable(&pb, &source, from, &BTreeMap::new()).map_err(|e| e.to_string())?;
         let secrets = self.run_secrets(&pb);
         let namer = pb.clone();
@@ -577,13 +550,6 @@ impl Runs {
         }
         let (id, run_dir) = {
             let mut entries = lock(&self.entries);
-            let running = entries.values().filter(|e| e.live.is_some()).count();
-            if running >= self.config.max_concurrent {
-                return Err(format!(
-                    "{running} run(s) already running (max {}); wait or cancel one",
-                    self.config.max_concurrent
-                ));
-            }
             let (id, run_dir) = match existing {
                 Some(id) => {
                     let entry = entries.get(&id).ok_or_else(|| format!("no run {id:?}"))?;
@@ -603,6 +569,13 @@ impl Runs {
                     (id, run_dir)
                 }
             };
+            let running = entries.values().filter(|e| e.live.is_some()).count();
+            if running >= self.config.max_concurrent {
+                return Err(format!(
+                    "{running} run(s) already running (max {}); wait or cancel one",
+                    self.config.max_concurrent
+                ));
+            }
             entries.insert(
                 id.clone(),
                 Entry {
