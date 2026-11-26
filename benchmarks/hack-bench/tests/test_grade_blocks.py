@@ -39,6 +39,24 @@ def test_severity_at_takes_the_final_stated_level(phrase, expected):
     assert grade.severity_at(f"{phrase} — title", 0) == expected
 
 
+def test_compact_entries_are_findings_at_their_section_severity():
+    text = (
+        "## Medium ### F-1 (C1): ToyVault.deposit ignores maxDeposit (raised from Low) Body. "
+        "## Low F-2 (C5): stale tracker after removal. Proof: unproven. Seat: a. "
+        "F-3 (C7) High: unchecked cast. Seat: b. ## Areas reviewed math-S1 became F-2 (C5). "
+        "## Unproven leads F-2 (C5): a candidate for a mock proof"
+    )
+    assert labels(text) == {"F1": "medium", "F2": "low", "F3": "high", "lead": None}
+
+
+def test_finding_without_the_file_is_detected_but_not_graded():
+    vector = {"id": "V", "title": "t", "file": "ToyVault", "functions": ["deposit"],
+              "mechanism_any": ["slippage"], "min_severity": "medium"}
+    blocks = grade.split_blocks("## Low F-1 (C2): no slippage bound on deposit or redeem.")
+    (result,) = grade.grade_all([vector], blocks)
+    assert (result.verdict, result.detected) == ("MISS", True)
+
+
 def test_info_and_gas_headings_read_as_informational():
     assert labels("F-1 — Info — event missing F-2 — Gas — cache length") == {
         "F1": "informational",

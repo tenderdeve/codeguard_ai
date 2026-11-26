@@ -396,6 +396,11 @@ Now act as the final reviewer and write the report under these rules:
 
 {refute}
 
+Report format: every finding, at every severity, is its own block: a heading line
+"### F-<k> — <Severity> — <title>", then its body. Never list findings as compact
+paragraphs or one-line entries ("F-<k> (C<n>): ..."); a summary table may list
+them too, but each still gets its own block.
+
 Ledger records (the harness's own): status "finding", "rejected" (broken in the room
 with a cited line) or "sound" (a CHECKED-SOUND claim kept for the record); marks
 "survived_falsification", "broken" (a broken sound claim is now a Medium finding) and
