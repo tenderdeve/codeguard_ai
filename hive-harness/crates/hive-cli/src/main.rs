@@ -161,13 +161,6 @@ fn load(path: &Path, vars: VarArgs) -> Result<(Playbook, Validation), ExitCode> 
         eprintln!("error: {e}");
         ExitCode::from(2)
     })?;
-    load_bound(path, vars)
-}
-
-fn load_bound(
-    path: &Path,
-    vars: BTreeMap<String, Value>,
-) -> Result<(Playbook, Validation), ExitCode> {
     let playbook = Playbook::load(path)
         .map_err(|e| {
             eprintln!("error: {e}");
@@ -297,22 +290,8 @@ async fn dispatch(cli: Cli) -> ExitCode {
                 );
                 return ExitCode::from(2);
             };
-            let vars = match vars.collect() {
-                Ok(vars) => vars,
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    return ExitCode::from(2);
-                }
-            };
-            let problems = hive_core::checkpoint::var_problems(&saved, &vars, false);
-            if !problems.is_empty() {
-                for problem in problems {
-                    eprintln!("error: cannot resume {}: {problem}", run_dir.display());
-                }
-                return ExitCode::from(2);
-            }
             let path = playbook.unwrap_or(saved.playbook.path);
-            let (pb, _) = match load_bound(&path, vars) {
+            let (pb, _) = match load(&path, vars) {
                 Ok(loaded) => loaded,
                 Err(code) => return code,
             };
@@ -339,6 +318,14 @@ async fn dispatch(cli: Cli) -> ExitCode {
             let out = out
                 .or_else(|| run_dir.parent().map(Path::to_path_buf))
                 .unwrap_or_else(|| PathBuf::from("runs"));
+            match hive_core::replayable(&pb, &run_dir, &from, &BTreeMap::new()) {
+                Ok(warnings) => {
+                    for warning in warnings {
+                        eprintln!("warning: {warning}");
+                    }
+                }
+                Err(err) => return finish(Err(err)),
+            }
             let options = ResumeOptions {
                 echo: !quiet,
                 ..Default::default()
@@ -447,7 +434,9 @@ async fn any_signal(streams: &mut [tokio::signal::unix::Signal]) {
 
 fn finish(result: Result<RunSummary, RunError>) -> ExitCode {
     match result {
-        Err(err @ (RunError::Resume { .. } | RunError::Replay { .. })) => {
+        Err(
+            err @ (RunError::Resume { .. } | RunError::Replay { .. } | RunError::Locked { .. }),
+        ) => {
             eprintln!("error: {err}");
             ExitCode::from(2)
         }
