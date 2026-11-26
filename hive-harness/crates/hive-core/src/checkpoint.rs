@@ -252,6 +252,33 @@ pub fn write(run_dir: &Path, name: &str, doc: &Value) -> std::io::Result<()> {
     std::fs::rename(&tmp, dir.join(name))
 }
 
+/// Takes the run directory's lock (`state/.lock`) for as long as the
+/// returned file stays open; `None` while another process or run holds it.
+/// The lock goes away with the process that held it.
+pub fn lock_run(run_dir: &Path) -> std::io::Result<Option<std::fs::File>> {
+    let dir = state_dir(run_dir);
+    std::fs::create_dir_all(&dir)?;
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(".lock"))?;
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd;
+        // SAFETY: flock on a descriptor this function owns.
+        let taken = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
+        if !taken {
+            let err = std::io::Error::last_os_error();
+            return match err.raw_os_error() {
+                Some(libc::EWOULDBLOCK) => Ok(None),
+                _ => Err(err),
+            };
+        }
+    }
+    Ok(Some(file))
+}
+
 fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
     let mut options = std::fs::OpenOptions::new();
@@ -319,6 +346,15 @@ mod tests {
         assert!(problems.contains("not started with: extra"), "{problems}");
         assert!(!problems.contains("other-value") && !problems.contains("s3cret"));
         assert_eq!(var_problems(&cp, &wrong, true).len(), 2);
+    }
+
+    #[test]
+    fn a_run_lock_is_exclusive_until_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let held = lock_run(dir.path()).unwrap().expect("first lock");
+        assert!(lock_run(dir.path()).unwrap().is_none());
+        drop(held);
+        assert!(lock_run(dir.path()).unwrap().is_some());
     }
 
     #[test]

@@ -13,7 +13,7 @@ use futures::FutureExt;
 use futures::stream::{self, StreamExt};
 use hive_acp::{AcpError, PermissionPolicy, Seat, SeatConfig, SessionOptions, TurnResult};
 use hive_room::{Room, RoomServer};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -93,13 +93,15 @@ pub enum RunError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("run directory {path} is in use by another run, resume or replay")]
+    Locked { path: PathBuf },
     #[error("cannot resume {path}: {reason}")]
     Resume { path: PathBuf, reason: String },
     #[error("cannot replay {path}: {reason}")]
     Replay { path: PathBuf, reason: String },
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 struct SeatStats {
     role: String,
     agent: String,
@@ -430,12 +432,18 @@ async fn start(
         })?;
     }
     create_private_dir(&dir).map_err(setup)?;
+    let Some(_run_lock) = checkpoint::lock_run(&dir).map_err(setup)? else {
+        return Err(RunError::Locked { path: dir });
+    };
     let room = match saved {
         None => Room::new(dir.join("room.jsonl")),
         Some(cp) => {
             let log = dir.join("room.jsonl");
             if resuming && log.exists() {
-                let kept = dir.join(format!("room.pre-resume-{}.jsonl", cp.resumes + 1));
+                let kept = (1..)
+                    .map(|n| dir.join(format!("room.pre-resume-{n}.jsonl")))
+                    .find(|p| !p.exists())
+                    .unwrap_or_default();
                 std::fs::rename(&log, kept).map_err(setup)?;
             }
             Room::restore(log, cp.room.clone())

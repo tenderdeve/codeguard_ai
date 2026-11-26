@@ -157,6 +157,18 @@ async fn interrupted(dir: &Path, text: &str) -> PathBuf {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let second = playbook(text, dir, Some(SECRET), json!({"op": "hang"}));
+    let busy = hive_core::resume(
+        &second,
+        &run_dir,
+        resume_options(),
+        CancellationToken::new(),
+    )
+    .await;
+    assert!(
+        matches!(busy, Err(RunError::Locked { .. })),
+        "a live run is locked: {busy:?}"
+    );
     stop.cancel();
     let summary = run.await.unwrap().unwrap();
     assert_eq!(summary.stop_reason, StopReason::Interrupted);
@@ -170,6 +182,7 @@ async fn a_resumed_run_finishes_with_the_ledger_an_uninterrupted_run_gets() {
 
     let dir = tempfile::tempdir().unwrap();
     let run_dir = interrupted(dir.path(), PLAYBOOK).await;
+    std::fs::write(run_dir.join("room.pre-resume-1.jsonl"), "kept").unwrap();
     let pb = playbook(PLAYBOOK, dir.path(), Some(SECRET), echo(LEDGER));
     let summary = hive_core::resume(&pb, &run_dir, resume_options(), CancellationToken::new())
         .await
@@ -220,7 +233,8 @@ async fn a_resumed_run_finishes_with_the_ledger_an_uninterrupted_run_gets() {
         .map(|p| p["phase"].as_str().unwrap())
         .collect();
     assert_eq!(phases, ["plan", "answers", "ledger", "report"]);
-    assert!(run_dir.join("room.pre-resume-1.jsonl").exists());
+    assert_eq!(read(&run_dir.join("room.pre-resume-1.jsonl")), "kept");
+    assert!(read(&run_dir.join("room.pre-resume-2.jsonl")).contains("A1: first point"));
     assert!(run_dir.join("state/04-report.json").exists());
     assert!(all_dead(&seat_pids(&events)));
 }
@@ -232,7 +246,11 @@ async fn checkpoints_hold_hashes_of_run_time_vars_never_their_values() {
     let mut names = Vec::new();
     for entry in std::fs::read_dir(run_dir.join("state")).unwrap() {
         let path = entry.unwrap().path();
-        names.push(path.file_name().unwrap().to_string_lossy().into_owned());
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if name == ".lock" {
+            continue;
+        }
+        names.push(name);
         let text = read(&path);
         assert!(!text.contains(SECRET), "{}", path.display());
         let cp: Value = serde_json::from_str(&text).unwrap();
