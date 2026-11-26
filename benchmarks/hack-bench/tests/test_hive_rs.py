@@ -1196,22 +1196,11 @@ ledger_prompt = "report_ledger"
     assert sorted(g.split()[0] for g in gaps) == ["C2", "C5", "C6"], gaps
 
 
-def test_generic_facets_match_ids_and_give_nothing_away():
-    generic = tomllib.loads((HERE / "facets-generic.toml").read_text())["facets"]
-    assert [f["id"] for f in generic] == [f["id"] for f in hive_rs.hb.facets()]
+def test_facets_and_checklist_give_nothing_away():
+    checklist = hive_rs.hb.CHECKLIST.read_text()
+    assert len(re.findall(r"^\d+\. ", checklist, re.M)) == 28
+    assert hive_rs.hb.held_out_leaks(hive_rs.hb.all_incidents()) == []
     for incident in hive_rs.hb.all_incidents():
-        for facet in generic:
+        assert hive_rs.giveaways(incident, checklist) == []
+        for facet in hive_rs.hb.facets():
             assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
-    default = hive_rs.hb.FACETS
-    try:
-        hive_rs.hb.FACETS = HERE / "facets-generic.toml"
-        assert hive_rs.hb.held_out_leaks(hive_rs.hb.all_incidents()) == []
-    finally:
-        hive_rs.hb.FACETS = default
-
-
-def test_generic_checklist_gives_nothing_away():
-    text = (HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist-generic.md").read_text()
-    assert len(re.findall(r"^\d+\. ", text, re.M)) == 28
-    for incident in hive_rs.hb.all_incidents():
-        assert hive_rs.giveaways(incident, text) == []

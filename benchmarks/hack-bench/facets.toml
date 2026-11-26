@@ -1,39 +1,55 @@
-# Round-one reviewers of `run.py hive`. Each owns a slice of the audit checklist
-# and works blind (no view of the others) across every in-scope contract.
-
 [[facets]]
 id = "ordering"
 name = "Ordering and accounting"
 classes = "7, 8, 9, 10 and 18"
-focus = """For every external or public function that changes state, and for every internal hook that runs whenever a token balance moves (sends between holders, creation, destruction), call trace_calls and write down the ordered sequence of accruals, balance and supply changes, claim creation (shares, fee shares, reward units) and external calls. At each step ask:
-- has every accumulator this step reads (interest, fees, rewards, total supply, total assets) been brought up to date first?
-- is a claim created before a distribution that should exclude it, or after one that should include it?
-- does any path that moves balances (holder-to-holder sends included) skip an accrual or checkpoint that the entry and exit paths perform?
-- can value recognized in one step be captured by entering just before it?
-Then write the entry, exit and holder-to-holder sequences side by side and list every step (accrual, fee-claim creation, checkpoint, notification) present in one and missing from another. For every checkpoint or distributor that reads a supply or balance, name the exact value it reads at that moment (before or after pending fee claims are created, before or after the balance change) and the value it should read.
-Also pair every operation with its mirror and its variants (put in / take out, user path / admin or permissionless path doing the same thing, each branch of one function) and diff their guards and state writes: a guard, delay or update present on one side and missing on the other is a finding. Where several functions write one variable, check the one with the weakest validation."""
+focus = """
+List every state-changing entry point and, with trace_calls, the order of its reads, writes and external calls. For each one ask:
+1. Accrual (class 7): is interest, fee or reward state brought current before any balance, supply, rate or price it depends on changes? Check every path, including liquidation, admin setters and emergency exits. Does any path skip the update?
+2. Distribution (class 8): for each distribution of value (fees, rewards, yield), who is counted and as of when? Is every holder counted exactly once?
+3. Step-wise income (class 9): where is value recognized in one jump (harvest, repayment, settlement, rate update)? Compute the profit of depositing just before the jump and withdrawing just after, net of fees and delays.
+4. Conservation (class 10): write the invariant sum(user claims) <= assets held + receivables. Check it after each function, including losses, bad-debt write-offs and partial exits. Who absorbs a loss, and can someone exit first to avoid it?
+5. Reentrancy (class 18): mark state written after any external call, token send or receiver callback (ERC777/721/1155 hooks, native-value sends). Can re-entry into another function, or a view function that another contract reads mid-call, observe stale state? Is the reentrancy guard shared across all affected functions?
+"""
 
 [[facets]]
 id = "integrations"
 name = "Integrations and tokens"
 classes = "3, 13, 15, 16, 17 and 19"
-focus = """For every call into another protocol or token, list the target's own limits and signals (its per-call maximums for putting value in and taking it out; caps; pause; available liquidity; losses) and check that the caller consults each one before calling, and what happens when the target is full, paused, reverting or loses value.
-For every approval or allowance change and every add, enable, set, remove or disable path, walk the inverse, then run it once per token behaviour in class 15: no return value, revert on a zero-value approval, revert on changing a non-zero allowance, a fee charged on movement, rebasing, pausable or blocklisting, decimals other than 18. Name each behaviour and say what happens.
-For every function anyone can call that moves value between destinations (markets, strategies, pools, idle balance), list per destination whether value can be moved in and whether it can be moved back out, by that path or any other. Anything that can be pushed where it cannot be pulled back is stranded (classes 3 and 19)."""
+focus = """
+Enumerate every external contract and token the code touches, then check each one.
+1. Tokens (class 15): assume the token may return no bool, return false instead of reverting, charge a fee when sent, rebase, pause, blocklist, revert on zero-value transfers or approvals, require the allowance to be reset to zero first, or use non-18 decimals. Is SafeERC20 used? Is the credited amount the measured balance delta?
+2. Balance reads (class 16): find every balanceOf(this) and address(this).balance. Can a direct or forced send raise it and skew rates, caps or checks?
+3. Integrated protocols (class 13): for each external vault, pool or bridge, read its pause, cap, withdrawal-queue and fee behaviour. Can one full, paused or reverting target block or misroute everything else? Are its return values used instead of assumed?
+4. Arbitrary calls (class 17): can a user supply the call target, trade route, calldata or callback? Could that call spend approvals or balances the contract holds? Are callback senders verified?
+5. Denial of service (class 19): look for unbounded loops, push-payments to receivers that can revert, and preconditions a third party can break with dust or a front-run.
+6. Reverse paths (class 3): for every add/enable/set of a token, integration or approval, can it be removed again cleanly with balances and allowances unwound?
+"""
 
 [[facets]]
 id = "math"
 name = "Math and rounding"
 classes = "5, 6, 12, 21, 22 and 23"
-focus = """For every conversion between an asset amount and a share or debt amount, compute concrete numbers at empty supply, 1 wei, dust and normal supply, and after assets arrive without going through the entry point. Then simulate 100 entry-and-exit round trips at low supply, including through any integration that rounds against the caller, and report the share-price drift and who bears it.
-For every division, name the rounding mode, who it favours and whether the result can truncate to zero.
-For every fee, penalty or charge: does it scale with the amount moved or the effect caused? Compute its cost for the action at its smallest and largest size against what that action buys (a rate moved, liquidity displaced, a position shifted). A flat charge that is small against the gain is a finding."""
+focus = """
+For every multiply, divide, scale, cast and conversion:
+1. Shares and rates (class 5): write the asset-to-share and share-to-asset formulas. Compute them with supply 0, supply 1 wei, and dust supply after a large direct send. Can an early entrant push the rate so that later entries receive 0 shares? Does an entry/exit round trip repeated at low supply return more than was put in?
+2. Rounding (class 6): rounding must favour the protocol, down when issuing shares or paying out, up when charging the user (ERC-4626 rule). Check each mulDiv's rounding mode, divide-before-multiply chains, and divisions that truncate a fee or debt to zero.
+3. Derived prices (class 12): check inverted (1/p) and chained (p*rate) prices at extreme but reachable inputs. Compute when they truncate to zero or overflow, and check that feed decimals are normalized.
+4. Edges (class 21): test 0, 1, max-value markers, an empty array, the first and last element, and < vs <= at each boundary.
+5. Casts and unchecked (class 22): find downcasts with no bounds check, signed/unsigned mixing, unchecked blocks that can wrap, and decimal scaling across 6/8/18/24-decimal tokens.
+6. Division by zero (class 23): list each denominator (supply, price, weight, time delta). Can an attacker drive it to zero, causing a revert (DoS) or a zero result (free value)?
+"""
 
 [[facets]]
 id = "users"
 name = "Users, access and solvency"
 classes = "1, 2, 4, 11, 14, 20, 24, 25, 26, 27 and 28"
-focus = """For every user entry and exit function: can the amount the user receives move between submission and execution (fees, losses or limits in an integration, other users' actions, parameter changes)? If it can and the caller cannot supply a minimum or maximum and a deadline, that is a class 14 finding; conforming to a standard interface is not a defence.
-Check every privileged path and its guard, every admin parameter's bounds and when a change takes effect, oracle inputs, solvency and liquidation paths, signatures, and front-running of state changes and first actions.
-Compare each setting with how the system treats the same kind of change elsewhere: where one component delays a risk-raising change (a new destination, a higher limit, enabling a flow), a component that makes an equivalent change at once is a finding (class 4).
-For every cap or limit, say what it is measured on. If losses, write-offs or bad debt lower the measured amount, the limit refills: compute the cumulative exposure after repeated loss-and-refill cycles, and whether a party that controls a loss (an oracle, a liquidation, a counterparty) can drive them (class 26)."""
+focus = """
+Map actors and privileges, then check:
+1. Authorization (class 1): does every privileged or fund-moving function have the right guard? Look for missing modifiers, inverted or always-true conditions, checks on the wrong address (tx.origin, the wrong role).
+2. Initialization and upgrades (class 2): can anyone initialize, re-initialize or front-run the initializer? Is the implementation itself initialized? Is upgrade authorization guarded? Does storage layout stay compatible across upgrades?
+3. Admin bounds (class 4): do fee, limit, weight and delay setters have range checks? Do changes apply retroactively to open positions?
+4. Oracles (class 11): check for staleness, zero or negative prices, decimal mismatches, sequencer downtime, and spot or pool-ratio prices that one transaction can move.
+5. Signatures (class 20): does every signature include a nonce, a deadline, the chain id and the verifying contract? Check malleability and ecrecover returning zero.
+6. Solvency (classes 24-26): does every path that changes debt or collateral re-check health with fresh prices? Can underwater and dust positions always be liquidated, even while paused? Can healthy ones be liquidated? Can a cap be bypassed through another entry point or a direct send?
+7. Ordering and time (classes 14, 27, 28): do user entries and exits take slippage limits and deadlines? Can parameter updates or first actions be sandwiched? Check epoch boundaries and block.timestamp logic.
+"""
