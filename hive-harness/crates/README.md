@@ -218,41 +218,23 @@ turns, cost and the open phase while a run is going.
     cargo run -p hive-cli -- resume <run dir> [--var-file vars.toml] [--var k=v] [--playbook <path>]
     cargo run -p hive-cli -- replay <run dir> --from <phase id> --playbook <new.toml> [--var-file ...] [--out <dir>]
 
-Before the first phase and after each finished phase the run writes a checkpoint,
-`state/<NN>-<phase>.json` (`00-start.json` first; NN = phases done), atomically,
-mode 0600 and redacted like every other run file: the playbook's sha256 and phase
-list, workspace, brief, the variables phases set (captures, `ledger`, `report`,
-`appeals`, `rulings`), the ledger and report, the room, each seat's room cursor,
-turn counts, cost and ACP session id, the timeline and the resume count. Run-time
-vars (var file, `--var`, server var files, client vars) are stored only as salted
-sha256 hashes, never their values.
+After `00-start.json` and each finished phase a run writes `state/<NN>-<phase>.json`
+(atomic, mode 0600, redacted): the playbook hash and phases, workspace, brief, the
+variables phases set, ledger, report, room, each seat's cursor, counts, cost and ACP
+session id. Run-time vars are kept only as salted SHA-256 hashes; a low-entropy
+value could still be brute-forced from a leaked checkpoint. A run, resume or replay
+holds an exclusive lock on `state/.lock` for its life (released when its process
+exits), so a second one on the same directory is refused.
 
-`resume` continues from the last checkpoint: the phase that was running starts
-again from scratch (never mid-turn). It refuses, before touching the run, when the
-playbook is not byte-identical to the one the run started with, when every phase
-already finished, or when a run-time var is missing, differs or was not there
-before (messages name the vars, never their values), so pass the same var files
-again. The room log the stopped session left is kept as
-`room.pre-resume-<n>.jsonl` and `room.jsonl` restarts from the checkpoint. Events
-go on in the same `events.jsonl` after a `resumed` event; `run.json` counts
-`resumes`; turn counts and cost carry over. A seat whose agent advertises
-`loadSession` gets its stored session back through `session/load`; any other seat
-gets a fresh session and the catch-up prompt before its first prompt (`catch_up`
-in `[defaults]`, rendered with the globals, the seat's variables and
-`{done_phases}`; the default asks it to read the room from seq 0 and shows
-`{ledger|none yet}`). `seat_open` events of a resumed run say `session: loaded` or
-`new`. A run killed outright (its `run.json` still says `running`) resumes the
-same way; nothing stops two `resume`s of one run directory at once, so do not.
-
-`replay` starts a new run (next to the source run unless `--out` says otherwise)
-from the checkpoint taken before phase `--from` of the new playbook: the phases
-before it must have the same ids and kinds in both, or it refuses listing the
-differences. Earlier checkpoints are copied (stamped with the new playbook), the
-ledger and report files are rewritten from the checkpoint, and only the phases
-from `--from` on run, on fresh sessions with the catch-up prompt. The source run's
-vars must be supplied with the same values; the new playbook may take more.
-`run.json` records `replayed_from`. Use it to re-judge or re-report an old run
-without paying for the phases that produced its ledger.
+`resume` refuses a playbook that is not byte-identical or run-time vars that are
+missing, changed or new, then reruns the unfinished phase from scratch: the room
+is rewound to the checkpoint (the old log is kept as `room.pre-resume-<n>.jsonl`),
+events continue after a `resumed` event and `run.json` counts `resumes`. Seats get
+their session back through `session/load` when the agent advertises it, else a
+fresh one; either way the first prompt says which phase restarts and where the room
+was rewound to. `replay` starts a new run from the checkpoint before `--from`; the
+earlier phases must match by id and kind, and one whose settings or prompts changed
+only gets a warning, since its stored results are reused as they are.
 
 ## Serve
 
