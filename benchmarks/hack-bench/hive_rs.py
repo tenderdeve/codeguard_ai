@@ -891,7 +891,7 @@ def main(argv: list[str] | None = None) -> int:
         hb.FACETS = args.facets.resolve()
     if args.checklist:
         hb.CHECKLIST = args.checklist.resolve()
-        os.environ["AUDIT_CHECKLIST"] = str(hb.CHECKLIST)
+    os.environ["AUDIT_CHECKLIST"] = str(hb.CHECKLIST)
     misused = [f"--{f}" for f in JUDGED_FLAGS if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
