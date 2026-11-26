@@ -1124,10 +1124,9 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Table of every external/public state-changing function of the contracts in "
             "one file, inherited ones included: modifiers, guards, state writes with their "
-            "operator, internal and external calls. Then the asymmetries: a writer missing "
-            "a check most sibling writers of the same state have, state that only ever goes "
-            "one way, and parameters stored with no guard naming them. Best effort; confirm "
-            "each row with read_file."
+            "operator, internal and external calls. Then the guard gaps: a function missing "
+            "a check most other writers of the same state have. Best effort; confirm each "
+            "row with read_file."
         ),
         "inputSchema": {
             "type": "object",

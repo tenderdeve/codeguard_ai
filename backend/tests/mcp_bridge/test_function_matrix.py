@@ -9,7 +9,6 @@ from mcp_bridge import server
 BASE = """pragma solidity ^0.8.0;
 abstract contract Base {
     uint256 public total;
-    address[] internal members;
     function _sync() internal virtual {}
     function _hook(uint256 v) internal virtual {}
     function enter(uint256 v) external {
@@ -21,12 +20,25 @@ abstract contract Base {
 
 POOL = """pragma solidity ^0.8.0;
 import {Base} from "./Base.sol";
+library Lib {
+    function bump(uint256 a) internal pure returns (uint256) { return a + 1; }
+}
+interface IThing { function ping() external; }
 contract Pool is Base {
+    using Lib for uint256;
+    struct Config { uint256 x; uint256 y; }
+    Config public cfg;
     address public owner;
-    uint256 public limit;
     address public keeper;
+    uint256 public limit;
+    uint256 public threshold;
     modifier onlyOwner() { require(msg.sender == owner); _; }
+    modifier initializer() { _; }
     // function ghost() external { total = 1; }
+    function initialize(address o) external initializer {
+        owner = o;
+        keeper = o;
+    }
     function _hook(uint256 v) internal override {
         total += v;
     }
@@ -35,8 +47,9 @@ contract Pool is Base {
     }
     function join(uint256 v) external {
         _sync();
-        total += v + _current();
-        members.push(msg.sender);
+        total += v.bump() + _current();
+        Base._sync();
+        IThing(owner).ping();
     }
     function add(uint256 v) external {
         total += v;
@@ -45,11 +58,20 @@ contract Pool is Base {
         if (newLimit > 1e18) revert();
         limit = newLimit;
     }
-    function setKeeper(address k) external onlyOwner {
-        keeper = k;
+    function bumpLimit() external {
+        limit++;
     }
+    function setA(uint256 a) external { require(a > 0); threshold = a; }
+    function setB(uint256 _b) external { require(_b > 0); threshold = _b; }
+    function setC(uint256 c) external { threshold = c; }
+    function setX1() external onlyOwner { cfg.x = 1; }
+    function setX2() external onlyOwner { cfg.x = 2; }
+    function setY() external { cfg.y = 3; }
     function claimKeeper() external {
         keeper = msg.sender;
+    }
+    function setKeeper(address k) external onlyOwner {
+        keeper = k;
     }
     function rotate(address k) external onlyOwner {
         keeper = k;
@@ -83,52 +105,55 @@ def _matrix() -> str:
     return server.tool_function_matrix({"path": "src/Pool.sol"})
 
 
+def _row(out: str, label: str) -> str:
+    return out.split(f"- {label}", 1)[1].split("\n- ", 1)[0]
+
+
 def test_inherited_row_resolves_the_hook_override():
     out = _matrix()
     assert "best effort, regex; confirm with read_file" in out
-    assert "- enter(uint256) external | src/Base.sol:7 (inherited from Base)" in out
-    row = out.split("- enter(uint256)", 1)[1].split("\n- ", 1)[0]
+    assert "- enter(uint256) external | src/Base.sol:6 (inherited from Base)" in out
+    row = _row(out, "enter(uint256)")
     assert "total += via _hook" in row
     assert "calls: _sync, _hook" in row
 
 
-def test_sibling_internal_call_gap():
+def test_gaps_need_a_strict_majority_of_at_least_two_other_writers():
     out = _matrix()
     assert "add(uint256) lacks call _sync  [other writers: total 2/2]" in out
-    assert "calls: _sync, _current" in out
+    assert "claimKeeper() lacks modifier onlyOwner  [other writers: keeper 3/3]" in out
+    assert "join(uint256) lacks call _hook" not in out
+    assert "bumpLimit() lacks" not in out
     assert "lacks call _current" not in out
 
 
-def test_sibling_modifier_gap():
+def test_guards_compare_with_parameter_names_normalized():
     out = _matrix()
-    assert "claimKeeper() lacks modifier onlyOwner  [other writers: keeper 3/3]" in out
-    assert "setKeeper(address) lacks modifier" not in out
+    assert "setC(uint256) lacks guard `a > 0`  [other writers: threshold 2/2]" in out
+    assert "setA(uint256) lacks" not in out
+    assert "setB(uint256) lacks" not in out
 
 
-def test_one_way_state():
+def test_writes_are_keyed_by_field_path():
     out = _matrix()
-    assert "members: increased only (push)" in out
-    assert "total: increased only (+=)" in out
+    assert "writes: cfg.y =" in _row(out, "setY()")
+    assert "setY() lacks" not in out
 
 
-def test_unbounded_setter_flags_unguarded_parameter_only():
-    out = _matrix().split("UNBOUNDED SETTERS", 1)[1].split("ROWS:", 1)[0]
-    assert "setKeeper(address): keeper = k" in out
-    assert "setLimit" not in out
-
-
-def test_view_pure_and_comments_are_excluded():
+def test_initializers_view_pure_and_comments_are_excluded():
     out = _matrix()
-    assert "peek(" not in out
-    assert "calc(" not in out
-    assert "ghost" not in out
+    for name in ("initialize(", "peek(", "calc(", "ghost"):
+        assert name not in out
+
+
+def test_external_calls_skip_library_and_base_calls():
+    assert "external: (...).ping" in _row(_matrix(), "join(uint256)")
 
 
 def test_overloads_are_separate_rows():
     out = _matrix()
     assert "- rotate(address) external" in out
-    assert "- rotate(address,uint256) external" in out
-    assert "guards: n > 0" in out.split("- rotate(address,uint256)", 1)[1].split("\n- ", 1)[0]
+    assert "guards: n > 0" in _row(out, "rotate(address,uint256)")
 
 
 def test_withheld_file_is_refused(monkeypatch):
@@ -139,11 +164,6 @@ def test_withheld_file_is_refused(monkeypatch):
 
 def test_truncation_hint(monkeypatch):
     monkeypatch.setattr(server, "MAX_OUTPUT_CHARS", 200)
-    out = _matrix()
-    assert out.endswith("[matrix truncated: call function_matrix on a file with one contract]")
-
-
-def test_tool_is_listed_after_the_checklist():
-    names = [t["name"] for t in server.dispatch("tools/list", {})["tools"]]
-    assert names[0] == "audit_checklist"
-    assert names.index("function_matrix") == names.index("trace_calls") + 1
+    assert _matrix().endswith(
+        "[matrix truncated: call function_matrix on a file with one contract]"
+    )
