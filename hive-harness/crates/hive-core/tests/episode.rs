@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use common::*;
-use hive_core::{Playbook, RunOptions, StopReason};
+use hive_core::{Playbook, StopReason};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
@@ -20,59 +20,8 @@ fn post_args(args: Value) -> Value {
     json!({"op": "room", "text": "done", "calls": [{"name": "room_post", "arguments": args}]})
 }
 
-fn echo(text: &str) -> Value {
-    json!({"op": "echo", "text": text})
-}
-
-fn rule(needle: &str, script: Value) -> Value {
-    json!({"match": needle, "script": script})
-}
-
 fn once(needle: &str, script: Value) -> Value {
     json!({"match": needle, "times": 1, "script": script})
-}
-
-/// Points every seat at the fake agent with its own rule file.
-fn fake_seats(pb: &mut Playbook, dir: &Path, scripts: &BTreeMap<&str, Value>) {
-    pb.defaults.run.cancel_grace = Some(0.5);
-    pb.defaults.run.kill_grace = Some(1.0);
-    pb.defaults.run.startup_timeout = Some(10.0);
-    for seat in &mut pb.seats {
-        seat.settings.command = Some(vec![fake_agent().display().to_string()]);
-        let file = rules(
-            dir,
-            &seat.name,
-            scripts
-                .get(seat.name.as_str())
-                .cloned()
-                .unwrap_or(json!([])),
-        );
-        seat.settings.env.insert("HIVE_FAKE_SCRIPT".into(), file);
-    }
-    for role in pb.roles.values_mut() {
-        role.command = None;
-    }
-}
-
-fn options(dir: &Path) -> RunOptions {
-    let workspace = dir.join("workspace");
-    std::fs::create_dir_all(&workspace).unwrap();
-    RunOptions {
-        workspace,
-        run_dir: dir.join("run"),
-        brief: None,
-        vars: BTreeMap::new(),
-        secrets: Vec::new(),
-        echo: false,
-        force: CancellationToken::new(),
-    }
-}
-
-fn inline(toml: &str, dir: &Path) -> Playbook {
-    let pb = Playbook::parse(toml, dir.to_path_buf()).unwrap();
-    let report = hive_core::validate(&pb);
-    assert!(report.is_ok(), "{:?}", report.errors);
-    pb
 }
 
 #[tokio::test]
@@ -1520,8 +1469,14 @@ output = "result.md"
         .unwrap();
     assert_eq!(summary.stop_reason, StopReason::Completed);
     let mut seen = 0;
-    for entry in std::fs::read_dir(&run_dir).unwrap() {
+    let files = std::fs::read_dir(&run_dir)
+        .unwrap()
+        .chain(std::fs::read_dir(run_dir.join("state")).unwrap());
+    for entry in files {
         let path = entry.unwrap().path();
+        if path.is_dir() {
+            continue;
+        }
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(
             !text.contains("disk-secret-77"),
@@ -1533,7 +1488,7 @@ output = "result.md"
         }
         seen += 1;
     }
-    assert!(seen >= 6, "{seen} files");
+    assert!(seen >= 11, "{seen} files");
     let report = std::fs::read_to_string(run_dir.join("result.md")).unwrap();
     assert_eq!(report, "A1: [REDACTED] in the report");
     let room = std::fs::read_to_string(run_dir.join("room.jsonl")).unwrap();

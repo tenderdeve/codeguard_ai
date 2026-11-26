@@ -2,6 +2,7 @@
 //! an ordered list of phases; [`run`] plays them against ACP agents that
 //! share one room.
 
+pub mod checkpoint;
 mod dryrun;
 mod episode;
 pub mod history;
@@ -15,7 +16,10 @@ mod varfile;
 pub mod verify;
 
 pub use dryrun::{DryRunOptions, dry_run};
-pub use episode::{RunError, RunOptions, RunSummary, StopReason, run, run_dir};
+pub use episode::{
+    ResumeOptions, RunError, RunOptions, RunSummary, StopReason, replay, replayable, resumable,
+    resume, run, run_dir,
+};
 pub use hive_acp::Secrets;
 pub use playbook::{
     AgentPreset, CardMode, CardSource, DEFAULT_REPAIR, DEFAULT_WRAP_UP, Defaults, Launch,

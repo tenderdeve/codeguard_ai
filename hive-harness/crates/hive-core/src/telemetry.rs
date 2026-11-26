@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 pub const EVENTS_VERSION: u32 = 1;
@@ -44,7 +44,7 @@ pub fn stamp(at: SystemTime) -> String {
     format!("{}T{}Z", date.replace('-', ""), time[..8].replace(':', ""))
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhaseSpan {
     pub phase: String,
     pub kind: String,
@@ -209,6 +209,15 @@ impl Telemetry {
         for phase in open {
             self.phase_end(&phase, outcome);
         }
+    }
+
+    /// Starts the timeline with the spans of an earlier, resumed session.
+    pub fn restore_timeline(&self, spans: Vec<PhaseSpan>) {
+        let mut inner = self.lock();
+        inner.opened = spans.iter().map(|_| Instant::now()).collect();
+        inner.timeline = spans;
+        drop(inner);
+        self.write_timeline();
     }
 
     pub fn timeline(&self) -> Vec<PhaseSpan> {

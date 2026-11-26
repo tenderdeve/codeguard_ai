@@ -17,6 +17,9 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::checkpoint::{
+    self, CHECKPOINT_SCHEMA, Checkpoint, PlaybookStamp, SavedLedger, SavedReport, SavedSeat,
+};
 use crate::history;
 use crate::jsonscan;
 use crate::ledger::{self, CheckSpec, LedgerSpec};
@@ -52,6 +55,18 @@ pub struct RunOptions {
     pub force: CancellationToken,
 }
 
+/// How [`resume`] and [`replay`] run: the workspace and brief come from the
+/// checkpoint.
+#[derive(Debug, Clone, Default)]
+pub struct ResumeOptions {
+    /// Added to (and overriding) the playbook's `[vars]`.
+    pub vars: BTreeMap<String, Value>,
+    /// Values redacted from every run file, as in [`RunOptions::secrets`].
+    pub secrets: Vec<String>,
+    pub echo: bool,
+    pub force: CancellationToken,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum StopReason {
@@ -78,6 +93,12 @@ pub enum RunError {
         path: PathBuf,
         source: std::io::Error,
     },
+    #[error("run directory {path} is in use by another run, resume or replay")]
+    Locked { path: PathBuf },
+    #[error("cannot resume {path}: {reason}")]
+    Resume { path: PathBuf, reason: String },
+    #[error("cannot replay {path}: {reason}")]
+    Replay { path: PathBuf, reason: String },
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -93,6 +114,9 @@ struct SeatStats {
     refusal_retries: u32,
     cost_usd: f64,
     alive: bool,
+    /// Cost from sessions before a resume.
+    #[serde(skip)]
+    cost_base: f64,
 }
 
 struct Slot {
@@ -154,6 +178,24 @@ struct LedgerState {
     spec: LedgerSpec,
     entries: Vec<Value>,
     file: String,
+    /// Index of the ledger phase that made it.
+    phase: usize,
+}
+
+enum Mode {
+    Resume,
+    Replay {
+        source: PathBuf,
+        from: String,
+        copies: Vec<Checkpoint>,
+        warnings: Vec<String>,
+    },
+}
+
+/// Where a resumed or replayed run picks up.
+struct Restore {
+    cp: Checkpoint,
+    mode: Mode,
 }
 
 struct Episode<'a> {
@@ -170,6 +212,188 @@ struct Episode<'a> {
     report: Mutex<Option<(String, PathBuf, String)>>,
     /// Variables whose values are secrets once rendered into `mcp`/`env`.
     secret_roots: BTreeSet<String>,
+    /// The variables before any phase ran; checkpoints keep what differs.
+    initial: BTreeMap<String, Value>,
+    salt: String,
+    var_hashes: BTreeMap<String, String>,
+    /// Index of the first phase to play.
+    start_at: usize,
+    /// Set when the run continues an earlier one: seats get their stored
+    /// session back or a catch-up prompt.
+    restored: bool,
+    sessions: BTreeMap<String, String>,
+    resumes: u32,
+    replayed_from: Option<Value>,
+}
+
+/// The vars a run gets at run time (bound into the playbook or passed in
+/// `opts`), by name.
+fn runtime_vars(pb: &Playbook, extra: &BTreeMap<String, Value>) -> BTreeMap<String, Value> {
+    pb.bound
+        .iter()
+        .chain(extra.keys())
+        .filter_map(|k| {
+            extra
+                .get(k)
+                .or_else(|| pb.vars.get(k))
+                .map(|v| (k.clone(), v.clone()))
+        })
+        .collect()
+}
+
+/// A plain file name for a run file named in a checkpoint.
+fn plain_name(name: &str) -> Result<&str, String> {
+    let ok = !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\']);
+    ok.then_some(name)
+        .ok_or_else(|| format!("checkpoint names a file outside the run directory: {name:?}"))
+}
+
+/// Continues the run in `run_dir` from its last checkpoint: the phase that
+/// was running when it stopped starts again from scratch. The playbook must
+/// be the one the run started with and every run-time var must be supplied
+/// again with the same value.
+pub async fn resume(
+    pb: &Playbook,
+    run_dir: &Path,
+    opts: ResumeOptions,
+    stop: CancellationToken,
+) -> Result<RunSummary, RunError> {
+    let cp = resumable(pb, run_dir, &opts.vars)?;
+    let options = RunOptions {
+        workspace: cp.workspace.clone(),
+        run_dir: run_dir.to_path_buf(),
+        brief: Some(cp.brief.clone()),
+        vars: opts.vars,
+        secrets: opts.secrets,
+        echo: opts.echo,
+        force: opts.force,
+    };
+    let restore = Restore {
+        cp,
+        mode: Mode::Resume,
+    };
+    start(pb, options, stop, Some(restore)).await
+}
+
+/// The checkpoint [`resume`] would continue `run_dir` from with `pb` and
+/// `vars` (on top of the vars bound into `pb`), or why it refuses.
+pub fn resumable(
+    pb: &Playbook,
+    run_dir: &Path,
+    vars: &BTreeMap<String, Value>,
+) -> Result<Checkpoint, RunError> {
+    let refuse = |reason: String| RunError::Resume {
+        path: run_dir.to_path_buf(),
+        reason,
+    };
+    let cp = checkpoint::latest(run_dir).ok_or_else(|| {
+        refuse("no checkpoint under state/ (the run never started a phase)".into())
+    })?;
+    if cp.playbook.sha256 != pb.sha256 {
+        return Err(refuse(format!(
+            "the playbook changed since the run started (sha256 {} then, {} now)",
+            short(&cp.playbook.sha256),
+            short(&pb.sha256)
+        )));
+    }
+    if cp.done >= pb.phases.len() {
+        return Err(refuse("every phase has already finished".into()));
+    }
+    let problems = checkpoint::var_problems(&cp, &runtime_vars(pb, vars), false);
+    if !problems.is_empty() {
+        return Err(refuse(problems.join("; ")));
+    }
+    Ok(cp)
+}
+
+/// Starts a new run in `run_dir` that reuses everything `source` did before
+/// phase `from` and plays the rest with `pb`. The phases before `from` must
+/// match the source run's by id and kind.
+pub async fn replay(
+    pb: &Playbook,
+    source: &Path,
+    from: &str,
+    run_dir: PathBuf,
+    opts: ResumeOptions,
+    stop: CancellationToken,
+) -> Result<RunSummary, RunError> {
+    let ReplayPlan {
+        cp,
+        copies,
+        warnings,
+    } = replay_plan(pb, source, from, &opts.vars)?;
+    let options = RunOptions {
+        workspace: cp.workspace.clone(),
+        run_dir,
+        brief: Some(cp.brief.clone()),
+        vars: opts.vars,
+        secrets: opts.secrets,
+        echo: opts.echo,
+        force: opts.force,
+    };
+    let restore = Restore {
+        cp,
+        mode: Mode::Replay {
+            source: source.to_path_buf(),
+            from: from.to_string(),
+            copies,
+            warnings,
+        },
+    };
+    start(pb, options, stop, Some(restore)).await
+}
+
+/// Why [`replay`] would refuse, or its warnings: earlier phases whose
+/// settings or prompts changed.
+pub fn replayable(
+    pb: &Playbook,
+    source: &Path,
+    from: &str,
+    vars: &BTreeMap<String, Value>,
+) -> Result<Vec<String>, RunError> {
+    replay_plan(pb, source, from, vars).map(|plan| plan.warnings)
+}
+
+struct ReplayPlan {
+    cp: Checkpoint,
+    copies: Vec<Checkpoint>,
+    warnings: Vec<String>,
+}
+
+fn replay_plan(
+    pb: &Playbook,
+    source: &Path,
+    from: &str,
+    vars: &BTreeMap<String, Value>,
+) -> Result<ReplayPlan, RunError> {
+    let refuse = |reason: String| RunError::Replay {
+        path: source.to_path_buf(),
+        reason,
+    };
+    let index = (0..pb.phases.len())
+        .find(|&i| pb.phase_id(i) == from)
+        .ok_or_else(|| refuse(format!("the new playbook has no phase {from:?}")))?;
+    let all = checkpoint::all(source);
+    let cp = all.get(&index).cloned().ok_or_else(|| {
+        refuse(format!(
+            "the run has no checkpoint before phase {from:?}: it did not finish the phases before it"
+        ))
+    })?;
+    let (mut problems, warnings) = checkpoint::replay_check(&cp.playbook, pb, index);
+    problems.extend(checkpoint::var_problems(&cp, &runtime_vars(pb, vars), true));
+    if !problems.is_empty() {
+        return Err(refuse(problems.join("; ")));
+    }
+    let copies = all.range(..=index).map(|(_, c)| c.clone()).collect();
+    Ok(ReplayPlan {
+        cp,
+        copies,
+        warnings,
+    })
+}
+
+fn short(hash: &str) -> &str {
+    hash.get(..12).unwrap_or(hash)
 }
 
 /// Runs `playbook` to completion, until `stop` is cancelled, or until a
@@ -179,19 +403,83 @@ pub async fn run(
     opts: RunOptions,
     stop: CancellationToken,
 ) -> Result<RunSummary, RunError> {
+    start(pb, opts, stop, None).await
+}
+
+async fn start(
+    pb: &Playbook,
+    opts: RunOptions,
+    stop: CancellationToken,
+    restore: Option<Restore>,
+) -> Result<RunSummary, RunError> {
     let dir = opts.run_dir.clone();
     let setup = |source| RunError::Setup {
         path: dir.clone(),
         source,
     };
+    let resuming = matches!(
+        &restore,
+        Some(Restore {
+            mode: Mode::Resume,
+            ..
+        })
+    );
     let used = std::fs::read_dir(&dir).is_ok_and(|mut entries| entries.next().is_some());
-    if used {
+    if used && !resuming {
         return Err(RunError::NotEmpty { path: dir });
     }
+    let saved = restore.as_ref().map(|r| &r.cp);
+    let ledger = match saved.and_then(|cp| cp.ledger.as_ref()) {
+        Some(l) => {
+            let bad = |reason: String| RunError::Resume {
+                path: dir.clone(),
+                reason,
+            };
+            let spec = pb
+                .phases
+                .get(l.phase)
+                .filter(|p| p.kind == "ledger")
+                .ok_or_else(|| bad(format!("phase {} is not a ledger phase", l.phase + 1)))?;
+            plain_name(&l.file).map_err(bad)?;
+            Some(LedgerState {
+                spec: LedgerSpec::from_phase(spec),
+                entries: l.entries.clone(),
+                file: l.file.clone(),
+                phase: l.phase,
+            })
+        }
+        None => None,
+    };
+    if let Some(r) = saved.and_then(|cp| cp.report.as_ref()) {
+        plain_name(&r.file).map_err(|reason| RunError::Resume {
+            path: dir.clone(),
+            reason,
+        })?;
+    }
     create_private_dir(&dir).map_err(setup)?;
-    let room = Arc::new(Room::new(dir.join("room.jsonl")).map_err(setup)?);
+    let Some(_run_lock) = checkpoint::lock_run(&dir).map_err(setup)? else {
+        return Err(RunError::Locked { path: dir });
+    };
+    let room = match saved {
+        None => Room::new(dir.join("room.jsonl")),
+        Some(cp) => {
+            let log = dir.join("room.jsonl");
+            if resuming && log.exists() {
+                let kept = (1..)
+                    .map(|n| dir.join(format!("room.pre-resume-{n}.jsonl")))
+                    .find(|p| !p.exists())
+                    .unwrap_or_default();
+                std::fs::rename(&log, kept).map_err(setup)?;
+            }
+            Room::restore(log, cp.room.clone())
+        }
+    };
+    let room = Arc::new(room.map_err(setup)?);
     let server = RoomServer::bind(room.clone(), 0).await.map_err(setup)?;
     let tel = Telemetry::open(&dir, opts.echo).map_err(setup)?;
+    if let Some(cp) = saved {
+        tel.restore_timeline(cp.timeline.clone());
+    }
     room.set_redactor(Arc::new(tel.json_redactor()));
     let verifiers = pb.rules.verifiers(Some(&opts.workspace));
     let check = verifiers.clone();
@@ -206,10 +494,18 @@ pub async fn run(
         let Some(seat) = pb.resolve_seat(&spec.name) else {
             continue;
         };
+        let before = saved.and_then(|cp| cp.seats.get(&spec.name));
         let stats = SeatStats {
             role: seat.role.clone(),
             agent: seat.launch.label(),
             model: seat.model.clone(),
+            turns: before.map_or(0, |b| b.turns),
+            timeouts: before.map_or(0, |b| b.timeouts),
+            wrap_ups: before.map_or(0, |b| b.wrap_ups),
+            errors: before.map_or(0, |b| b.errors),
+            refusal_retries: before.map_or(0, |b| b.refusal_retries),
+            cost_usd: before.map_or(0.0, |b| b.cost_usd),
+            cost_base: before.map_or(0.0, |b| b.cost_usd),
             ..Default::default()
         };
         slots.insert(
@@ -219,7 +515,7 @@ pub async fn run(
                 seat,
                 conn: tokio::sync::Mutex::new(None),
                 card: Mutex::new(None),
-                cursor: AtomicU64::new(0),
+                cursor: AtomicU64::new(before.map_or(0, |b| b.cursor)),
                 stats: Mutex::new(stats),
             },
         );
@@ -241,6 +537,44 @@ pub async fn run(
     let secret_roots: BTreeSet<String> = pb.bound.iter().chain(opts.vars.keys()).cloned().collect();
     tel.add_secrets(&pb.launch_secrets_with(&vars, &secret_roots));
     tel.add_secrets(&opts.secrets);
+    let initial = vars.clone();
+    let salt = saved.map_or_else(checkpoint::new_salt, |cp| cp.salt.clone());
+    let var_hashes = checkpoint::hash_vars(&salt, &runtime_vars(pb, &opts.vars));
+    let mut report = None;
+    if let Some(cp) = saved {
+        vars.extend(cp.outputs.clone());
+        if let Some(state) = &ledger {
+            let text = serde_json::to_string_pretty(&state.entries).unwrap_or_default();
+            std::fs::write(dir.join(&state.file), text).map_err(setup)?;
+        }
+        if let Some(r) = &cp.report {
+            let path = dir.join(&r.file);
+            std::fs::write(&path, &r.text).map_err(setup)?;
+            report = Some((r.seat.clone(), path, r.text.clone()));
+        }
+    }
+    let (resumes, replayed_from) = match &restore {
+        Some(Restore {
+            cp,
+            mode: Mode::Resume,
+        }) => (cp.resumes + 1, cp.replayed_from.clone()),
+        Some(Restore {
+            mode: Mode::Replay { source, from, .. },
+            ..
+        }) => (0, Some(json!({"run": source, "phase": from}))),
+        None => (0, None),
+    };
+    let sessions = match &restore {
+        Some(Restore {
+            cp,
+            mode: Mode::Resume,
+        }) => cp
+            .seats
+            .iter()
+            .filter_map(|(name, s)| s.session_id.clone().map(|id| (name.clone(), id)))
+            .collect(),
+        _ => BTreeMap::new(),
+    };
     let episode = Episode {
         pb,
         verifiers,
@@ -250,9 +584,17 @@ pub async fn run(
         slots,
         tel,
         vars: Mutex::new(vars),
-        ledger: Mutex::new(None),
-        report: Mutex::new(None),
+        ledger: Mutex::new(ledger),
+        report: Mutex::new(report),
         secret_roots,
+        initial,
+        salt,
+        var_hashes,
+        start_at: saved.map_or(0, |cp| cp.done),
+        restored: saved.is_some(),
+        sessions,
+        resumes,
+        replayed_from,
         opts,
     };
     episode.write_run_json(StopReason::Running, None, None);
@@ -262,8 +604,58 @@ pub async fn run(
         "run_start",
         json!({"playbook": pb.name, "dir": dir}),
     );
-    if !brief.trim().is_empty() {
-        let _ = episode.room.append("conductor", "brief", &brief, &[], &[]);
+    match &restore {
+        None => {
+            if !brief.trim().is_empty() {
+                let _ = episode.room.append("conductor", "brief", &brief, &[], &[]);
+            }
+        }
+        Some(Restore {
+            cp,
+            mode: Mode::Resume,
+        }) => episode.tel.event(
+            "",
+            None,
+            "resumed",
+            json!({"done": cp.done, "next": pb.phase_id(cp.done), "resumes": episode.resumes}),
+        ),
+        Some(Restore {
+            mode:
+                Mode::Replay {
+                    source,
+                    from,
+                    copies,
+                    warnings,
+                },
+            ..
+        }) => {
+            for copy in copies {
+                let mut copy = copy.clone();
+                copy.playbook = PlaybookStamp::of(pb);
+                copy.vars = episode.var_hashes.clone();
+                copy.replayed_from = episode.replayed_from.clone();
+                episode.save_checkpoint(&copy);
+            }
+            episode.tel.event(
+                "",
+                None,
+                "replayed",
+                json!({"source": source, "from": from, "copied": copies.len()}),
+            );
+            for warning in warnings {
+                episode
+                    .tel
+                    .event("", None, "warning", json!({"reason": warning}));
+            }
+            if let Some(state) = lock(&episode.ledger).as_ref() {
+                episode.tel.event(
+                    "",
+                    None,
+                    "ledger",
+                    json!({"entries": state.entries.len(), "file": state.file, "restored": true}),
+                );
+            }
+        }
     }
 
     let outcome = tokio::select! {
@@ -307,8 +699,11 @@ pub async fn run(
 
 impl Episode<'_> {
     async fn play(&self) -> Result<(), String> {
+        if !self.restored {
+            self.checkpoint(0).await;
+        }
         self.open_all().await?;
-        for i in 0..self.pb.phases.len() {
+        for i in self.start_at..self.pb.phases.len() {
             let phase = &self.pb.phases[i];
             let id = self.pb.phase_id(i);
             lock(&self.vars).insert("phase".into(), Value::String(id.clone()));
@@ -329,7 +724,10 @@ impl Episode<'_> {
                 other => Err(format!("unknown phase kind {other:?}")),
             };
             match outcome {
-                Ok(note) => self.tel.phase_end(&id, note),
+                Ok(note) => {
+                    self.tel.phase_end(&id, note);
+                    self.checkpoint(i + 1).await;
+                }
                 Err(err) => {
                     self.tel.phase_end(&id, "error");
                     return Err(format!("phase {id}: {err}"));
@@ -387,12 +785,13 @@ impl Episode<'_> {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
+        let mut prompt_card = None;
         if let Some(card) = &s.card {
             let text = card
                 .read()
                 .map_err(|e| format!("{}: cannot read card: {e}", s.name))?;
             match s.card_mode {
-                CardMode::Prompt => *lock(&slot.card) = Some(text),
+                CardMode::Prompt => prompt_card = Some(text),
                 CardMode::System => {
                     let existing = meta
                         .get("systemPrompt")
@@ -415,9 +814,40 @@ impl Episode<'_> {
             model_hint: None,
             meta: (!meta.is_empty()).then_some(Value::Object(meta)),
         };
-        let mut seat = Seat::start(config, options)
-            .await
-            .map_err(|e| e.to_string())?;
+        let mut seat = Seat::spawn(config).await.map_err(|e| e.to_string())?;
+        let mut loaded = false;
+        if let Some(id) = self.sessions.get(&s.name)
+            && seat.can_load_session()
+        {
+            match seat.load_session(id, options.clone()).await {
+                Ok(()) => loaded = true,
+                Err(err) => self.tel.event(
+                    "",
+                    Some(&s.name),
+                    "session_load_failed",
+                    json!({"error": err.to_string()}),
+                ),
+            }
+        }
+        if loaded {
+            prompt_card = None;
+        } else {
+            seat.new_session(options).await.map_err(|e| e.to_string())?;
+        }
+        if self.restored {
+            let catch_up = self.catch_up(loaded);
+            self.tel.event(
+                "",
+                Some(&s.name),
+                "catch_up",
+                json!({"chars": catch_up.chars().count(), "session": if loaded { "loaded" } else { "new" }}),
+            );
+            prompt_card = Some(match prompt_card {
+                Some(card) => format!("{card}\n\n---\n\n{catch_up}"),
+                None => catch_up,
+            });
+        }
+        *lock(&slot.card) = prompt_card;
         if let Some(model) = &s.model
             && let Err(err) = seat.switch_model(model).await
         {
@@ -441,12 +871,11 @@ impl Episode<'_> {
                 stats.model = Some(model.to_string());
             }
         }
-        self.tel.event(
-            "",
-            Some(&s.name),
-            "seat_open",
-            json!({"role": s.role, "agent": s.launch.label(), "model": seat.model(), "pid": seat.pid()}),
-        );
+        let mut fields = json!({"role": s.role, "agent": s.launch.label(), "model": seat.model(), "pid": seat.pid()});
+        if self.restored {
+            fields["session"] = json!(if loaded { "loaded" } else { "new" });
+        }
+        self.tel.event("", Some(&s.name), "seat_open", fields);
         *slot.conn.lock().await = Some(seat);
         Ok(())
     }
@@ -455,7 +884,10 @@ impl Episode<'_> {
         let closing = self.slots.iter().map(|(name, slot)| async move {
             let seat = slot.conn.lock().await.take();
             if let Some(seat) = seat {
-                lock(&slot.stats).cost_usd = seat.cost();
+                {
+                    let mut stats = lock(&slot.stats);
+                    stats.cost_usd = stats.cost_base + seat.cost();
+                }
                 seat.cancel().await;
                 seat.close().await;
                 lock(&slot.stats).alive = false;
@@ -634,7 +1066,7 @@ impl Episode<'_> {
         {
             let mut stats = lock(&slot.stats);
             stats.turns += 1;
-            stats.cost_usd = cost;
+            stats.cost_usd = stats.cost_base + cost;
         }
         let (reply, stop, tools) = match &outcome {
             Some(r) => (r.text.clone(), r.stop_reason.clone(), r.tool_calls.len()),
@@ -1082,6 +1514,12 @@ impl Episode<'_> {
             spec,
             entries: parsed.entries,
             file: output.to_string(),
+            phase: self
+                .pb
+                .phases
+                .iter()
+                .position(|p| std::ptr::eq(p, phase))
+                .unwrap_or_default(),
         });
         self.save_ledger()?;
         Ok(outcome)
@@ -1668,6 +2106,127 @@ impl Episode<'_> {
         })
     }
 
+    // ---- checkpoints ----
+
+    /// What a seat of a resumed or replayed run is told before its first
+    /// prompt: the phase that starts over, where the room was rewound to,
+    /// and, for a fresh session, what it has to catch up on.
+    fn catch_up(&self, loaded: bool) -> String {
+        let done: Vec<String> = (0..self.start_at).map(|i| self.pb.phase_id(i)).collect();
+        let done = if done.is_empty() {
+            "none".to_string()
+        } else {
+            done.join(", ")
+        };
+        let next = self
+            .pb
+            .phase_id(self.start_at.min(self.pb.phases.len().saturating_sub(1)));
+        let seq = self.room.len();
+        let rewind = format!(
+            "This run continues an earlier one. Phases already finished: {done}. Phase \
+             {next} starts over from scratch: the room was rewound to seq {seq}, so posts after \
+             it, yours included, are gone."
+        );
+        if loaded {
+            return format!("{rewind} Re-read the room since seq {seq} before you continue.");
+        }
+        let ledger = match lock(&self.vars).get("ledger") {
+            Some(Value::String(text)) => text.clone(),
+            Some(value) => value.to_string(),
+            None => "none yet".to_string(),
+        };
+        format!(
+            "{rewind} You are in a new session and do not remember your earlier turns. Read \
+             the room from seq 0 to catch up before you continue.\n\nLedger so far: {ledger}"
+        )
+    }
+
+    /// Writes `state/<NN>-<phase>.json` for `done` finished phases. A
+    /// failure is a warning; the run goes on.
+    async fn checkpoint(&self, done: usize) {
+        let mut seats = BTreeMap::new();
+        for (name, slot) in &self.slots {
+            let session_id = slot
+                .conn
+                .lock()
+                .await
+                .as_ref()
+                .and_then(|seat| seat.session_id().map(str::to_string));
+            let stats = lock(&slot.stats).clone();
+            seats.insert(
+                name.clone(),
+                SavedSeat {
+                    session_id,
+                    cursor: slot.cursor.load(Ordering::SeqCst),
+                    turns: stats.turns,
+                    timeouts: stats.timeouts,
+                    wrap_ups: stats.wrap_ups,
+                    errors: stats.errors,
+                    refusal_retries: stats.refusal_retries,
+                    cost_usd: stats.cost_usd,
+                },
+            );
+        }
+        let vars = lock(&self.vars).clone();
+        let outputs: Map<String, Value> = vars
+            .iter()
+            .filter(|(k, v)| *k != "phase" && self.initial.get(*k) != Some(*v))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        let cp = Checkpoint {
+            schema: CHECKPOINT_SCHEMA.into(),
+            done,
+            playbook: PlaybookStamp::of(self.pb),
+            workspace: self.opts.workspace.clone(),
+            brief: vars
+                .get("brief")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            salt: self.salt.clone(),
+            vars: self.var_hashes.clone(),
+            outputs,
+            ledger: lock(&self.ledger).as_ref().map(|l| SavedLedger {
+                phase: l.phase,
+                file: l.file.clone(),
+                entries: l.entries.clone(),
+            }),
+            report: lock(&self.report)
+                .as_ref()
+                .map(|(seat, path, text)| SavedReport {
+                    seat: seat.clone(),
+                    file: path
+                        .file_name()
+                        .map(|f| f.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    text: text.clone(),
+                }),
+            room: self.room.events(),
+            seats,
+            timeline: self.tel.timeline(),
+            resumes: self.resumes,
+            replayed_from: self.replayed_from.clone(),
+        };
+        self.save_checkpoint(&cp);
+    }
+
+    fn save_checkpoint(&self, cp: &Checkpoint) {
+        let result = serde_json::to_value(cp)
+            .map_err(std::io::Error::other)
+            .and_then(|mut doc| {
+                self.tel.redact_json(&mut doc);
+                checkpoint::write(&self.dir, &cp.file_name(), &doc)
+            });
+        if let Err(err) = result {
+            self.tel.event(
+                "",
+                None,
+                "warning",
+                json!({"reason": format!("cannot write checkpoint {}: {err}", cp.file_name())}),
+            );
+        }
+    }
+
     // ---- run.json ----
 
     fn write_run_json(&self, reason: StopReason, error: Option<String>, ended: Option<SystemTime>) {
@@ -1705,6 +2264,8 @@ impl Episode<'_> {
             "total_cost_usd": total,
             "report_chars": lock(&self.report).as_ref().map(|(_, _, text)| text.chars().count()),
             "room": {"events": self.room.len(), "interaction": self.room.interaction()},
+            "resumes": self.resumes,
+            "replayed_from": self.replayed_from,
             "files": {
                 "room": "room.jsonl",
                 "events": "events.jsonl",

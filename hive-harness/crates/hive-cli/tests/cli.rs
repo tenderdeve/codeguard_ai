@@ -764,3 +764,101 @@ when = "skeptic"
         "{stderr}"
     );
 }
+
+#[test]
+fn resume_and_replay_wire_their_arguments_and_exit_codes() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let rules = dir.path().join("rules.json");
+    let second = |op: &str| {
+        let text = format!(
+            r#"[{{"match": "first", "script": {{"op": "echo", "text": "ok"}}}},
+               {{"match": "second", "script": {{"op": "{op}"}}}}]"#
+        );
+        std::fs::write(&rules, text).unwrap();
+    };
+    second("hang");
+    let playbook = dir.path().join("pb.toml");
+    std::fs::write(
+        &playbook,
+        format!(
+            "schema = \"hive.playbook/1\"\nname = \"crashy\"\n[defaults]\ncommand = [{:?}]\n\
+             env = {{ HIVE_FAKE_SCRIPT = {:?}, HIVE_TOKEN = \"{{token}}\" }}\nkill_grace = 1\n\
+             [[seats]]\nname = \"w\"\nrole = \"r\"\n[prompts]\nfirst = \"first\"\nsecond = \"second\"\n\
+             [[phases]]\nkind = \"prompt\"\nid = \"one\"\nseat = \"w\"\nprompt = \"first\"\n\
+             [[phases]]\nkind = \"prompt\"\nid = \"two\"\nseat = \"w\"\nprompt = \"second\"\n",
+            fake_agent().display().to_string(),
+            rules.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let vars = dir.path().join("vars.toml");
+    std::fs::write(&vars, "token = \"cli-secret-0123456789\"\n").unwrap();
+    std::fs::set_permissions(&vars, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let run_dir = dir.path().join("runs/crash");
+    let hive = |args: &[&std::ffi::OsStr]| {
+        let mut cmd = Command::new(HIVE);
+        cmd.args(args).arg("--quiet").current_dir(dir.path());
+        cmd
+    };
+    let (pb, rd, vf) = (playbook.as_os_str(), run_dir.as_os_str(), vars.as_os_str());
+    let mut child = hive(&[
+        "run".as_ref(),
+        pb,
+        "--workspace".as_ref(),
+        ".".as_ref(),
+        "--var-file".as_ref(),
+        vf,
+        "--run-dir".as_ref(),
+        rd,
+    ])
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .spawn()
+    .unwrap();
+    wait_for(Duration::from_secs(20), || {
+        let log = std::fs::read_to_string(run_dir.join("acp-w.jsonl")).ok()?;
+        (log.contains("second") && run_dir.join("state/01-one.json").exists()).then_some(())
+    })
+    .expect("phase two started");
+    let resume_with_vars = ["resume".as_ref(), rd, "--var-file".as_ref(), vf];
+    let busy = hive(&resume_with_vars).output().unwrap();
+    assert_eq!(busy.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&busy.stderr).contains("in use"));
+
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let missing = hive(&["resume".as_ref(), rd]).output().unwrap();
+    assert_eq!(missing.status.code(), Some(2));
+    second("echo");
+    let resumed = hive(&resume_with_vars).output().unwrap();
+    assert!(
+        resumed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&resumed.stderr)
+    );
+
+    let replayed = hive(&[
+        "replay".as_ref(),
+        rd,
+        "--from".as_ref(),
+        "two".as_ref(),
+        "--playbook".as_ref(),
+        pb,
+        "--var-file".as_ref(),
+        vf,
+    ])
+    .output()
+    .unwrap();
+    assert!(
+        replayed.status.success(),
+        "{}",
+        String::from_utf8_lossy(&replayed.stderr)
+    );
+    let stdout = String::from_utf8(replayed.stdout).unwrap();
+    let new_dir = stdout
+        .lines()
+        .find_map(|l| l.strip_prefix("run: "))
+        .unwrap();
+    assert_eq!(Path::new(new_dir).parent(), run_dir.parent());
+}

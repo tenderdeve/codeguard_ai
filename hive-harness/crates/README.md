@@ -11,8 +11,8 @@ reaches parity.
 | `hive-room` | `hive/room.py` | Room served over streamable HTTP MCP via `rmcp` (stateless, JSON responses). Same tools and paging. Fixes: the brief stays visible in the blind round (visibility is by kind); `answer`/`pass` clear only the objections named by `re`, or else those from seats in `to`; seats cannot post `brief`/`system`/`host` kinds; every read is one lock acquisition. |
 | `hive-fake-agent` | — | Scripted ACP agent for tests (echo, hang, grandchild, permission, room calls, env, stderr). `HIVE_FAKE_SCRIPT=<rules.json>` answers plain prompts by substring rules, so a whole playbook can run on fake seats. |
 | `hive-core` | `hive/conductor.py` | Generic episode engine driven by a `hive.playbook/1` TOML file. Nothing task-specific in code: roles, prompts, ledger fields and rank order are playbook data. |
-| `hive-cli` | `run_episode.py` | The `hive` binary: `validate`, `dry-run`, `run`, `serve-mcp`. |
-| `hive-serve` | — | MCP server behind `hive serve-mcp`: an outside client lists playbooks and starts, watches and cancels runs. Its own crate so `hive-cli` stays an argument parser and the server can be tested in-process. |
+| `hive-cli` | `run_episode.py` | The `hive` binary: `validate`, `dry-run`, `run`, `resume`, `replay`, `serve-mcp`. |
+| `hive-serve` | — | MCP server behind `hive serve-mcp`: an outside client lists playbooks and starts, watches cancels, resumes and replays runs. Its own crate so `hive-cli` stays an argument parser and the server can be tested in-process. |
 
 ## Playbooks
 
@@ -213,6 +213,29 @@ waiting for them. Exit code 130. On unix the run directory is created mode 0700.
 `run.json` is rewritten (atomically) after every turn and phase start, so it shows
 turns, cost and the open phase while a run is going.
 
+### Resume and replay
+
+    cargo run -p hive-cli -- resume <run dir> [--var-file vars.toml] [--var k=v] [--playbook <path>]
+    cargo run -p hive-cli -- replay <run dir> --from <phase id> --playbook <new.toml> [--var-file ...] [--out <dir>]
+
+After `00-start.json` and each finished phase a run writes `state/<NN>-<phase>.json`
+(atomic, mode 0600, redacted): the playbook hash and phases, workspace, brief, the
+variables phases set, ledger, report, room, each seat's cursor, counts, cost and ACP
+session id. Run-time vars are kept only as salted SHA-256 hashes; a low-entropy
+value could still be brute-forced from a leaked checkpoint. A run, resume or replay
+holds an exclusive lock on `state/.lock` for its life (released when its process
+exits), so a second one on the same directory is refused.
+
+`resume` refuses a playbook that is not byte-identical or run-time vars that are
+missing, changed or new, then reruns the unfinished phase from scratch: the room
+is rewound to the checkpoint (the old log is kept as `room.pre-resume-<n>.jsonl`),
+events continue after a `resumed` event and `run.json` counts `resumes`. Seats get
+their session back through `session/load` when the agent advertises it, else a
+fresh one; either way the first prompt says which phase restarts and where the room
+was rewound to. `replay` starts a new run from the checkpoint before `--from`; the
+earlier phases must match by id and kind, and one whose settings or prompts changed
+only gets a warning, since its stored results are reused as they are.
+
 ## Serve
 
     HIVE_SERVE_TOKEN=<at least 16 chars> cargo run -p hive-cli -- serve-mcp \
@@ -247,6 +270,8 @@ or, as a `session/new.mcpServers` entry,
 | `run_status` | `run_id` | `running`, `stop_reason`, `error`, `current_phase`, `phases_done`, per-seat `turns`/`cost_usd`/`alive`/..., `total_cost_usd`, `elapsed_secs`, `cancel` once asked; `stale` when a run.json was left `running` by a process that died |
 | `run_events` | `run_id`, `since?` (rows already read, 0), `max_chars?` (default 40000) | raw `events.jsonl` rows, then `MORE: ... since=N`, `END of events.` or, while running, `END of events so far` |
 | `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json`, with the run's secrets redacted |
+| `run_resume` | `run_id`, `vars?` | `{run_id, run_dir}`: the stopped run continues under its id (see Resume and replay); refused while it is live, past `--max-concurrent`, for a playbook no longer under the roots, a workspace that no longer passes the workspace checks, or vars that do not match |
+| `run_replay` | `run_id`, `from`, `playbook`, `vars?` | `{run_id, run_dir}` of a new run that reuses the run's work before phase `from` and plays the rest with `playbook`; the same guards as `run_start` |
 | `run_cancel` | `run_id` | first call `requested` (seats close cleanly, run ends `interrupted`); second call `forced` (seats still closing are killed) |
 
 Playbooks are only run from under `--playbooks` roots, and files or directories

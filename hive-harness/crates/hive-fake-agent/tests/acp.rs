@@ -517,3 +517,31 @@ async fn script_file_rules_answer_plain_prompts_in_order() {
     assert_eq!(said, ["first plan", "later plan", "something else"]);
     seat.close().await;
 }
+
+#[tokio::test]
+async fn a_session_loads_only_when_the_agent_advertises_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plain = Seat::spawn(config("plain", dir.path())).await.unwrap();
+    assert!(!plain.can_load_session());
+    let refused = plain.load_session("old", options(dir.path())).await;
+    assert!(
+        matches!(refused, Err(AcpError::Protocol { .. })),
+        "{refused:?}"
+    );
+    plain.close().await;
+
+    let mut cfg = config("loader", dir.path());
+    cfg.env.insert("HIVE_FAKE_LOAD_SESSION".into(), "1".into());
+    let mut seat = Seat::spawn(cfg).await.unwrap();
+    assert!(seat.can_load_session());
+    seat.load_session("fake-session-earlier", options(dir.path()))
+        .await
+        .unwrap();
+    assert_eq!(seat.session_id(), Some("fake-session-earlier"));
+    let turn = seat
+        .prompt(&script(json!({"op": "session"})), LONG)
+        .await
+        .unwrap();
+    assert_eq!(turn.text, "fake-session-earlier loaded=true");
+    seat.close().await;
+}

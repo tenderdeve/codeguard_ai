@@ -140,6 +140,30 @@ pub fn tools() -> Vec<Tool> {
             run_id_schema(json!({"max_chars": max_chars})),
         ),
         Tool::new(
+            "run_resume",
+            "Continue a stopped run (interrupted, failed or left running by a server that \
+             died) from its last checkpoint, under the same run_id: the phase that was \
+             running starts again. Pass the same `vars` the run was started with.",
+            run_id_schema(json!({"vars": {"type": "object"}})),
+        ),
+        Tool::new(
+            "run_replay",
+            "Start a new run that reuses run_id's work before phase `from` and plays the \
+             rest with `playbook` (name or path), whose phases before `from` must match the \
+             run's. Use it to re-judge or re-report an old run. Pass the run's `vars`; \
+             returns the new run_id.",
+            schema(json!({
+                "type": "object",
+                "properties": {
+                    "run_id": {"type": "string"},
+                    "from": {"type": "string", "description": "id of the first phase to play again"},
+                    "playbook": {"type": "string", "description": "name or path"},
+                    "vars": {"type": "object"},
+                },
+                "required": ["run_id", "from", "playbook"],
+            })),
+        ),
+        Tool::new(
             "run_cancel",
             "Stop a run: the first call closes its seats cleanly and records the run as \
              interrupted; a second call kills seats that are still closing.",
@@ -209,6 +233,17 @@ pub fn call_tool(runs: &Arc<Runs>, name: &str, args: &JsonObject) -> Result<Stri
         ),
         "run_result" => runs
             .result(&string_arg(args, "run_id")?, max_chars())
+            .map(|v| pretty(&v)),
+        "run_resume" => runs
+            .resume(&string_arg(args, "run_id")?, vars_arg(args)?)
+            .map(|v| pretty(&v)),
+        "run_replay" => runs
+            .replay(
+                &string_arg(args, "run_id")?,
+                &string_arg(args, "from")?,
+                &string_arg(args, "playbook")?,
+                vars_arg(args)?,
+            )
             .map(|v| pretty(&v)),
         "run_cancel" => runs
             .cancel(&string_arg(args, "run_id")?)

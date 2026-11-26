@@ -397,6 +397,8 @@ async fn requests_need_the_bearer_token_and_a_loopback_host() {
             "run_status",
             "run_events",
             "run_result",
+            "run_resume",
+            "run_replay",
             "run_cancel"
         ]
     );
@@ -1520,5 +1522,144 @@ async fn runs_indexed_after_a_restart_stay_redacted() {
     assert_no_server_secrets("run_result", &result);
     let events = client.ok("run_events", json!({"run_id": id})).await;
     assert_no_server_secrets("run_events", &events);
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn run_resume_continues_a_stopped_run_under_its_id_within_the_guards() {
+    let fx = Fixture::new();
+    fx.stall("hang");
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let id = client.start("stall").await;
+    client.wait_stalled(&id).await;
+    let live = client.err("run_resume", json!({"run_id": id})).await;
+    assert!(live.contains("still running"), "{live}");
+    client.json("run_cancel", json!({"run_id": id})).await;
+    assert_eq!(client.wait_done(&id).await["stop_reason"], "interrupted");
+
+    let other = client.start("stall").await;
+    let busy = client.err("run_resume", json!({"run_id": id})).await;
+    assert!(busy.contains("already running (max 1)"), "{busy}");
+    client.json("run_cancel", json!({"run_id": other})).await;
+    client.wait_done(&other).await;
+
+    let unknown = client.err("run_resume", json!({"run_id": "nope"})).await;
+    assert!(unknown.contains("no run"), "{unknown}");
+    let extra = client
+        .err(
+            "run_resume",
+            json!({"run_id": id, "vars": {"mood": "calm"}}),
+        )
+        .await;
+    assert!(extra.contains("not started with: mood"), "{extra}");
+
+    std::fs::rename(fx.path("work/ws"), fx.path("work/moved")).unwrap();
+    let gone = client.err("run_resume", json!({"run_id": id})).await;
+    assert!(gone.contains("is not a directory"), "{gone}");
+    std::fs::rename(fx.path("work/moved"), fx.path("work/ws")).unwrap();
+
+    fx.stall("echo");
+    let resumed = client.json("run_resume", json!({"run_id": id})).await;
+    assert_eq!(resumed["run_id"], id.as_str());
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+    assert_eq!(done["phases_done"], 2);
+    assert_eq!(done["seats"]["w"]["turns"], 2);
+    let run = Client::status_on_disk(&fx, &id);
+    assert_eq!(run["resumes"], 1);
+    let again = client.err("run_resume", json!({"run_id": id})).await;
+    assert!(
+        again.contains("every phase has already finished"),
+        "{again}"
+    );
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn run_replay_rejudges_an_old_run_with_another_playbook() {
+    let fx = Fixture::new();
+    fx.flow();
+    fx.stall("echo");
+    let flow = std::fs::read_to_string(fx.path("playbooks/flow.toml")).unwrap();
+    std::fs::write(
+        fx.path("playbooks/flow2.toml"),
+        flow.replace("name = \"flow\"", "name = \"flow2\"").replace(
+            "Report on {ledger_count} items.",
+            "Rejudge {ledger_count} items.",
+        ),
+    )
+    .unwrap();
+    let rules = fx.path("playbooks/flow.rules.json");
+    let mut script: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(&rules).unwrap()).unwrap();
+    script.insert(
+        0,
+        json!({"match": "Rejudge 2", "script": {"op": "echo", "text": "# Rejudged"}}),
+    );
+    std::fs::write(&rules, Value::Array(script).to_string()).unwrap();
+
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let id = client.start("flow").await;
+    assert_eq!(client.wait_done(&id).await["stop_reason"], "completed");
+
+    let wrong_phase = client
+        .err(
+            "run_replay",
+            json!({"run_id": id, "from": "verdict", "playbook": "flow2"}),
+        )
+        .await;
+    assert!(
+        wrong_phase.contains("no phase \"verdict\""),
+        "{wrong_phase}"
+    );
+    let different = client
+        .err(
+            "run_replay",
+            json!({"run_id": id, "from": "two", "playbook": "stall"}),
+        )
+        .await;
+    assert!(
+        different.contains("phase 1 is round \"round1\" in the run but prompt \"one\""),
+        "{different}"
+    );
+    let outside = client
+        .err(
+            "run_replay",
+            json!({"run_id": id, "from": "report3", "playbook": fx.path("elsewhere/x.toml").display().to_string()}),
+        )
+        .await;
+    assert!(
+        outside.contains("not a file under the playbook roots"),
+        "{outside}"
+    );
+
+    let started = client
+        .json(
+            "run_replay",
+            json!({"run_id": id, "from": "report3", "playbook": "flow2"}),
+        )
+        .await;
+    let new_id = started["run_id"].as_str().unwrap().to_string();
+    assert_ne!(new_id, id);
+    let done = client.wait_done(&new_id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+    assert_eq!(
+        done["seats"]["lead"]["turns"], 2,
+        "the ledger turn carried, one new"
+    );
+    let new_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    let sent = |seat: &str| {
+        std::fs::read_to_string(new_dir.join(format!("acp-{seat}.jsonl")))
+            .unwrap()
+            .matches("\"method\":\"session/prompt\"")
+            .count()
+    };
+    assert_eq!((sent("w1"), sent("w2"), sent("lead")), (0, 0, 1));
+    let result = client.json("run_result", json!({"run_id": new_id})).await;
+    assert_eq!(result["report"]["text"], "# Rejudged");
+    assert_eq!(result["ledger"]["entries"][1]["id"], "A2");
+    assert_eq!(result["run"]["replayed_from"]["phase"], "report3");
     server.shutdown(CancellationToken::new()).await;
 }

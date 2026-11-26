@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use hive_core::{Playbook, RunOptions, RunSummary, Secrets, StopReason};
+use std::future::Future;
+
+use hive_core::{Playbook, ResumeOptions, RunError, RunOptions, RunSummary, Secrets, StopReason};
 use serde_json::{Value, json};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -387,7 +389,38 @@ impl Runs {
     ) -> Result<Value, String> {
         let path = playbooks::resolve(self.roots()?, playbook)?;
         let workspace = self.workspace(workspace)?;
-        let pb = Playbook::load(&path).map_err(|e| e.to_string())?;
+        let pb = self.bound_playbook(&path, vars)?;
+        let secrets = self.run_secrets(&pb);
+        let namer = pb.clone();
+        let out = self.config.out.clone();
+        let server_secrets = self.server_secrets.clone();
+        self.launch(
+            None,
+            move || hive_core::run_dir(&out, &namer),
+            secrets,
+            move |run_dir, stop, force| async move {
+                let options = RunOptions {
+                    workspace,
+                    run_dir,
+                    brief,
+                    vars: BTreeMap::new(),
+                    secrets: server_secrets,
+                    echo: false,
+                    force,
+                };
+                hive_core::run(&pb, options, stop).await
+            },
+        )
+    }
+
+    /// The playbook at `path` (already resolved under the roots) with the
+    /// server vars and the client's allowed `vars` bound, validated.
+    fn bound_playbook(
+        &self,
+        path: &Path,
+        vars: BTreeMap<String, Value>,
+    ) -> Result<Playbook, String> {
+        let pb = Playbook::load(path).map_err(|e| e.to_string())?;
         let (vars, refused) = self.client_vars(&pb, vars);
         if !refused.is_empty() {
             return Err(refused.join("\n"));
@@ -401,11 +434,114 @@ impl Runs {
                 report.errors.join("\n")
             )));
         }
-        let secrets = Secrets::new(
+        Ok(pb)
+    }
+
+    /// Continues a stopped run from its last checkpoint under the same id.
+    /// The client re-supplies its `vars`; the workspace must still pass the
+    /// server's workspace checks.
+    pub fn resume(
+        self: &Arc<Self>,
+        id: &str,
+        vars: BTreeMap<String, Value>,
+    ) -> Result<Value, String> {
+        let dir = self.dir_of(id)?;
+        let saved = hive_core::checkpoint::latest(&dir)
+            .ok_or_else(|| format!("run {id:?} has no checkpoint to resume from"))?;
+        self.same_workspace(&saved.workspace)?;
+        let path = playbooks::resolve(self.roots()?, &saved.playbook.path.display().to_string())?;
+        let pb = self.bound_playbook(&path, vars)?;
+        hive_core::resumable(&pb, &dir, &BTreeMap::new()).map_err(|e| e.to_string())?;
+        let secrets = self.run_secrets(&pb);
+        let server_secrets = self.server_secrets.clone();
+        let run_dir = dir.clone();
+        self.launch(
+            Some(id.to_string()),
+            move || dir.clone(),
+            secrets,
+            move |_, stop, force| async move {
+                let options = ResumeOptions {
+                    vars: BTreeMap::new(),
+                    secrets: server_secrets,
+                    echo: false,
+                    force,
+                };
+                hive_core::resume(&pb, &run_dir, options, stop).await
+            },
+        )
+    }
+
+    /// Starts a new run that reuses run `id`'s work before phase `from` and
+    /// plays the rest with `playbook`.
+    pub fn replay(
+        self: &Arc<Self>,
+        id: &str,
+        from: &str,
+        playbook: &str,
+        vars: BTreeMap<String, Value>,
+    ) -> Result<Value, String> {
+        let source = self.dir_of(id)?;
+        let saved = hive_core::checkpoint::latest(&source)
+            .ok_or_else(|| format!("run {id:?} has no checkpoints to replay"))?;
+        self.same_workspace(&saved.workspace)?;
+        let pb = self.bound_playbook(&playbooks::resolve(self.roots()?, playbook)?, vars)?;
+        hive_core::replayable(&pb, &source, from, &BTreeMap::new()).map_err(|e| e.to_string())?;
+        let secrets = self.run_secrets(&pb);
+        let namer = pb.clone();
+        let out = self.config.out.clone();
+        let server_secrets = self.server_secrets.clone();
+        let from = from.to_string();
+        self.launch(
+            None,
+            move || hive_core::run_dir(&out, &namer),
+            secrets,
+            move |run_dir, stop, force| async move {
+                let options = ResumeOptions {
+                    vars: BTreeMap::new(),
+                    secrets: server_secrets,
+                    echo: false,
+                    force,
+                };
+                hive_core::replay(&pb, &source, &from, run_dir, options, stop).await
+            },
+        )
+    }
+
+    /// Refuses a recorded workspace the server would no longer accept.
+    fn same_workspace(&self, recorded: &Path) -> Result<(), String> {
+        let text = recorded.display().to_string();
+        let real = self.workspace(&text)?;
+        if real != recorded {
+            return Err(format!(
+                "workspace {text:?} now resolves to {}",
+                real.display()
+            ));
+        }
+        Ok(())
+    }
+
+    fn run_secrets(&self, pb: &Playbook) -> Secrets {
+        Secrets::new(
             pb.launch_secrets()
                 .into_iter()
                 .chain(self.server_secrets.iter().cloned()),
-        );
+        )
+    }
+
+    /// Registers a live run (a new one in a directory from `new_dir`, or the
+    /// stopped run `existing`) and plays `run` in the background, within
+    /// `max_concurrent`.
+    fn launch<F, Fut>(
+        self: &Arc<Self>,
+        existing: Option<String>,
+        new_dir: impl Fn() -> PathBuf,
+        secrets: Secrets,
+        run: F,
+    ) -> Result<Value, String>
+    where
+        F: FnOnce(PathBuf, CancellationToken, CancellationToken) -> Fut,
+        Fut: Future<Output = Result<RunSummary, RunError>> + Send + 'static,
+    {
         let stop = self.stop_all.child_token();
         let force = self.force_all.child_token();
         let mut tasks = lock(&self.tasks);
@@ -414,6 +550,25 @@ impl Runs {
         }
         let (id, run_dir) = {
             let mut entries = lock(&self.entries);
+            let (id, run_dir) = match existing {
+                Some(id) => {
+                    let entry = entries.get(&id).ok_or_else(|| format!("no run {id:?}"))?;
+                    if entry.live.is_some() {
+                        return Err(format!("run {id:?} is still running"));
+                    }
+                    let dir = entry.dir.clone();
+                    (id, dir)
+                }
+                None => {
+                    let run_dir = unique_run_dir(&new_dir, |id| entries.contains_key(id))
+                        .ok_or("cannot find an unused run directory name")?;
+                    let id = run_dir
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .ok_or("cannot name the run directory")?;
+                    (id, run_dir)
+                }
+            };
             let running = entries.values().filter(|e| e.live.is_some()).count();
             if running >= self.config.max_concurrent {
                 return Err(format!(
@@ -421,20 +576,11 @@ impl Runs {
                     self.config.max_concurrent
                 ));
             }
-            let run_dir = unique_run_dir(
-                || hive_core::run_dir(&self.config.out, &pb),
-                |id| entries.contains_key(id),
-            )
-            .ok_or("cannot find an unused run directory name")?;
-            let id = run_dir
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .ok_or("cannot name the run directory")?;
             entries.insert(
                 id.clone(),
                 Entry {
                     dir: run_dir.clone(),
-                    secrets: secrets.clone(),
+                    secrets,
                     live: Some(Live {
                         stop: stop.clone(),
                         force: force.clone(),
@@ -446,22 +592,13 @@ impl Runs {
             );
             (id, run_dir)
         };
-        let options = RunOptions {
-            workspace,
-            run_dir: run_dir.clone(),
-            brief,
-            vars: BTreeMap::new(),
-            secrets: self.server_secrets.clone(),
-            echo: false,
-            force,
-        };
+        let future = run(run_dir.clone(), stop, force);
         let runs = Arc::clone(self);
         let run_id = id.clone();
         let guard = LiveGuard::new(Arc::clone(self), id.clone());
         let task = tokio::spawn(async move {
             let _guard = guard;
-            let result = hive_core::run(&pb, options, stop).await;
-            let summary = match result {
+            let summary = match future.await {
                 Ok(summary) => summary,
                 Err(err) => RunSummary {
                     run_dir: run_dir.clone(),

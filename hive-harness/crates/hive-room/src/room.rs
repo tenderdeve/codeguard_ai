@@ -164,6 +164,35 @@ impl Room {
         Ok(Self::with_log(log_path, Box::new(log)))
     }
 
+    /// A room holding `events` (seqs 1..=n in order), written to a fresh
+    /// log at `log_path` that replaces any file there.
+    pub fn restore(log_path: impl AsRef<Path>, events: Vec<Event>) -> io::Result<Self> {
+        if let Some((i, e)) = events
+            .iter()
+            .enumerate()
+            .find(|(i, e)| e.seq != *i as u64 + 1)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("event {i} has seq {}, expected {}", e.seq, i + 1),
+            ));
+        }
+        let log_path = log_path.as_ref().to_path_buf();
+        let mut log = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(true)
+            .open(&log_path)?;
+        for event in &events {
+            let mut line = serde_json::to_string(event).map_err(io::Error::other)?;
+            line.push('\n');
+            log.write_all(line.as_bytes())?;
+        }
+        let room = Self::with_log(log_path, Box::new(log));
+        room.lock().events = events;
+        Ok(room)
+    }
+
     fn with_log(log_path: PathBuf, log: Box<dyn Write + Send>) -> Self {
         Self {
             log_path,
@@ -806,6 +835,30 @@ mod tests {
         assert!(log.contains("the [X] is here"), "{log}");
         assert!(!log.contains("hidden-key"), "{log}");
         assert_eq!(room.events()[0].body, "the hidden-key is here");
+    }
+
+    #[test]
+    fn a_restored_room_continues_its_seqs_and_rewrites_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("room.jsonl");
+        let first = Room::new(&path).unwrap();
+        first.add_seat("a");
+        first.append("a", "post", "one", &[], &[]).unwrap();
+        first.append("a", "post", "two", &[], &[]).unwrap();
+        let kept = first.events()[..1].to_vec();
+        drop(first);
+
+        let room = Room::restore(&path, kept).unwrap();
+        room.add_seat("a");
+        let next = room.append("a", "post", "three", &[], &[]).unwrap();
+        assert_eq!(next.seq, 2);
+        let log = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(log.lines().count(), 2, "{log}");
+        assert!(!log.contains("two"), "{log}");
+
+        let mut gap = room.events();
+        gap.remove(0);
+        assert!(Room::restore(dir.path().join("other.jsonl"), gap).is_err());
     }
 
     #[test]
