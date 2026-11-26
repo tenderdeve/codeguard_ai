@@ -1211,3 +1211,13 @@ ledger_prompt = "report_ledger"
               .splitlines()]
     (gaps,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
     assert sorted(g.split()[0] for g in gaps) == ["C2", "C5", "C6"], gaps
+
+
+def test_facets_and_checklist_give_nothing_away():
+    checklist = hive_rs.hb.CHECKLIST.read_text()
+    assert len(re.findall(r"^\d+\. ", checklist, re.M)) == 28
+    assert hive_rs.hb.held_out_leaks(hive_rs.hb.all_incidents()) == []
+    for incident in hive_rs.hb.all_incidents():
+        assert hive_rs.giveaways(incident, checklist) == []
+        for facet in hive_rs.hb.facets():
+            assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]

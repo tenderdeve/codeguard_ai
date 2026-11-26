@@ -907,7 +907,15 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: the judge seat rules on every disputed claim before the report")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
+    p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
+    p.add_argument("--checklist", type=Path,
+                   help="checklist the bridge serves (default backend/mcp_bridge/audit_checklist.md)")
     args = p.parse_args(argv)
+    if args.facets:
+        hb.FACETS = args.facets.resolve()
+    if args.checklist:
+        hb.CHECKLIST = args.checklist.resolve()
+    os.environ["AUDIT_CHECKLIST"] = str(hb.CHECKLIST)
     misused = [f"--{f}" for f in (*JUDGED_FLAGS, "effort") if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
