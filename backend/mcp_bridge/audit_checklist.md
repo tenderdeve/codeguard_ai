@@ -4,7 +4,9 @@ Work through every in-scope contract. For each external or public function that
 changes state, ask which of the classes below can apply, then check them against
 the code. Record each class per contract as FOUND, CHECKED-SOUND (say what you
 tried, with numbers for pricing, share and rounding classes) or N/A, under an
-"Areas reviewed" heading in your notes and report.
+"Areas reviewed" heading in your notes and report. Use function_matrix to spot
+asymmetries between sibling functions: a check one writer skips, state that only
+moves one way, a stored parameter nobody bounds.
 
 ## Access and lifecycle
 1. Authorization logic: Map every actor and the functions each may call. Look for state-changing or fund-moving functions missing a caller check, wrong visibility, authorization via the transaction origin, checks on the wrong address (caller vs. owner vs. receiver), privileges handed over in one step, and functions that trust any caller to act on behalf of another user.
