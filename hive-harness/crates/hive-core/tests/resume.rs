@@ -448,3 +448,69 @@ async fn replay_refuses_a_playbook_whose_earlier_phases_differ() {
     let reason = refused(PLAYBOOK, "report", None).await;
     assert!(reason.contains("missing: token"), "{reason}");
 }
+
+#[tokio::test]
+async fn a_replay_that_stops_resumes_with_its_own_vars_and_warns_about_changed_phases() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = complete(dir.path()).await;
+    let text = PLAYBOOK
+        .replace(
+            "Report on {ledger_count} items.",
+            "Judge again: {ledger_count}.",
+        )
+        .replace("List the items.", "List every item.");
+    let replay_pb = |list: Value| {
+        let mut pb = Playbook::parse(&text, dir.path().to_path_buf())
+            .unwrap()
+            .bind(BTreeMap::from([
+                ("token".to_string(), json!(SECRET)),
+                ("mood".to_string(), json!("calm-and-careful")),
+            ]));
+        fake_seats(
+            &mut pb,
+            dir.path(),
+            &BTreeMap::from([("lead", json!([rule("Judge again", list)]))]),
+        );
+        pb
+    };
+    let out = dir.path().join("replay");
+    let stop = CancellationToken::new();
+    let run = tokio::spawn({
+        let (pb, source, out, stop) = (
+            replay_pb(json!({"op": "hang"})),
+            source.clone(),
+            out.clone(),
+            stop.clone(),
+        );
+        async move { hive_core::replay(&pb, &source, "report", out, resume_options(), stop).await }
+    });
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !std::fs::read_to_string(out.join("acp-lead.jsonl"))
+        .is_ok_and(|l| l.contains("Judge again"))
+    {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "report turn never started"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    stop.cancel();
+    assert_eq!(
+        run.await.unwrap().unwrap().stop_reason,
+        StopReason::Interrupted
+    );
+    let warned = find(&events(&out), "warning").iter().any(|e| {
+        e["fields"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("\"ledger\" differs")
+    });
+    assert!(warned, "a changed earlier phase is warned about");
+
+    let pb = replay_pb(echo("# Judged"));
+    let summary = hive_core::resume(&pb, &out, resume_options(), CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(summary.stop_reason, StopReason::Completed, "{summary:?}");
+    assert_eq!(read(&out.join("result.md")), "# Judged");
+}

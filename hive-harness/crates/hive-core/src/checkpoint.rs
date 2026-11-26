@@ -8,16 +8,18 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::playbook::{Playbook, sha256_hex};
+use crate::playbook::{Playbook, phase_prompt_refs, sha256_hex};
 use crate::telemetry::PhaseSpan;
 
 pub const CHECKPOINT_SCHEMA: &str = "hive.checkpoint/1";
 pub const STATE_DIR: &str = "state";
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PhaseStamp {
     pub id: String,
     pub kind: String,
+    /// sha256 of the phase's settings and the prompts it names.
+    pub spec: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,9 +37,17 @@ impl PlaybookStamp {
             path: pb.path.clone(),
             sha256: pb.sha256.clone(),
             phases: (0..pb.phases.len())
-                .map(|i| PhaseStamp {
-                    id: pb.phase_id(i),
-                    kind: pb.phases[i].kind.clone(),
+                .map(|i| {
+                    let phase = &pb.phases[i];
+                    let mut spec = format!("{phase:?}");
+                    for (_, name) in phase_prompt_refs(phase) {
+                        spec.push_str(&format!("\0{name}\0{:?}", pb.prompts.get(&name)));
+                    }
+                    PhaseStamp {
+                        id: pb.phase_id(i),
+                        kind: phase.kind.clone(),
+                        spec: sha256_hex(spec.as_bytes()),
+                    }
                 })
                 .collect(),
         }
@@ -191,13 +201,16 @@ pub fn var_problems(
 }
 
 /// Why `pb` cannot replay from phase `from` of a run checkpointed with
-/// `old`: every earlier phase must match by id and kind.
-pub fn replay_problems(old: &PlaybookStamp, pb: &Playbook, from: usize) -> Vec<String> {
+/// `old` (every earlier phase must match by id and kind), and, as
+/// warnings, the earlier phases whose settings or prompts changed: their
+/// results are reused as they are.
+pub fn replay_check(old: &PlaybookStamp, pb: &Playbook, from: usize) -> (Vec<String>, Vec<String>) {
     let new = PlaybookStamp::of(pb);
-    (0..from)
-        .filter_map(|i| match (old.phases.get(i), new.phases.get(i)) {
-            (Some(a), Some(b)) if a == b => None,
-            (Some(a), Some(b)) => Some(format!(
+    let mut problems = Vec::new();
+    let mut warnings = Vec::new();
+    for i in 0..from {
+        match (old.phases.get(i), new.phases.get(i)) {
+            (Some(a), Some(b)) if (&a.id, &a.kind) != (&b.id, &b.kind) => problems.push(format!(
                 "phase {} is {} {:?} in the run but {} {:?} in the new playbook",
                 i + 1,
                 a.kind,
@@ -205,10 +218,16 @@ pub fn replay_problems(old: &PlaybookStamp, pb: &Playbook, from: usize) -> Vec<S
                 b.kind,
                 b.id
             )),
-            (None, _) => Some(format!("the run has no phase {}", i + 1)),
-            (_, None) => Some(format!("the new playbook has no phase {}", i + 1)),
-        })
-        .collect()
+            (Some(a), Some(b)) if a.spec != b.spec => warnings.push(format!(
+                "phase {:?} differs from the run's (settings or prompts); its results are reused as they are",
+                a.id
+            )),
+            (Some(_), Some(_)) => {}
+            (None, _) => problems.push(format!("the run has no phase {}", i + 1)),
+            (_, None) => problems.push(format!("the new playbook has no phase {}", i + 1)),
+        }
+    }
+    (problems, warnings)
 }
 
 fn state_dir(run_dir: &Path) -> PathBuf {

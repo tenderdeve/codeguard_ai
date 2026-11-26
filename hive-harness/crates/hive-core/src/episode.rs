@@ -188,6 +188,7 @@ enum Mode {
         source: PathBuf,
         from: String,
         copies: Vec<Checkpoint>,
+        warnings: Vec<String>,
     },
 }
 
@@ -316,7 +317,11 @@ pub async fn replay(
     opts: ResumeOptions,
     stop: CancellationToken,
 ) -> Result<RunSummary, RunError> {
-    let (cp, copies) = replayable(pb, source, from, &opts.vars)?;
+    let ReplayPlan {
+        cp,
+        copies,
+        warnings,
+    } = replay_plan(pb, source, from, &opts.vars)?;
     let options = RunOptions {
         workspace: cp.workspace.clone(),
         run_dir,
@@ -332,19 +337,35 @@ pub async fn replay(
             source: source.to_path_buf(),
             from: from.to_string(),
             copies,
+            warnings,
         },
     };
     start(pb, options, stop, Some(restore)).await
 }
 
-/// The checkpoint [`replay`] would start from (taken before phase `from`)
-/// and the ones before it, or why it refuses.
+/// Why [`replay`] would refuse, or its warnings: earlier phases whose
+/// settings or prompts changed.
 pub fn replayable(
     pb: &Playbook,
     source: &Path,
     from: &str,
     vars: &BTreeMap<String, Value>,
-) -> Result<(Checkpoint, Vec<Checkpoint>), RunError> {
+) -> Result<Vec<String>, RunError> {
+    replay_plan(pb, source, from, vars).map(|plan| plan.warnings)
+}
+
+struct ReplayPlan {
+    cp: Checkpoint,
+    copies: Vec<Checkpoint>,
+    warnings: Vec<String>,
+}
+
+fn replay_plan(
+    pb: &Playbook,
+    source: &Path,
+    from: &str,
+    vars: &BTreeMap<String, Value>,
+) -> Result<ReplayPlan, RunError> {
     let refuse = |reason: String| RunError::Replay {
         path: source.to_path_buf(),
         reason,
@@ -358,13 +379,17 @@ pub fn replayable(
             "the run has no checkpoint before phase {from:?}: it did not finish the phases before it"
         ))
     })?;
-    let mut problems = checkpoint::replay_problems(&cp.playbook, pb, index);
+    let (mut problems, warnings) = checkpoint::replay_check(&cp.playbook, pb, index);
     problems.extend(checkpoint::var_problems(&cp, &runtime_vars(pb, vars), true));
     if !problems.is_empty() {
         return Err(refuse(problems.join("; ")));
     }
     let copies = all.range(..=index).map(|(_, c)| c.clone()).collect();
-    Ok((cp, copies))
+    Ok(ReplayPlan {
+        cp,
+        copies,
+        warnings,
+    })
 }
 
 fn short(hash: &str) -> &str {
@@ -600,12 +625,14 @@ async fn start(
                     source,
                     from,
                     copies,
+                    warnings,
                 },
             ..
         }) => {
             for copy in copies {
                 let mut copy = copy.clone();
                 copy.playbook = PlaybookStamp::of(pb);
+                copy.vars = episode.var_hashes.clone();
                 copy.replayed_from = episode.replayed_from.clone();
                 episode.save_checkpoint(&copy);
             }
@@ -615,6 +642,11 @@ async fn start(
                 "replayed",
                 json!({"source": source, "from": from, "copied": copies.len()}),
             );
+            for warning in warnings {
+                episode
+                    .tel
+                    .event("", None, "warning", json!({"reason": warning}));
+            }
             if let Some(state) = lock(&episode.ledger).as_ref() {
                 episode.tel.event(
                     "",
