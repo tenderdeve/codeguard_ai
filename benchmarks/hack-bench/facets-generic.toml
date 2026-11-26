@@ -18,7 +18,7 @@ classes = "3, 13, 15, 16, 17 and 19"
 focus = """
 Enumerate every external contract and token the code touches, then check each one.
 1. Tokens (class 15): assume the token may return no bool, return false instead of reverting, charge a fee when sent, rebase, pause, blocklist, revert on zero-value transfers or approvals, require the allowance to be reset to zero first, or use non-18 decimals. Is SafeERC20 used? Is the credited amount the measured balance delta?
-2. Balance reads (class 16): find every balanceOf(this) and address(this).balance. Can a direct send, donation or forced send inflate it and skew rates, caps or checks?
+2. Balance reads (class 16): find every balanceOf(this) and address(this).balance. Can a direct or forced send raise it and skew rates, caps or checks?
 3. Integrated protocols (class 13): for each external vault, pool or bridge, read its pause, cap, withdrawal-queue and fee behaviour. Can one full, paused or reverting target block or misroute everything else? Are its return values used instead of assumed?
 4. Arbitrary calls (class 17): can a user supply the call target, trade route, calldata or callback? Could that call spend approvals or balances the contract holds? Are callback senders verified?
 5. Denial of service (class 19): look for unbounded loops, push-payments to receivers that can revert, and preconditions a third party can break with dust or a front-run.
@@ -31,10 +31,10 @@ name = "Math and rounding"
 classes = "5, 6, 12, 21, 22 and 23"
 focus = """
 For every multiply, divide, scale, cast and conversion:
-1. Shares and rates (class 5): write the asset-to-share and share-to-asset formulas. Compute them with supply 0, supply 1 wei, and dust supply after a large direct donation. Can the first depositor inflate the rate so that later deposits receive 0 shares? Does an entry/exit round trip repeated at low supply return more than was put in?
+1. Shares and rates (class 5): write the asset-to-share and share-to-asset formulas. Compute them with supply 0, supply 1 wei, and dust supply after a large direct send. Can an early entrant push the rate so that later entries receive 0 shares? Does an entry/exit round trip repeated at low supply return more than was put in?
 2. Rounding (class 6): rounding must favour the protocol, down when issuing shares or paying out, up when charging the user (ERC-4626 rule). Check each mulDiv's rounding mode, divide-before-multiply chains, and divisions that truncate a fee or debt to zero.
 3. Derived prices (class 12): check inverted (1/p) and chained (p*rate) prices at extreme but reachable inputs. Compute when they truncate to zero or overflow, and check that feed decimals are normalized.
-4. Edges (class 21): test 0, 1, max-value sentinels, an empty array, the first and last element, and < vs <= at each boundary.
+4. Edges (class 21): test 0, 1, max-value markers, an empty array, the first and last element, and < vs <= at each boundary.
 5. Casts and unchecked (class 22): find downcasts with no bounds check, signed/unsigned mixing, unchecked blocks that can wrap, and decimal scaling across 6/8/18/24-decimal tokens.
 6. Division by zero (class 23): list each denominator (supply, price, weight, time delta). Can an attacker drive it to zero, causing a revert (DoS) or a zero result (free value)?
 """

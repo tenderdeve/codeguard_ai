@@ -1202,6 +1202,12 @@ def test_generic_facets_match_ids_and_give_nothing_away():
     for incident in hive_rs.hb.all_incidents():
         for facet in generic:
             assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
+    default = hive_rs.hb.FACETS
+    try:
+        hive_rs.hb.FACETS = HERE / "facets-generic.toml"
+        assert hive_rs.hb.held_out_leaks(hive_rs.hb.all_incidents()) == []
+    finally:
+        hive_rs.hb.FACETS = default
 
 
 def test_generic_checklist_gives_nothing_away():
