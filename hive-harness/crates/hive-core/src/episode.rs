@@ -789,23 +789,25 @@ impl Episode<'_> {
                 ),
             }
         }
-        if !loaded {
+        if loaded {
+            prompt_card = None;
+        } else {
             seat.new_session(options).await.map_err(|e| e.to_string())?;
-            if self.restored {
-                let catch_up = self.catch_up(&s.name);
-                self.tel.event(
-                    "",
-                    Some(&s.name),
-                    "catch_up",
-                    json!({"chars": catch_up.chars().count()}),
-                );
-                prompt_card = Some(match prompt_card {
-                    Some(card) => format!("{card}\n\n---\n\n{catch_up}"),
-                    None => catch_up,
-                });
-            }
-            *lock(&slot.card) = prompt_card;
         }
+        if self.restored {
+            let catch_up = self.catch_up(loaded);
+            self.tel.event(
+                "",
+                Some(&s.name),
+                "catch_up",
+                json!({"chars": catch_up.chars().count(), "session": if loaded { "loaded" } else { "new" }}),
+            );
+            prompt_card = Some(match prompt_card {
+                Some(card) => format!("{card}\n\n---\n\n{catch_up}"),
+                None => catch_up,
+            });
+        }
+        *lock(&slot.card) = prompt_card;
         if let Some(model) = &s.model
             && let Err(err) = seat.switch_model(model).await
         {
@@ -2066,19 +2068,37 @@ impl Episode<'_> {
 
     // ---- checkpoints ----
 
-    /// The catch-up prompt for a seat that got a fresh session.
-    fn catch_up(&self, name: &str) -> String {
+    /// What a seat of a resumed or replayed run is told before its first
+    /// prompt: the phase that starts over, where the room was rewound to,
+    /// and, for a fresh session, what it has to catch up on.
+    fn catch_up(&self, loaded: bool) -> String {
         let done: Vec<String> = (0..self.start_at).map(|i| self.pb.phase_id(i)).collect();
-        let mut extra = Map::new();
-        let text = if done.is_empty() {
+        let done = if done.is_empty() {
             "none".to_string()
         } else {
             done.join(", ")
         };
-        extra.insert("done_phases".into(), json!(text));
-        self.pb
-            .catch_up()
-            .render(&self.seat_ctx(name, &[], Some(extra)))
+        let next = self
+            .pb
+            .phase_id(self.start_at.min(self.pb.phases.len().saturating_sub(1)));
+        let seq = self.room.len();
+        let rewind = format!(
+            "This run continues an earlier one. Phases already finished: {done}. Phase \
+             {next} starts over from scratch: the room was rewound to seq {seq}, so posts after \
+             it, yours included, are gone."
+        );
+        if loaded {
+            return format!("{rewind} Re-read the room since seq {seq} before you continue.");
+        }
+        let ledger = match lock(&self.vars).get("ledger") {
+            Some(Value::String(text)) => text.clone(),
+            Some(value) => value.to_string(),
+            None => "none yet".to_string(),
+        };
+        format!(
+            "{rewind} You are in a new session and do not remember your earlier turns. Read \
+             the room from seq 0 to catch up before you continue.\n\nLedger so far: {ledger}"
+        )
     }
 
     /// Writes `state/<NN>-<phase>.json` for `done` finished phases. A

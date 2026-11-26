@@ -184,10 +184,12 @@ async fn a_resumed_run_finishes_with_the_ledger_an_uninterrupted_run_gets() {
     assert_eq!(prompts(&run_dir, "a").len(), 1, "answers ran once");
     let lead = prompts(&run_dir, "lead");
     assert_eq!(lead.len(), 4, "plan, hung list, list, report: {lead:#?}");
-    assert!(lead[2].starts_with("This run was interrupted and resumed"));
+    assert!(lead[2].starts_with("This run continues an earlier one"));
+    assert!(lead[2].contains("rewound to seq 2"), "{}", lead[2]);
+    assert!(lead[2].contains("new session"), "{}", lead[2]);
     assert!(lead[2].contains("Phases already finished: plan, answers."));
     assert!(lead[2].ends_with("List the items."), "{}", lead[2]);
-    assert!(!lead[3].contains("interrupted and resumed"));
+    assert!(!lead[3].contains("continues an earlier one"));
 
     let events = events(&run_dir);
     let resumed = find(&events, "resumed");
@@ -323,9 +325,14 @@ async fn a_seat_gets_its_session_back_when_the_agent_can_load_it() {
         .collect();
     assert_eq!(reopened.len(), 3);
     assert!(reopened.iter().all(|e| e["fields"]["session"] == "loaded"));
-    assert!(find(&events, "catch_up").is_empty());
+    let notices = find(&events, "catch_up");
+    assert_eq!(notices.len(), 3);
+    assert!(notices.iter().all(|e| e["fields"]["session"] == "loaded"));
     let lead = prompts(&run_dir, "lead");
-    assert!(lead.iter().all(|p| !p.contains("interrupted and resumed")));
+    let notice = &lead[2];
+    assert!(notice.contains("Phase ledger starts over"), "{notice}");
+    assert!(notice.contains("Re-read the room since seq 2"), "{notice}");
+    assert!(!notice.contains("new session"), "{notice}");
     let log = read(&run_dir.join("acp-lead.jsonl"));
     let load = log
         .lines()

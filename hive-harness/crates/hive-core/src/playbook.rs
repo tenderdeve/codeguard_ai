@@ -16,10 +16,6 @@ pub const DEFAULT_WRAP_UP: &str = "Time is up for this turn. Stop starting new w
 what you already have, finish what this turn asked for now: post your result to the room and \
 mark anything unfinished as unfinished. Then reply \"done\".";
 
-pub const DEFAULT_CATCH_UP: &str = "This run was interrupted and resumed. You are in a new \
-session and do not remember your earlier turns. Phases already finished: {done_phases}. Read \
-the room from seq 0 to catch up before you continue.\n\nLedger so far: {ledger|none yet}";
-
 pub const DEFAULT_REPAIR: &str = "Your last reply could not be read as JSON. Reply again with \
 ONLY the JSON object, no prose and no code fence.";
 
@@ -228,9 +224,6 @@ pub struct Defaults {
 pub struct RunDefaults {
     /// Template sent after a timed-out turn.
     pub wrap_up: Option<String>,
-    /// Template put before a seat's first prompt when a resumed run had to
-    /// give it a fresh session.
-    pub catch_up: Option<String>,
     /// Seconds an agent gets to end a cancelled turn before it is killed.
     pub cancel_grace: Option<f64>,
     /// Seconds between SIGTERM and SIGKILL when closing a seat.
@@ -277,13 +270,7 @@ fn split(table: &toml::Table, keys: &[&str]) -> (toml::Table, toml::Table) {
 fn parse_defaults(table: &toml::Table) -> Result<Defaults, String> {
     let (run, seat) = split(
         table,
-        &[
-            "wrap_up",
-            "catch_up",
-            "cancel_grace",
-            "kill_grace",
-            "startup_timeout",
-        ],
+        &["wrap_up", "cancel_grace", "kill_grace", "startup_timeout"],
     );
     Ok(Defaults {
         seat: SeatSettings::deserialize(toml::Value::Table(seat))
@@ -902,16 +889,6 @@ impl Playbook {
                 .wrap_up
                 .as_deref()
                 .unwrap_or(DEFAULT_WRAP_UP),
-        )
-    }
-
-    pub fn catch_up(&self) -> Template {
-        Template::parse(
-            self.defaults
-                .run
-                .catch_up
-                .as_deref()
-                .unwrap_or(DEFAULT_CATCH_UP),
         )
     }
 

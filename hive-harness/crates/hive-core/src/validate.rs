@@ -21,8 +21,6 @@ pub const CHECK_VARS: &[&str] = &["gaps"];
 /// Variables the appeal, falsify and judge prompts get.
 pub const ENTRY_VARS: &[&str] = &["entries"];
 pub const APPEAL_JUDGE_VARS: &[&str] = &["appeals"];
-/// Variables the catch-up template gets besides the globals and seat variables.
-pub const CATCH_UP_VARS: &[&str] = &["done_phases"];
 /// Files every run directory already holds (plus `acp-<seat>.jsonl`).
 pub const RESERVED_FILES: &[&str] = &["run.json", "events.jsonl", "timeline.json", "room.jsonl"];
 const RESERVED_SEATS: &[&str] = &["system", "conductor"];
@@ -462,23 +460,16 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
             .chain(pb.vars.keys().cloned())
             .collect(),
     };
-    let run = &pb.defaults.run;
-    let run_templates = [
-        ("wrap_up", run.wrap_up.as_deref(), &[][..]),
-        ("catch_up", run.catch_up.as_deref(), CATCH_UP_VARS),
-    ];
-    for (field, src, extra) in run_templates {
-        let Some(src) = src else { continue };
-        for var in Template::parse(src).vars() {
+    if let Some(src) = &pb.defaults.run.wrap_up {
+        let template = Template::parse(src);
+        for var in template.vars() {
             let root = var.root();
             let ok = scope.globals.contains(root)
                 || SEAT_VARS.contains(&root)
-                || extra.contains(&root)
-                || (field == "catch_up" && var.fallback.is_some())
                 || pb.seats.iter().all(|s| s.vars.contains_key(root));
             if !ok {
                 out.errors.push(format!(
-                    "defaults.{field} uses {{{}}}, which is not defined for every seat",
+                    "defaults.wrap_up uses {{{}}}, which is not defined for every seat",
                     var.display()
                 ));
             }
