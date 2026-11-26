@@ -165,7 +165,7 @@ def test_seat_meta_matches_python_locked_sessions():
     assert prover == ["mcp__codeguard__generate_report"]
 
 
-REWORDED = {"reviewer-math.md", "prover.md"}
+REWORDED = {"reviewer-math.md", "prover.md", "reviewer.md", "reviewer-users.md"}
 LOCAL_DOCS = {"README.md"}
 
 

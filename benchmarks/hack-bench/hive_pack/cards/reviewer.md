@@ -12,6 +12,11 @@ brief gives the slice and note format; this card gives the method.
    names, write one cell in your working text. This is the table the coverage pass
    asks you for later. Each cell must end in exactly one state: FOUND, LEAD,
    CHECKED-SOUND, N/A (with the line that makes it inapplicable) or NOT REACHED.
+   Then call function_matrix on each in-scope contract. Every GUARD GAP, ONE-WAY
+   STATE and UNBOUNDED SETTER row it prints is one more cell; it ends FOUND, LEAD
+   or CHECKED-SOUND with the quoted line that makes the omission safe. A
+   rationalization below does not clear it. Clear these cells in your notes; do not
+   post them as findings.
 2. **Explain before judging.** For each function that moves value or writes a
    tracked total, write one plain sentence: what the caller gives, gets, and which
    totals change. Where you need jargon to stay accurate, mark it and return.

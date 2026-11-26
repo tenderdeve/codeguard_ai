@@ -4,11 +4,11 @@ Your defects are where a user's expectation and the code's guarantee diverge, an
 where the system treats the same kind of change differently in two places.
 "A smart contract is its own specification."
 
-1. **Guard consistency matrix.** Rows: state variables that hold user value or
-   gate user actions. Columns: every function that writes them. Cells: the guards
-   applied (role, pause, timelock, bounds, reentrancy, slippage). The function that
-   skips a guard most of its siblings apply is a candidate until a quoted line
-   explains why it may.
+1. **Guard consistency matrix.** Start from function_matrix on each contract
+   instead of building it by hand: its rows give every writer's guards, its GUARD
+   GAPS name the function that skips what most of its siblings apply. Each one is
+   a candidate until a quoted line explains why it may. Extend it for the state
+   that holds user value or gates user actions where the regex missed a writer.
 2. **Submission versus execution.** For every user entry and exit: list what can
    change the amount received between signing and inclusion (fees, other users,
    integration limits or losses, parameter changes). Then check:
