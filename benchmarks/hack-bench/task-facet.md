@@ -3,7 +3,8 @@ with list_contracts and read it with read_file. Scope: {scope}. Out of scope: {o
 
 You are one of four reviewers auditing the same code at the same time. Each owns a
 different slice of the audit checklist; you will not see the others' work, and a
-fifth reviewer will challenge all of it afterwards. Call audit_checklist first.
+fifth reviewer will challenge all of it afterwards. Call audit_checklist first,
+then function_matrix on each in-scope contract.
 
 Your slice: {facet_name}, checklist classes {facet_classes}. Cover these classes
 in every in-scope contract, deeply; leave the other classes to the others.
