@@ -12,11 +12,12 @@ hive/ subdir; a run with none of them (headless, desk) has a report stage only.
 A mention is a finding-sized chunk of agent text that names the vector's file
 and mechanism near one of its functions, the same test the report grader
 applies, with the function named in the same chunk (or in the lettered
-sub-item the mechanism sits in). Writes FUNNEL.md and funnel.json to --out-dir
-(default: the run dir). --aggregate prints, per bug, hit k/n and where it was
-lost, and per run the findings, unmatched >=Medium findings, evidence ok,
-falsify broken and cost; with --out-dir it also writes AGGREGATE.md and
-aggregate.json.
+sub-item the mechanism sits in). A vector is DETECTED when a report finding (any
+severity) or a ledger entry with status "finding" names it. Writes FUNNEL.md and
+funnel.json to --out-dir (default: the run dir). --aggregate prints, per bug, hit
+and detected k/n and where it was lost, and per run the findings, unmatched
+>=Medium findings, evidence ok, falsify broken and cost; with --out-dir it also
+writes AGGREGATE.md and aggregate.json.
 """
 
 from __future__ import annotations
@@ -58,6 +59,7 @@ class Mention:
     proof: str | None = None
     supported_by: list[str] = field(default_factory=list)
     objected_by: list[str] = field(default_factory=list)
+    status: str | None = None
 
 
 @dataclass
@@ -71,6 +73,7 @@ class VectorFunnel:
     lost_at: str | None
     stages: dict[str, list[Mention]]
     report: dict
+    detected: bool = False
 
 
 def _find(run_dir: Path, name: str) -> Path | None:
@@ -271,6 +274,7 @@ def ledger_mentions(vector: dict, ledger: list[dict]) -> list[Mention]:
                 proof=_text(entry.get("proof")) or None,
                 supported_by=_names(entry.get("supported_by")),
                 objected_by=_names(entry.get("objected_by")),
+                status=_text(entry.get("status")).lower() or None,
             )
         )
     return out
@@ -337,6 +341,12 @@ def status(verdict: str, mentions: dict[str, list[Mention]], dropped: bool = Fal
     return "NOTICED_DROPPED" if dropped or seen else "MISS"
 
 
+def detected(reported: bool, mentions: dict[str, list[Mention]]) -> bool:
+    """Reported as a finding at any severity, or a ledger entry with status
+    "finding"."""
+    return reported or any(m.status == "finding" for m in mentions.get("ledger", []))
+
+
 def build(
     run_dir: Path, incident: dict, report: Path | None
 ) -> tuple[list[VectorFunnel], list[str]]:
@@ -362,6 +372,8 @@ def build(
             lost = f"severity: {where} {r.reported_severity} < {v['min_severity']}"
         elif dropped:
             lost = "report (discussed outside any finding)"
+        elif r.detected:
+            lost = "report (a finding the grader cannot credit: no file, or another vector's)"
         elif not present:
             lost = "never surfaced"
         elif all(_judged_sound(m) for s in STAGES[:3] for m in per[s]):
@@ -387,6 +399,7 @@ def build(
                     "excerpt": r.excerpt,
                     "dropped": dropped,
                 },
+                detected=detected(r.detected, per),
             )
         )
     return out, stages_here
@@ -415,10 +428,13 @@ def _stage_cell(ms: list[Mention], available: bool) -> str:
 
 
 def render(name: str, run_dir: Path, funnel: list[VectorFunnel], stages_here: list[str]) -> str:
+    n = len(funnel)
     lines = [
         f"# Funnel — {name}",
         f"run: {run_dir}",
         f"stages in this run: {' -> '.join(stages_here) or 'none'}",
+        f"hit {sum(f.status == 'HIT' for f in funnel)}/{n}, detected "
+        f"{sum(f.detected for f in funnel)}/{n}",
         "",
         "| vector | status | blind | room | ledger | report | first seen | lost at |",
         "|---|---|---|---|---|---|---|---|",
@@ -472,7 +488,10 @@ def run_summary(run_dir: Path) -> dict:
     return {
         "run": str(run_dir),
         "incident": incident["id"],
-        "vectors": {f.id: {"status": f.status, "lost_at": f.lost_at} for f in funnel},
+        "vectors": {
+            f.id: {"status": f.status, "lost_at": f.lost_at, "detected": f.detected}
+            for f in funnel
+        },
         "findings": len({b.label for b in blocks if not b.lead}),
         "unmatched": len(grade.unmatched_serious(blocks, vectors, results, UNMATCHED_LEVELS)),
         "evidence_ok": evidence.get("ok"),
@@ -492,9 +511,12 @@ def aggregate(run_dirs: list[Path]) -> dict:
     bugs: dict[str, dict] = {}
     for r in runs:
         for vid, v in r["vectors"].items():
-            bug = bugs.setdefault(f"{r['incident']} {vid}", {"hit": 0, "n": 0, "lost_at": {}})
+            bug = bugs.setdefault(
+                f"{r['incident']} {vid}", {"hit": 0, "detected": 0, "n": 0, "lost_at": {}}
+            )
             bug["n"] += 1
             bug["hit"] += v["status"] == "HIT"
+            bug["detected"] += v["detected"]
             if v["lost_at"]:
                 bug["lost_at"][v["lost_at"]] = bug["lost_at"].get(v["lost_at"], 0) + 1
     ok, checked = _total(runs, "evidence_ok"), _total(runs, "evidence_checked")
@@ -519,22 +541,29 @@ def render_aggregate(agg: dict) -> str:
     lines = [
         f"# Funnel aggregate — {len(agg['runs'])} runs",
         "",
-        "| run | hits | findings | unmatched >=Medium | evidence ok | falsify broken | cost $ |",
-        "|---|---|---|---|---|---|---|",
+        (
+            "| run | hits | detected | findings | unmatched >=Medium | evidence ok "
+            "| falsify broken | cost $ |"
+        ),
+        "|---|---|---|---|---|---|---|---|",
     ]
     for r in agg["runs"]:
-        hits = sum(v["status"] == "HIT" for v in r["vectors"].values())
+        vs = r["vectors"].values()
+        n = len(vs)
+        counts = f"{sum(v['status'] == 'HIT' for v in vs)}/{n} | {sum(v['detected'] for v in vs)}/{n}"
         evidence = (
             f"{r['evidence_ok']}/{r['evidence_checked']}" if r["evidence_checked"] else "-"
         )
         lines.append(
-            f"| {r['run']} | {hits}/{len(r['vectors'])} | {r['findings']} | {r['unmatched']} | "
+            f"| {r['run']} | {counts} | {r['findings']} | {r['unmatched']} | "
             f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['cost_usd'])} |"
         )
-    lines += ["", "| bug | hit k/n | lost at |", "|---|---|---|"]
+    lines += ["", "| bug | hit k/n | detected k/n | lost at |", "|---|---|---|---|"]
     for name, bug in agg["bugs"].items():
         lost = "; ".join(f"{where} x{n}" for where, n in sorted(bug["lost_at"].items())) or "-"
-        lines.append(f"| {name} | {bug['hit']}/{bug['n']} | {lost} |")
+        lines.append(
+            f"| {name} | {bug['hit']}/{bug['n']} | {bug['detected']}/{bug['n']} | {lost} |"
+        )
     t = agg["totals"]
     pct = f"{t['evidence_ok_pct']}%" if t["evidence_ok_pct"] is not None else "n/a"
     lines += [

@@ -245,6 +245,29 @@ def test_grade_noticed_column_from_run_dir(tmp_path):
     assert vectors["V-3"]["noticed_in"] == ["room#4", "room#6"]
 
 
+def test_ledger_finding_is_detected_without_a_report_hit(tmp_path):
+    run = write_run(tmp_path, "python")
+    ledger = LEDGER + [
+        {"id": "C2", "title": "ToyVault._update: fee shares minted after rewards",
+         "author": "users", "status": "finding", "severity": "Low"},
+        {"id": "C3", "title": "ToyVault.withdraw rounding loss accumulates", "author": "math",
+         "status": "rejected", "severity": "Medium"},
+    ]
+    (run / "ledger.json").write_text(json.dumps(ledger))
+    out = tmp_path / "score.json"
+    subprocess.run([sys.executable, str(HERE / "grade.py"), str(run / "incident.toml"),
+                    str(run / "report.md"), "--run-dir", str(run), "--json", str(out)],
+                   check=True, capture_output=True)
+    score = json.loads(out.read_text())
+    assert {v["id"]: (v["verdict"], v["detected"]) for v in score["vectors"]} == {
+        "V-1": ("BELOW_SEVERITY", True),
+        "V-2": ("MISS", False),
+        "V-3": ("MISS", True),
+        "V-4": ("MISS", False),
+    }
+    assert (score["hits"], score["detected"]) == (0, 2)
+
+
 def test_vector_only_in_rejected_claims_is_noticed_and_lost_in_report(tmp_path):
     run = write_run(tmp_path, "headless")
     (run / "final-message.md").write_text(
@@ -424,14 +447,15 @@ def test_aggregate_counts_hits_losses_and_run_totals(tmp_path):
     write_judged_meta(b, 1, 4, 0, 1.25)
     agg = funnel.aggregate([a, b])
     assert agg["bugs"]["toy V-1"] == {
-        "hit": 1, "n": 2, "lost_at": {"severity: report low < medium": 1}}
+        "hit": 1, "detected": 2, "n": 2,
+        "lost_at": {"severity: report low < medium": 1}}
     assert agg["bugs"]["toy V-4"]["lost_at"] == {"never surfaced": 2}
     assert [r["unmatched"] for r in agg["runs"]] == [1, 1]
     assert [r["findings"] for r in agg["runs"]] == [2, 2]
     assert agg["totals"] == {"evidence_ok_pct": 50, "falsify_broken": 1, "unmatched": 2,
                              "findings": 4, "cost_usd": 3.75}
     text = funnel.render_aggregate(agg)
-    assert "| toy V-1 | 1/2 | severity: report low < medium x1 |" in text
+    assert "| toy V-1 | 1/2 | 2/2 | severity: report low < medium x1 |" in text
     assert "evidence ok 50%; falsify broken 1; unmatched >=Medium 2; findings 4; cost $3.75" in text
 
 
@@ -442,7 +466,7 @@ def test_aggregate_cli_without_run_json(tmp_path):
         [sys.executable, str(HERE / "funnel.py"), "--aggregate", str(run), "--out-dir", str(out)],
         check=True, capture_output=True, text=True,
     )
-    assert "| toy V-3 | 0/1 | never surfaced x1 |" in done.stdout
+    assert "| toy V-3 | 0/1 | 0/1 | never surfaced x1 |" in done.stdout
     assert "evidence ok n/a; falsify broken -;" in done.stdout
     assert json.loads((out / "aggregate.json").read_text())["totals"]["cost_usd"] is None
     assert (out / "AGGREGATE.md").read_text() == done.stdout.removesuffix("\n")

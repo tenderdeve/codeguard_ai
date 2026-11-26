@@ -1,0 +1,97 @@
+# Ground truth. NEVER put this in a task prompt.
+#
+# Validation incident: added 2026-11-23 after the hive facet briefs were written;
+# never tune cards, briefs or keywords on its runs.
+#
+# Not a hack: a judged Sherlock contest. Source: "Crestal Network" final judged report
+# (README.md of https://github.com/sherlock-audit/2025-03-crestal-network-judging,
+# commit 41c2d50, 2025-04-04): 1 High, 6 Medium, all valid findings listed below.
+# Scope pinned by the contest repo: crestalnetwork/crestal-omni-contracts @ dc45e98
+# (Blueprint, BlueprintCore, BlueprintV5, EIP712, Payment; ~650 nSLOC). The contest
+# copy (sherlock-audit/2025-03-crestal-network @ 27a3c28) is byte-identical to it.
+# Titles verbatim; function anchors and keywords are taken from each finding's text.
+# Contamination caveat: the report is public since 2025-04.
+
+id = "crestal-blueprint-2025"
+name = "Crestal Network Blueprint (Sherlock 2025-03, 1H/6M)"
+repo = "https://github.com/crestalnetwork/crestal-omni-contracts"
+commit = "dc45e98af5e247dce5bbe53b0bd5b1f256884f84"
+bug_class = "access control, signature replay/malleable params, request lifecycle"
+
+[export]
+source = "~/Work/targets/crestal"
+dest = "~/Work/targets/blind/crestal"
+
+[blind]
+# The repo ships no audits, findings or contest chat; the defaults stay as a guard.
+path_exclude = ["audits/", "*.pdf"]
+precedent_exclude = ["crestal"]
+leak_markers = ["hack-bench", "crestal-network-judging", "sherlock-audit/2025-03-crestal", "2025-03-crestal-network", "sherlock"]
+
+[task]
+protocol = "Crestal agent deployment"
+scope = "every non-interface Solidity contract under src/, except src/history/"
+out_of_scope = "src/history/ (superseded versions), tests, scripts, lib/ dependencies (follow them only where the logic needs them)"
+
+[[vectors]]
+id = "H-1"
+title = "Anyone who is approving `BlueprintV5` contract to spend ERC20 can get drained because `Payment::payWithERC20`"
+file = "Payment"
+functions = ["payWithERC20"]
+mechanism_any = ["is public", "public function", "anyone can call", "fromAddress", "allowance", "drain"]
+min_severity = "high"
+require_function = true
+
+[[vectors]]
+id = "M-1"
+title = "`createCommonProjectIDAndDeploymentRequest()` hardcodes request id index to 0, leading to lost requests for users"
+file = "BlueprintCore"
+functions = ["createCommonProjectIDAndDeploymentRequest", "createAgent"]
+mechanism_any = ["hardcode", "hard-code", "index is 0", "index to 0", "index of 0", "overwritten", "overwriting a requestId", "same requestId"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-2"
+title = "Signatures missing some parameters being vulnerable to attackers using them coupled with malicious parameters"
+file = "BlueprintCore"
+functions = ["createAgentWithSigWithNFT", "createAgentWithTokenWithSig"]
+mechanism_any = ["not signed", "does not sign", "doesn't sign", "missing some parameters", "sign all parameters", "privateWorkerAddress", "malicious parameters", "malicious inputs", "different token address"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-3"
+title = "Signature Replay attack possible on `updateWorkerDeploymentConfigWithSig()` in Blueprintcore.sol which leads to users lose the funds"
+file = "BlueprintCore"
+functions = ["updateWorkerDeploymentConfigWithSig", "updateWorkerDeploymentConfigCommon"]
+mechanism_any = ["replay", "nonce", "reused indefinitely", "reused", "signature remains valid"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-4"
+title = "Lack of access control in `setWorkerPublicKey()` in BlueprintCore.sol which results users to lose funds"
+file = "BlueprintCore"
+functions = ["setWorkerPublicKey"]
+mechanism_any = ["access control", "any address", "without any restrictions", "fake public key", "fake worker", "register a fake", "registered worker"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-5"
+title = "Worker-Induced Denial-of-Service in Deployment Requests Due to Lack of a Cancellation Mechanism"
+file = "BlueprintCore"
+functions = ["submitDeploymentRequest", "submitProofOfDeployment", "deploymentRequest"]
+mechanism_any = ["cancel", "timeout", "stalled", "indefinite", "permanently stalled", "never completes", "no mechanism to cancel"]
+min_severity = "medium"
+require_function = true
+
+[[vectors]]
+id = "M-6"
+title = "Non whitelisted user can also create agent by calling createAgentWithNFT instead of createAgentWithWhitelistUsers affecting the motive of protocol to only allow whitelisted user to create agent"
+file = "BlueprintCore"
+functions = ["createAgentWithNFT", "createAgentWithWhitelistUsers"]
+mechanism_any = ["non whitelisted", "non-whitelisted", "not whitelisted", "whitelist check", "bypassed", "breaking the whitelist"]
+min_severity = "medium"
+require_function = true

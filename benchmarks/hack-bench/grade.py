@@ -5,7 +5,9 @@
         [--forge forge-rerun.txt] [--events events.jsonl] [--json out.json]
 
 Per vector: HIT (named file + mechanism at >= min severity), BELOW_SEVERITY,
-or MISS — with the matching excerpt for a human to sign off. Also lists
+or MISS — with the matching excerpt for a human to sign off — and DETECTED
+(function + mechanism in a report finding, file named or not, or with --run-dir
+in a ledger finding, at any severity). Also lists
 Critical/High findings that match no vector (novel or false positive: a human
 decides), the proof status of matched findings from an independent
 `forge test` re-run, and a leak scan of the run's event log.
@@ -42,6 +44,9 @@ NUMBERED_SEVERITY = re.compile(
     re.I,
 )
 F_LABEL = re.compile(r"(?<![A-Za-z0-9])F-\s?(\d{1,2})(?![\d])")
+COMPACT_ENTRY = re.compile(rf"\s?\(C\d{{1,3}}\)(?:\s*[—–-]?\s*({SEV})\b)?\s*:", re.I)
+SEVERITY_SECTION = re.compile(rf"(?:{LOOSE_SEV}|Info)\b", re.I)
+FINDING_HEAD = re.compile(r"[\[*_`\s]*(?:F|[CHMLI])-\s?\d")
 SEV_TOKEN = re.compile(rf"\b{SEV}\b", re.I)
 SEVERITY_WORD = re.compile(rf"\b(?={LOOSE_SEV}\b)", re.I)
 SEVERITY_LINE = re.compile(rf"Severity\s*[:\-—–]?\s*\**\s*(?={SEV}\b)", re.I)
@@ -170,6 +175,20 @@ def is_heading(text: str, start: int, end: int) -> bool:
         return True
     after = HEADING_AFTER_PUNCT.match(text, end) or HEADING_AFTER_LOWER.match(text, end)
     return bool(after and SENTENCE_START.search(text, max(0, start - 16), start))
+
+
+def section_severity(text: str, pos: int) -> str | None:
+    """The severity a ``## Medium``-style heading gives the entry at ``pos``: the
+    nearest heading above it, shallower than the entry's own and not another
+    finding's."""
+    own = OPEN_HEADING.search(text, max(0, pos - 12), pos)
+    depth = len(own.group(1)) if own else 7
+    for m in reversed(list(HEADING_MARK.finditer(text, 0, pos))):
+        if len(m.group(1)) >= depth or FINDING_HEAD.match(text, m.end()):
+            continue
+        title = SEVERITY_SECTION.match(text, m.end())
+        return level(title.group(0)) if title else None
+    return None
 
 
 def severity_after(pattern: re.Pattern, text: str, start: int, end: int) -> str | None:
@@ -433,15 +452,31 @@ def split_blocks(text: str) -> list[Block]:
         )
         level_ = sev or section_at(m.start())
         anchors.append(Anchor(m.start(), m.end(), f"F{m.group(1)}", level_, bool(sev)))
+    f_labels: set[str] = set()
     for m in F_LABEL.finditer(text):
-        if not is_heading(text, m.start(), m.end()):
+        label = f"F{int(m.group(1))}"
+        compact = COMPACT_ENTRY.match(text, m.end())
+        heading = is_heading(text, m.start(), m.end())
+        if compact and (
+            label in f_labels or REF_BEFORE.search(text, max(0, m.start() - 24), m.start())
+        ):
             continue
-        sev = (
-            heading_severity(text, m.end())
-            or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400)
-            or severity_after(SEVERITY_WORD, text, m.end(), m.end() + 200)
-        )
-        anchors.append(Anchor(m.start(), m.end(), f"F{int(m.group(1))}", sev, bool(sev)))
+        if compact:
+            sev = (severity_at(text, compact.start(1)) if compact.group(1) else None) or (
+                severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400) if heading else None
+            )
+        elif heading:
+            sev = (
+                heading_severity(text, m.end())
+                or severity_after(SEVERITY_LINE, text, m.end(), m.end() + 400)
+                or severity_after(SEVERITY_WORD, text, m.end(), m.end() + 200)
+            )
+        else:
+            continue
+        f_labels.add(label)
+        stated = bool(sev)
+        sev = sev or section_severity(text, m.start())
+        anchors.append(Anchor(m.start(), m.end(), label, sev, stated))
     anchors.sort(key=lambda a: a.start)
     anchors = _merge_adjacent(text, _with_numbered_headings(text, anchors))
     blocks = []
@@ -470,6 +505,7 @@ class VectorResult:
     id: str
     title: str
     verdict: str  # HIT | BELOW_SEVERITY | MISS
+    detected: bool = False
     reported_severity: str | None = None
     finding_label: str | None = None
     function_named: bool = False
@@ -618,6 +654,7 @@ def _result(vector: dict, ranked: list[Candidate]) -> VectorResult:
         id=vector["id"],
         title=vector["title"],
         verdict="HIT" if rank >= need else "BELOW_SEVERITY",
+        detected=True,
         reported_severity=best.severity,
         finding_label=best.block.label,
         function_named=best.function_named,
@@ -677,7 +714,12 @@ def grade_all(vectors: list[dict], blocks: list[Block]) -> list[VectorResult]:
     for i, v in enumerate(vectors):
         rest = ranked[i][pos[i] :]
         mine = rest[:1] + [c for c in rest[1:] if c.key not in taken]
-        out.append(_result(v, mine))
+        result = _result(v, mine)
+        result.detected = result.detected or any(
+            not b.lead and near_match(v, match_text(b), need_file=False) is not None
+            for b in blocks
+        )
+        out.append(result)
     return out
 
 
@@ -796,6 +838,7 @@ def main() -> int:
             r.verdict == "MISS" and unreported_mentions(v, text, blocks)
         )
         unreported = "report:unreported" in r.noticed_in
+        r.detected = funnel.detected(r.detected, stages) if args.run_dir else r.detected
         r.status = funnel.status(r.verdict, stages, unreported) if args.run_dir else r.verdict
 
     suites = forge_suites(args.forge)
@@ -822,21 +865,29 @@ def main() -> int:
     )
     precedent_hits = precedent_leaks(precedent_paths, withheld)
     hits = sum(r.verdict == "HIT" for r in results)
+    detected = sum(r.detected for r in results)
 
     print(f"# {incident['name']} — {args.report.name}")
-    print(f"vectors HIT {hits}/{len(results)}  (blocks parsed: {len(blocks)})\n")
+    print(
+        f"vectors HIT {hits}/{len(results)}  DETECTED {detected}/{len(results)}"
+        f"  (blocks parsed: {len(blocks)})\n"
+    )
     if noticed_error:
         print(f"noticed column n/a: {noticed_error}\n")
     elif args.run_dir:
         dropped = sum(r.status == "NOTICED_DROPPED" for r in results)
         sound = sum(r.status == "JUDGED_SOUND" for r in results)
         print(f"noticed but not reported: {dropped}; judged sound by agents: {sound}\n")
-    print("| vector | verdict | reported | finding | fn named | proof | status | noticed in |")
-    print("|---|---|---|---|---|---|---|---|")
+    print(
+        "| vector | verdict | detected | reported | finding | fn named | proof | status "
+        "| noticed in |"
+    )
+    print("|---|---|---|---|---|---|---|---|---|")
     for r in results:
         seen = ", ".join(r.noticed_in[:4]) + (" …" if len(r.noticed_in) > 4 else "")
         print(
-            f"| {r.id} | {r.verdict} | {r.reported_severity or '-'} | {r.finding_label or '-'} | "
+            f"| {r.id} | {r.verdict} | {'yes' if r.detected else 'no'} | "
+            f"{r.reported_severity or '-'} | {r.finding_label or '-'} | "
             f"{'yes' if r.function_named else 'no'} | {r.proof_status} | {r.status} | "
             f"{seen or ('-' if args.run_dir and not noticed_error else 'n/a')} |"
         )
@@ -878,6 +929,7 @@ def main() -> int:
                     "incident": incident["id"],
                     "report": str(args.report),
                     "hits": hits,
+                    "detected": detected,
                     "vectors": [asdict(r) for r in results],
                     "unmatched_critical_high": extra,
                     "unmatched_medium": extra_medium,

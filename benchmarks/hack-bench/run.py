@@ -544,7 +544,7 @@ def probe_anchor(target: Path) -> str | None:
     """Any function in the target, to anchor the preflight precedent probe."""
     for path in sorted(target.rglob("*.sol")):
         rel = path.relative_to(target)
-        if set(rel.parts) & {"lib", "node_modules", "out", "cache", "test"}:
+        if not path.is_file() or set(rel.parts) & {"lib", "node_modules", "out", "cache", "test"}:
             continue
         found = re.search(r"\bfunction\s+([A-Za-z_]\w*)\s*\(", path.read_text(errors="replace"))
         if found:

@@ -539,7 +539,7 @@ if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False,
-                       falsify=False, appeal=False, judge=False)
+                       falsify=False, appeal=False, judge=False, effort=None)
 sys.exit(hive_rs.main_run(args))
 """
 
@@ -946,6 +946,23 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
         falsify = out.split('] falsify "falsify"', 1)[1].split("\n[", 1)[0]
         assert "skeptic" in falsify.splitlines()[0].split("seats=")[1] or not skeptic
         assert "on_broken=set broken_rank=Medium broken_status=finding" in falsify
+
+
+def test_effort_sets_reasoning_effort_on_reviewer_seats_only(tmp_path):
+    playbook = hive_rs.effort_playbook(JUDGED, "xhigh", tmp_path / "pack")
+    roles = tomllib.loads(playbook.read_text())["roles"]
+    base = tomllib.loads(JUDGED.read_text())["roles"]
+    assert roles["reviewer"]["meta"]["claudeCode"]["options"].pop("effort") == "xhigh"
+    assert roles == base
+    done = subprocess.run([hive(), "dry-run", str(playbook), "--var-file",
+                           str(var_file(tmp_path, (), judged=True)), "--brief",
+                           hive_rs.brief_text(incident())], capture_output=True, text=True,
+                          check=False)
+    assert done.returncode == 0, done.stderr
+    seats = done.stdout.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
+    assert {ln.split()[0] for ln in seats if '"effort":"xhigh"' in ln} == set(FACET_IDS)
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), "--effort", "high", "--dry-run"])
 
 
 def test_judged_run_vars_derive_the_arbiter_flag():
