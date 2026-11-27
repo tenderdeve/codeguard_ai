@@ -44,7 +44,7 @@ id = "M-1"
 title = "Flat native penalty allows for profitable Blue interest rate manipulations and griefing"
 file = "BluePublicAllocator"
 functions = ["reallocate", "allocateFromIdle", "setNativePenalty", "nativePenalty"]
-mechanism_any = ["flat fee", "fixed fee", "flat penalty", "fixed penalty", "independent of the amount", "independent of amount", "regardless of amount", "regardless of the amount", "rate manipulation", "manipulate the interest rate", "manipulate interest rates", "utilization"]
+mechanism_any = ["flat fee", "fixed fee", "flat penalty", "fixed penalty", "independent of the amount", "independent of amount", "regardless of amount", "regardless of the amount", "rate manipulation", "manipulate the interest rate", "manipulate interest rates"]
 # Words of the official title ("Flat native penalty allows ..."), matched in any order
 # within one sentence, so "native penalty is flat" counts.
 mechanism_unordered = ["flat native penalty"]
@@ -74,6 +74,6 @@ id = "M-4"
 title = "BluePublicAllocator can be used to grief Vault liquidity"
 file = "BluePublicAllocator"
 functions = ["allocateFromIdle", "setCanDeallocate", "reallocate"]
-mechanism_any = ["canDeallocate is false", "canDeallocate == false", "canDeallocate = false", "cannot be deallocated", "can't be deallocated", "cannot be pulled back", "not deallocatable", "one-way"]
+mechanism_any = ["canDeallocate is false", "canDeallocate == false", "canDeallocate = false", "cannot be deallocated", "can't be deallocated", "cannot be pulled back", "not deallocatable", "one-way", "all idle", "sweeping idle", "sweeps idle", "sweep idle", "sweep the idle", "sweeps the idle"]
 min_severity = "medium"
 require_function = true
