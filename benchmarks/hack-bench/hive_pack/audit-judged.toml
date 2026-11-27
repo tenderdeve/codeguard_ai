@@ -9,7 +9,9 @@ objections keeps its severity, and the report may not
 rank a claim below the ledger without checked evidence. Optional phases: authors
 appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
 the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on every
-disputed claim before the report (judge).
+disputed claim before the report (judge). Before review, the lead writes a numbered
+brief of what the system promises (intent); every reviewer marks each promise
+HOLDS, BROKEN or NOT REACHED in its notes.
 
 Run-time values come from a private var file written by hive_rs.py --judged:
 bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
@@ -157,7 +159,39 @@ role = "judge"
 when = "arbiter"
 
 [prompts]
+intent = """
+Before the review starts, write the team's brief of what this system promises. First
+read the in-scope code and the target's own documentation in the workspace (README,
+docs/, natspec and code comments).
+
+Reply with the brief as plain text: no JSON, no braces, no code blocks, at most about
+3500 characters. Do not post anything to the room and do not write any file. Use these
+six headings, in this order:
+  Actors: who may call what, and who may change what.
+  Value flows: how value enters and leaves the system.
+  Invariants: what must always hold.
+  External assumptions: prices, admins, other contracts, timing.
+  Delayed or limited operations: what waits, is capped, paused or limited.
+  Main user flows: the paths users take, end to end.
+Under each heading, one line per item, numbered P1, P2, ... across the whole brief,
+each line starting with its number and ending with the path:line it rests on:
+  P<n> <what the system promises>. path/File.sol:N
+State what the system promises, never whether it holds. Do not guess at
+vulnerabilities, rank anything or suggest fixes: the reviewers check every promise."""
+
 blind = """
+--- System promises ---
+The lead read the code and docs and wrote what this system promises:
+{intent|none}
+
+In your "{name}-notes" post, add a ## PROMISES section with one line for every promise
+above:
+  P<n> HOLDS path:line `the exact line that keeps it`
+  P<n> BROKEN -> {name}-F<k>
+  P<n> NOT REACHED
+Every BROKEN promise must also be its own FOUND post with that label. If the promises
+above read "none", skip the section.
+
 {facet.$seat}
 
 --- Team setup ---
@@ -448,6 +482,13 @@ harness checks that the citation exists and the quote is there. A sound entry is
 `C<n> -> SOUND`. Then call generate_report again with the same filename so the
 report you ship carries the same severities as the accounting. Reply with the
 corrected LEDGER ACCOUNTING section."""
+
+[[phases]]
+kind = "prompt"
+id = "intent"
+seat = "lead"
+prompt = "intent"
+capture = "intent"
 
 [[phases]]
 kind = "blind"

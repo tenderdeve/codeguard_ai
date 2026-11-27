@@ -798,11 +798,11 @@ def test_replay_cost_is_its_own_with_the_cumulative_kept(tmp_path):
     parent = parent_run(tmp_path)
     state = parent / "hive" / "state"
     state.mkdir()
-    for done, costs in ((3, (0.75, 0.5)), (4, (2.0, 1.0))):
+    for done, costs in ((4, (0.75, 0.5)), (5, (2.0, 1.0))):
         (state / f"0{done}-x.json").write_text(json.dumps(
             {"done": done, "seats": {"a": {"cost_usd": costs[0]}, "b": {"cost_usd": costs[1]}}}))
     seed = hive_rs.seed_cost(parent, JUDGED, "ledger")
-    assert hive_rs.phase_ids(JUDGED).index("ledger") == 3 and seed == 1.25
+    assert hive_rs.phase_ids(JUDGED).index("ledger") == 4 and seed == 1.25
     run_dir = tmp_path / "r"
     fake_rust_run(run_dir / "hive")
     meta = hive_rs.map_run(run_dir, {"harness": {}, "parent": str(parent), "seed_cost_usd": seed})
@@ -839,7 +839,7 @@ EVIDENCE_CARD = "cards/evidence.md"
 SEVERITY_CARD = "cards/severity.md"
 CHANGED_PROMPTS = {"blind", "coverage", "cross", "skeptic", "host", "turn", "pending", "ledger",
                    "report", "report_ledger", "fix", "prover"}
-NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge", "ledger_fix"}
+NEW_PROMPTS = {"appeal", "appeal_ruling", "falsify", "judge", "ledger_fix", "intent"}
 JUDGING_KINDS = ("appeal", "falsify", "judge")
 JUDGED_COMBOS = [(), ("falsify",), ("appeal",), ("judge",), JUDGING_KINDS]
 
@@ -890,7 +890,10 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
             assert judged["prompts"][name] != body, f"{name} is listed as changed but is not"
         else:
             assert judged["prompts"][name] == body, f"{name} drifted from arm A"
-    shared = [p for p in judged["phases"] if p["kind"] not in JUDGING_KINDS]
+    assert judged["phases"][0] == {"kind": "prompt", "id": "intent", "seat": "lead",
+                                   "prompt": "intent", "capture": "intent"}
+    assert "{intent|none}" in judged["prompts"]["blind"]
+    shared = [p for p in judged["phases"] if p["kind"] not in (*JUDGING_KINDS, "prompt")]
     extra = {"author_field": "author", "source_field": "source", "status_field": "status",
              "reject_values": ["rejected"], "restored_status": "finding", "account_room": True,
              "fix_prompt": "ledger_fix"}
@@ -916,7 +919,7 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
     assert done.returncode == 0 and not errors and not warnings, done.stderr
     arbiter = bool({"appeal", "judge"} & set(combo))
     seats = 7 + skeptic + arbiter
-    assert f"({seats} seats, {6 + len(combo)} phases)" in done.stdout
+    assert f"({seats} seats, {7 + len(combo)} phases)" in done.stdout
 
     done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path), "--brief",
                            hive_rs.brief_text(incident())], capture_output=True, text=True,
@@ -934,12 +937,14 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
                          seat_block,
                          re.MULTILINE), facet
     kinds = re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE)
-    assert kinds == ["blind", "round", "discuss", "ledger",
+    assert kinds == ["prompt", "blind", "round", "discuss", "ledger",
                      *[k for k in JUDGING_KINDS if k in combo], "report", "check"]
     for facet in FACET_IDS:
         assert out.count(f"FACET-{facet}-SENTINEL") == 1
     assert "REFUTE-SENTINEL" in out and SENTINEL_BEARER not in out
-    for name in template_vars(JUDGED) - RUNTIME_VARS:
+    assert '] prompt "intent"  seats=lead capture=intent' in out
+    assert out.count("<intent|none>") == len(FACET_IDS)
+    for name in template_vars(JUDGED) - RUNTIME_VARS - {"intent"}:
         assert f"<{name}" not in out, name
     assert out.count(hive_rs.NULL_META) == seats
     if "falsify" in combo:
@@ -1113,6 +1118,31 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     score = (run_dir / "SCORE.md").read_text()
     assert "\njudging: objections 3" in score
     assert "quote_exists failed 2; no checked quote 1;" in score
+    assert "\nintent: 0 promises (0 chars); marked by 0 seats" in score
+
+
+def test_intent_summary_reads_the_captured_brief_and_the_reviewer_marks(tmp_path):
+    state = tmp_path / "state"
+    state.mkdir()
+    brief = "Actors\nP1 Only the owner sets the cap. src/A.sol:3\n- P2 Deposits mint. src/A.sol:9\nP2 again"
+    (state / "00-start.json").write_text(json.dumps({"outputs": {}}))
+    (state / "01-intent.json").write_text(json.dumps({"outputs": {"intent": brief}}))
+    (state / "02-blind.json").write_text(json.dumps({"outputs": {"intent": brief, "x": 1}}))
+    rows = [
+        {"seat": "math", "kind": "post", "body": "## PROMISES\nP1 HOLDS src/A.sol:3 `cap`\n"
+                                                "- P2 BROKEN -> math-F1"},
+        {"seat": "users", "kind": "post", "body": "P1 NOT REACHED\nP2 BROKEN"},
+        {"seat": "users", "kind": "post", "body": "P1 HOLDS src/A.sol:3 `cap`"},
+        {"seat": "prover", "kind": "post", "body": "P1 BROKEN -> prover-F1"},
+        {"seat": "math", "kind": "object", "body": "P2 HOLDS"},
+    ]
+    s = hive_rs.intent_summary(tmp_path, rows, {"math", "users"})
+    assert {k: v for k, v in s.items() if k != "line"} == {
+        "chars": len(brief), "promises": 2,
+        "marks": {"holds": 2, "broken": 2, "not_reached": 0},
+        "broken_with_finding": 1, "seats_marking": ["math", "users"]}
+    (state / "02-blind.json").write_text(json.dumps({"outputs": {"intent": {"P1": "x"}}}))
+    assert hive_rs.intent_summary(tmp_path, [], set())["chars"] == len('{"P1": "x"}')
 
 
 def test_arm_a_run_gets_no_judging_summary_even_with_history(tmp_path):
