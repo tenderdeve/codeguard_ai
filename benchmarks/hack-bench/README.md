@@ -227,13 +227,24 @@ floor (a fake-agent test runs the check). After fixing accounting lines the fix
 prompt asks the lead to call generate_report again, so the graded report carries
 the same severities.
 
+Arm B opens with an `intent` prompt phase: the lead reads the in-scope code and the
+target's own docs and replies with a numbered brief of what the system promises
+(`P1..Pn`, each anchored `path:line`), captured as the `intent` var. The blind
+prompt renders it above the facet, and each reviewer adds a `## PROMISES` section to
+its notes marking every promise `HOLDS`, `BROKEN -> <seat>-F<k>` or `NOT REACHED`.
+`run.json.intent` holds the brief's `chars` and `promises`, the reviewers' `marks`
+(holds / broken / not_reached, last mark per seat and promise), `broken_with_finding`
+and `seats_marking`; SCORE.md prints it as an `intent:` line. The authored `intent`
+and `blind` prompt text is scanned by preflight like the rest of the playbook; the
+generated brief is not, because it is model output written from the blind export.
+
 What can be compared with what:
 
 | Comparison | Fair? | Why |
 |---|---|---|
 | Python hive episode vs arm A | yes, within harness differences listed above | arm A is the port of the Python episode, same prompts and cards |
 | Python hive episode vs arm B | no | arm B adds labels, verified evidence, pile-on, concession and rank-floor rules, and appeal/falsify/judge phases the Python prototype never had |
-| arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
+| arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`); B's lead writes the intent brief first |
 | arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
 
 ### Replay from a phase
