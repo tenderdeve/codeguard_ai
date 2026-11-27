@@ -271,7 +271,8 @@ Open objections against you (answer each, kind "answer", `re` = its seq): seq {p
 Concede (`concede`: true) only when the objection's cited line is really in the code
 and stops a step of your claimed path; otherwise defend it with your own cited line. A
 concession to an objection whose citation does not check out does not lower your
-claim.
+claim. A concession on severity is recorded for the judge; it does not lower the
+ledger severity.
 """
 
 prover = """
@@ -327,7 +328,7 @@ Reply with ONLY a JSON object:
   "claim": "<for sound: the claim as written>",
   "severity": "<Critical|High|Medium|Low|Informational, or null for sound>",
   "initial_severity": "<as above, or null>",
-  "rubric": "<impact> impact x <likelihood> likelihood, or null",
+  "rubric": "<impact class> impact x <Reachable|Remote> trigger, or null",
   "supported_by": ["<seat>", ...], "objected_by": ["<seat>", ...],
   "objection_answered": true, "proof": "PASS|FAIL|none"}, ...],
  "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
