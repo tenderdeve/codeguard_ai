@@ -6,15 +6,18 @@ the room, evidence is checked against the code (a cited path:line must exist in 
 workspace and evidence must carry a quote found next to it), repeated objections
 without new checked evidence do not count, a claim conceded only to unchecked
 objections keeps its severity, and the report may not
-rank a claim below the ledger without checked evidence. Optional phases: authors
-appeal lowered or rejected claims to a judge seat (appeal), other seats try to break
-the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on every
-disputed claim before the report (judge).
+rank a claim below the ledger without checked evidence. The room decides whether a
+defect exists; before the report the judge sets the final severity of every finding
+and rejection by the severity card's Immunefi classes (judge, always on), and a
+quoted line counts against a claim only if it stops a named step of the claimed
+path. Optional phases: authors appeal lowered or rejected claims to the judge seat
+(appeal), and other seats try to break the CHECKED-SOUND claims kept in the ledger
+(falsify).
 
 Run-time values come from a private var file written by hive_rs.py --judged:
 bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
 the flags skeptic, coverage, falsify, appeal, judge and arbiter (off by default;
-arbiter is on when appeal or judge is)."""
+hive_rs.py --judged always sets judge, and arbiter is on when appeal or judge is)."""
 brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
 
 [vars]
@@ -173,6 +176,9 @@ one claim per post, so that every claim can be followed by its label:
     starting with its own label "{name}-S1", "{name}-S2", ...
 One defect per FOUND or LEAD post: defects with a different trigger, function or
 harm each get their own post and label, never lettered sub-items under one label.
+Behaviour you confirm happens but think harmless is a FOUND at Low or
+Informational, not CHECKED-SOUND; each CHECKED-SOUND line names the step of the path
+its quoted line stops.
 Cite every line you rely on as the evidence rule in your card says: each quote
 right after its own path:line. Then reply "done"."""
 
@@ -263,7 +269,7 @@ one defect per post, so a different trigger, function or harm takes its own labe
 pending = """
 Open objections against you (answer each, kind "answer", `re` = its seq): seq {pending}
 Concede (`concede`: true) only when the objection's cited line is really in the code
-and really breaks your claim; otherwise defend it with your own cited line. A
+and stops a step of your claimed path; otherwise defend it with your own cited line. A
 concession to an objection whose citation does not check out does not lower your
 claim.
 """
@@ -302,11 +308,15 @@ Give each entry a status:
     cites and quotes a line, or such an objection was never answered;
   - "sound": the CHECKED-SOUND claims still standing on functions that move value or
     write a tracked total, at most 12, weakest first (no sub-case named, no line
-    quoted, or resting on convention); copy the claim as written into "claim" and
-    give no severity (null).
-Severity is the one the supporters converged on; an objection whose cited line does
-not check out lowers nothing. When "severity" differs from the author's first rank,
-"rubric" names the severity card cell that decides it. When a finding's first post
+    quoted, no step named that the line stops, or resting on convention); copy the
+    claim as written into "claim" and give no severity (null).
+Severity is the claimed severity: the highest rank the author or a supporting seat
+posted. Objections and concessions decide status only, never lower it; the judge
+sets the final severity. A CHECKED-SOUND line that admits the behaviour happens but
+calls it harmless, intended, minor or unprofitable is a severity judgement, not a
+sound claim: record it as status "finding", severity Informational, with its
+"<seat>-S<n>" label in "source". When "severity" differs from the author's first
+rank, "rubric" names the severity card cell that decides it. When a finding's first post
 has no rank, put the severity its author first stated in "initial_severity". "severity" and
 "initial_severity" are exactly one of the words Critical, High, Medium, Low or
 Informational (or null). "author" is exactly one seat name, the seat that first
@@ -367,18 +377,26 @@ You are seat "{name}". These claims were checked and called sound by another sea
 none of them is yours:
 {entries}
 
-Try to break each one. Call audit_checklist for the sub-cases its class names, then
-make concrete attempts against the code: specific callers, amounts, states, token
-behaviours, call orders. Reply with ONLY a JSON object, one result per claim:
+Try to break each one. First ask whether the claim's own quoted line stops each
+sub-case at all; a line that stops no step of a path leaves that path open. Call
+audit_checklist for the sub-cases its class names, then make concrete attempts
+against the code: specific callers, amounts, states, token behaviours, call orders.
+Reply with ONLY a JSON object, one result per claim:
 {"results": [{"id": "<id>", "outcome": "broken|held|unclear",
   "evidence": "<path:line `quoted line` and the numbered steps that break it, or the sub-cases you ran and the cited lines that stopped each>"}]}
 "broken" counts only with a path:line whose quoted line is really there; "held"
-needs the cited, quoted lines that stopped you; anything else is "unclear"."""
+needs your own cited, quoted lines stopping each path you tried; anything else is
+"unclear"."""
 
 judge = """
-Rule on these disputed ledger claims, each with its history:
+Set the final severity of these ledger findings and rejections, each with its claimed
+severity and history:
 {entries}
 
+Rule on every id. For each, trace trigger to harm and assign the severity card's
+Immunefi class and trigger cell. Apply the relevance test: an objection, concession
+or rejection whose quoted line does not stop the step it names counts for nothing,
+and the entry stays live at its claimed severity ("keep", or "restore" a rejection).
 A "restore" or "other" ruling names its severity card cell in "evidence".
 
 Reply with ONLY a JSON object:
@@ -428,6 +446,10 @@ claim below its ledger severity, or rejecting it, needs a cited path:line with i
 exact line in backticks that breaks it. Ranking it ABOVE the ledger is allowed and
 expected when the case for the higher severity holds: the ledger is the team's floor,
 not a ceiling.
+The judge's ruled severity is final: report each entry the judge ruled on at exactly
+that severity, never above or below it, and a judge-ruled finding is never rejected
+in the report. The rules above on ranking below or above the ledger apply only to
+entries the judge did not rule on.
 The floor overrides the report rules above where they differ: "reviewer severities
 are opinions" and "an unproven candidate is reported as Medium" do not lower a
 ledger entry. An entry whose proof failed or was not attempted keeps its ledger
@@ -553,6 +575,7 @@ id = "judge"
 when = "judge"
 seat = "judge"
 prompt = "judge"
+select = { field = "status", values = ["finding", "rejected"] }
 apply = true
 
 [[phases]]
