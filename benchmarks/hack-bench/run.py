@@ -1022,6 +1022,8 @@ def cmd_collect(args) -> int:
         if (meta.get("playbook") or {}).get("name") == "judged" and (
                 meta.get("judging") or {}).get("line"):
             score += f"judging: {meta['judging']['line']}\n"
+            if (meta.get("intent") or {}).get("line"):
+                score += f"intent: {meta['intent']['line']}\n"
     (run_dir / "SCORE.md").write_text(score)
     print(score or graded.stderr)
     return graded.returncode
