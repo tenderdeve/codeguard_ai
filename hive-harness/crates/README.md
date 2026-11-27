@@ -177,6 +177,16 @@ items without quoting anything. These knobs let a playbook counter it:
   unevidenced objections is marked `conceded_without_evidence` and, unless some
   objection on it carried verified evidence, keeps its initial rank (a
   `rank_restored` event).
+- **Room accounting**: `account_room = true` on a ledger phase (needs `source_field`
+  and a `fix_prompt`) makes every room claim, the first `post` naming a `target`,
+  reach the ledger: as a source of an entry (a label or `#seq`), or in a `dropped`
+  list in the ledger reply, `[{<source_field>: "A-1", reason: "..."}]`, whose
+  `reason` passes the `[rules]` verifiers. Posts without a target are not claims.
+  Each claim left out is a gap (event `account`); the ledger seat gets `fix_prompt`
+  once with `{gaps}`, its entries are merged in by id and its drops added (event
+  `reaccount`). The phase ends `ok`, `fixed` or `gaps_left`; gaps never fail the
+  run. An entry whose sources name more than one claim is marked `merged` (event
+  `merged`); nothing else changes. Off by default.
 - **Rank floor**: with `rank_floor`, the check phase treats the ledger rank (after
   appeals, falsification and rulings) as a floor: ranking an entry lower in the
   report without verified evidence is a gap and gets the fix prompt. The rank is read
