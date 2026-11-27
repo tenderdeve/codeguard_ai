@@ -7,11 +7,12 @@
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
---judged (which always runs the judge phase), run as committed; --effort LEVEL runs a
-copy of the judged playbook (and its cards) in the run directory whose reviewer seats ask Claude Code for that
-reasoning effort (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
-facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
-the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
+--judged (which always runs the judge phase), run as committed; --effort LEVEL runs
+a copy of the judged playbook (and its cards) in the run directory whose reviewer
+seats ask Claude Code for that reasoning effort (`_meta.claudeCode.options.effort`).
+Run-time values (bridge URL and a per-run bearer, the facet briefs and cross-review
+peers per seat, the refuter rules, the flags) go to the harness in a 0600 var file
+in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
 
 `replay` starts a new run from a finished one: `hive replay` reuses the parent's
@@ -383,44 +384,48 @@ def rank_index(value) -> int | None:
     return RANK_ORDER.index(rank) if rank in RANK_ORDER else None
 
 
-def claimed_rank(entry: dict) -> int | None:
+def author_rank(entry: dict) -> int | None:
     return next((rank_index(s.get("value")) for s in entry.get("history") or []
                  if s.get("event") == "initial"), None)
 
 
+def ledger_reclassified(entry: dict) -> bool:
+    """A CHECKED-SOUND line the ledger itself recorded as an Informational finding."""
+    initial = next((s for s in entry.get("history") or [] if s.get("event") == "initial"), {})
+    return (entry.get("status") == "finding" and "broken" not in (entry.get("marks") or [])
+            and initial.get("source") in ("ledger", "ledger_stated")
+            and rank_index(initial.get("value")) == RANK_ORDER.index("informational")
+            and any(SOUND_LABEL.search(str(s)) for s in entry.get("source") or []))
+
+
 def severity_summary(ledger: list[dict], appeal_phases: set) -> dict:
-    """How the judge moved severities, and where it kept an entry live against
-    checked objections or concessions."""
-    moves, overruled = [], 0
-    vs_author = {"above": 0, "same": 0, "below": 0}
+    """How the judge moved severities, which entries it left unruled, and where it
+    kept an entry at or above its author's rank against checked objections or
+    concessions."""
+    moves, overruled, missing = [], 0, 0
     for e in ledger:
         steps = e.get("history") or []
-        claimed = claimed_rank(e)
-        ruled = [(rank_index(s.get("from")), rank_index(s.get("to")), s.get("decision"))
-                 for s in steps if s.get("event") == "ruling" and s.get("applied")
-                 and s.get("phase") not in appeal_phases]
-        moves += [(a, b) for a, b, _ in ruled if None not in (a, b) and a != b]
-        final = rank_index(e.get("severity"))
-        if e.get("status") == "finding" and None not in (claimed, final):
-            vs_author["above" if final < claimed else "below" if final > claimed else "same"] += 1
+        rulings = [s for s in steps
+                   if s.get("event") == "ruling" and s.get("phase") not in appeal_phases]
+        applied = [s for s in rulings if s.get("applied")]
+        moves += [(a, b) for a, b in ((rank_index(s.get("from")), rank_index(s.get("to")))
+                                      for s in applied) if None not in (a, b) and a != b]
+        missing += e.get("status") in ("finding", "rejected") and not rulings
         checked_against = any(
             (s.get("event") == "objection" and s.get("evidence_ok"))
             or (s.get("event") == "concession" and s.get("evidenced")) for s in steps)
-        kept_live = claimed is not None and e.get("status") != "rejected" and any(
-            d in ("keep", "restore") and b is not None and b <= claimed for _, b, d in ruled)
-        overruled += checked_against and kept_live
+        author, final = author_rank(e), rank_index(e.get("severity"))
+        overruled += bool(applied and checked_against and e.get("status") == "finding"
+                          and None not in (author, final) and final <= author)
     return {
         "severity": {
             "judge_moved": len(moves),
             "judge_down": sum(b > a for a, b in moves),
             "judge_up": sum(b < a for a, b in moves),
-            "final_vs_author": vs_author,
         },
         "relevance": {"overruled": overruled},
-        "reclassified": sum(
-            e.get("status") == "finding"
-            and any(SOUND_LABEL.search(str(s)) for s in e.get("source") or [])
-            for e in ledger),
+        "reclassified": sum(ledger_reclassified(e) for e in ledger),
+        "rulings_missing": missing,
     }
 
 
@@ -488,7 +493,6 @@ def judging_line(s: dict) -> str:
                                        "falsify", "evidence"))
     rate = f"{e['pass_rate']:.0%}" if e["pass_rate"] is not None else "n/a"
     v = s["severity"]
-    fa = v["final_vs_author"]
     return (
         f"objections {o['total']} ({o['evidence_ok']} evidenced, {o['pile_on']} pile-on); "
         f"concessions {c['evidenced']} evidenced / {c['unevidenced']} not; "
@@ -499,8 +503,8 @@ def judging_line(s: dict) -> str:
         f"no checked quote {e['no_checked_quote']}; "
         f"ranks outside order {s['ranks_outside_order']}; "
         f"judge moved {v['judge_moved']} (down {v['judge_down']}, up {v['judge_up']}); "
-        f"final vs author above {fa['above']} same {fa['same']} below {fa['below']}; "
-        f"overruled {s['relevance']['overruled']}; reclassified {s['reclassified']}"
+        f"rulings missing {s['rulings_missing']}; overruled {s['relevance']['overruled']}; "
+        f"reclassified {s['reclassified']}"
     )
 
 
@@ -826,6 +830,13 @@ def proof_phase(playbook: Path) -> str | None:
     return None
 
 
+def replay_skips_judge(playbook: Path, values: dict, from_phase: str) -> bool:
+    """The parent ran with judge off and the replay would play the judge phase."""
+    ids = phase_ids(playbook)
+    return ("judge" in ids and from_phase in ids and values.get("judge") != "on"
+            and ids.index(from_phase) <= ids.index("judge"))
+
+
 def phase_ids(playbook: Path) -> list[str]:
     ids = [p["id"] for p in tomllib.loads(playbook.read_text()).get("phases") or []]
     return list(dict.fromkeys(ids))
@@ -892,6 +903,11 @@ def main_replay(args) -> int:
     parent_sha = (parent_meta.get("playbook") or {}).get("sha256")
     changed = playbook_changed(parent_sha, playbook)
     values = json.loads((parent / "vars.redacted.json").read_text())
+    if replay_skips_judge(playbook, values, args.from_phase):
+        print(f"refusing: {parent} ran with judge off and hive replay keeps the parent's vars, "
+              f"so --from {args.from_phase} would skip the judge; replay from a phase after "
+              "judge or start a new --judged run", file=sys.stderr)
+        return 1
     args.port = urlparse(values["bridge_url"]).port
     if args.dry_run:
         out = Path("<new run dir>") / REPLAY_OUT
@@ -957,8 +973,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--appeal", action="store_true",
                    help="judged: authors appeal lowered or rejected claims to the judge seat")
     p.add_argument("--judge", action="store_true",
-                   help="judged: accepted for compatibility; --judged always runs the judge, "
-                        "which sets the final severity of every finding and rejection")
+                   help="judged: no-op kept for old commands; --judged always runs the judge")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")

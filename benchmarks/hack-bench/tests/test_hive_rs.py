@@ -668,7 +668,7 @@ def test_exception_after_the_var_file_still_cleans_up(tmp_path):
 PARENT_BEARER = "parent-bearer-0123456789"
 
 
-def parent_run(root: Path, bearer: bool = True) -> Path:
+def parent_run(root: Path, bearer: bool = True, judge: bool = False) -> Path:
     parent = root / "runs" / "morpho-bpa-2026" / "20261120T000000Z-hivers-judged"
     (parent / "hive").mkdir(parents=True)
     (parent / "proofs").mkdir()
@@ -677,6 +677,8 @@ def parent_run(root: Path, bearer: bool = True) -> Path:
         'id = "morpho-bpa-2026"', 'id = "morpho-bpa-2026"\n# frozen parent copy', 1))
     values = {**sentinel_vars(("falsify",), judged=True),
               "bridge_url": "http://127.0.0.1:8931/mcp", "bridge_bearer": hive_rs.REDACTED}
+    if not judge:
+        values.update(judge="off", arbiter="off")
     (parent / "vars.redacted.json").write_text(json.dumps(values))
     (parent / "run.json").write_text(json.dumps({
         "mode": "hive-rs", "target": str(root / "target"), "incident": "morpho-bpa-2026",
@@ -712,7 +714,7 @@ def test_replay_command_is_hive_replay_from_the_parent_hive_dir(tmp_path):
 
 
 def test_replay_dry_run_prints_the_command_only(tmp_path, monkeypatch, capsys):
-    parent = parent_run(tmp_path)
+    parent = parent_run(tmp_path, judge=True)
     monkeypatch.setenv("HIVE_BIN", "/opt/hive")
     monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("dry run exported"))
     assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
@@ -723,14 +725,14 @@ def test_replay_dry_run_prints_the_command_only(tmp_path, monkeypatch, capsys):
 
 
 def test_replay_warns_when_the_playbook_changed_since_the_parent(tmp_path, monkeypatch, capsys):
-    parent = parent_run(tmp_path)
+    parent = parent_run(tmp_path, judge=True)
     monkeypatch.setenv("HIVE_BIN", "/opt/hive")
     meta = json.loads((parent / "run.json").read_text())
     meta["playbook"]["sha256"] = hive_rs.sha256(JUDGED.read_bytes())
     (parent / "run.json").write_text(json.dumps(meta))
     assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
     assert "warning" not in capsys.readouterr().err
-    parent = parent_run(tmp_path / "changed")
+    parent = parent_run(tmp_path / "changed", judge=True)
     assert hive_rs.main(["replay", str(parent), "--from", "judge", "--dry-run"]) == 0
     err = capsys.readouterr().err
     assert "warning" in err and "eeeeeeeeeeee" in err
@@ -738,14 +740,14 @@ def test_replay_warns_when_the_playbook_changed_since_the_parent(tmp_path, monke
 
 
 def test_replay_needs_the_parent_bearer(tmp_path, monkeypatch, capsys):
-    parent = parent_run(tmp_path, bearer=False)
+    parent = parent_run(tmp_path, bearer=False, judge=True)
     monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
     assert hive_rs.main(["replay", str(parent), "--from", "judge"]) == 1
     assert hive_rs.BEARER_FILE in capsys.readouterr().err
 
 
 def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
-    parent = parent_run(tmp_path)
+    parent = parent_run(tmp_path, judge=True)
     proc = start_driver(tmp_path, "complete", replay=["replay", str(parent), "--from", "falsify"])
     _, err = proc.communicate(timeout=60)
     assert proc.returncode == 0, err
@@ -770,6 +772,19 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert meta["playbook"]["flags"] == ["arbiter", "falsify", "judge"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert (tmp_path / "collected").read_text() == str(run_dir)
+
+
+def test_replay_of_a_parent_without_judge_refuses_to_skip_the_judge(tmp_path, monkeypatch,
+                                                                    capsys):
+    parent = parent_run(tmp_path)
+    monkeypatch.setenv("HIVE_BIN", "/opt/hive")
+    monkeypatch.setattr(hive_rs, "export", lambda path: pytest.fail("exported"))
+    for phase in ("falsify", "judge"):
+        assert hive_rs.main(["replay", str(parent), "--from", phase, "--dry-run"]) == 1
+        assert "ran with judge off" in capsys.readouterr().err
+    assert hive_rs.main(["replay", str(parent), "--from", "report", "--dry-run"]) == 0
+    assert hive_rs.main(["replay", str(parent), "--from", "falsify", "--playbook", "base",
+                         "--dry-run"]) == 0
 
 
 def test_replay_refuses_a_held_out_incident(tmp_path, monkeypatch, capsys):
@@ -812,7 +827,7 @@ def test_replay_cost_is_its_own_with_the_cumulative_kept(tmp_path):
 
 
 def test_failed_preflight_restores_no_proofs(tmp_path):
-    parent = parent_run(tmp_path)
+    parent = parent_run(tmp_path, judge=True)
     proc = start_driver(tmp_path, "preflight-fails",
                         replay=["replay", str(parent), "--from", "falsify"])
     _, err = proc.communicate(timeout=60)
@@ -821,7 +836,7 @@ def test_failed_preflight_restores_no_proofs(tmp_path):
 
 
 def test_replay_without_its_run_dir_is_not_graded(tmp_path):
-    parent = parent_run(tmp_path)
+    parent = parent_run(tmp_path, judge=True)
     proc = start_driver(tmp_path, "no-run-dir",
                         replay=["replay", str(parent), "--from", "falsify"])
     _, err = proc.communicate(timeout=60)
@@ -1099,7 +1114,16 @@ def judged_ledger() -> list[dict]:
               "evidence_ok": False, "notes": []}]},
         {"id": "C7", "title": "t", "author": "users", "status": "finding",
          "severity": "Informational", "source": ["users-S2", "users-notes"], "marks": [],
-         "history": []},
+         "history": [{"event": "initial", "by": "users", "value": "Informational",
+                      "source": "ledger"}]},
+        {"id": "C8", "title": "s", "author": "users", "status": "finding", "severity": "Medium",
+         "source": ["users-S3", "users-notes"], "marks": [],
+         "history": [{"event": "initial", "by": "users", "value": "Medium",
+                      "source": "ledger"}]},
+        {"id": "C9", "title": "r", "author": "math", "status": "finding", "severity": "Medium",
+         "source": ["math-S1", "math-notes"], "marks": ["broken"],
+         "history": [{"event": "initial", "by": "math", "value": "Informational",
+                      "source": "ledger"}]},
     ]
 
 
@@ -1120,9 +1144,9 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     assert j["evidence"] == {"checked": 11, "ok": 4, "quote_exists_failures": 2,
                              "no_checked_quote": 1, "pass_rate": 0.36}
     assert j["ranks_outside_order"] == 1 and j["rank_restored"] == 1
-    assert j["severity"] == {"judge_moved": 1, "judge_down": 1, "judge_up": 0,
-                             "final_vs_author": {"above": 0, "same": 2, "below": 1}}
+    assert j["severity"] == {"judge_moved": 1, "judge_down": 1, "judge_up": 0}
     assert j["relevance"] == {"overruled": 1} and j["reclassified"] == 1
+    assert j["rulings_missing"] == 4
     assert "judge moved 1 (down 1, up 0);" in j["line"]
 
     target = tmp_path / "target"
