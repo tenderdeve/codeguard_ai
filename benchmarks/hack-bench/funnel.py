@@ -497,6 +497,8 @@ def run_summary(run_dir: Path) -> dict:
         "evidence_ok": evidence.get("ok"),
         "evidence_checked": evidence.get("checked"),
         "falsify_broken": (judging.get("falsify") or {}).get("broken"),
+        "judge_moved": (judging.get("severity") or {}).get("judge_moved"),
+        "overruled": (judging.get("relevance") or {}).get("overruled"),
         "cost_usd": meta.get("total_cost_usd"),
     }
 
@@ -543,9 +545,9 @@ def render_aggregate(agg: dict) -> str:
         "",
         (
             "| run | hits | detected | findings | unmatched >=Medium | evidence ok "
-            "| falsify broken | cost $ |"
+            "| falsify broken | judge moved | overruled | cost $ |"
         ),
-        "|---|---|---|---|---|---|---|---|",
+        "|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in agg["runs"]:
         vs = r["vectors"].values()
@@ -556,7 +558,8 @@ def render_aggregate(agg: dict) -> str:
         )
         lines.append(
             f"| {r['run']} | {counts} | {r['findings']} | {r['unmatched']} | "
-            f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['cost_usd'])} |"
+            f"{evidence} | {_cell(r['falsify_broken'])} | {_cell(r['judge_moved'])} | "
+            f"{_cell(r['overruled'])} | {_cell(r['cost_usd'])} |"
         )
     lines += ["", "| bug | hit k/n | detected k/n | lost at |", "|---|---|---|---|"]
     for name, bug in agg["bugs"].items():

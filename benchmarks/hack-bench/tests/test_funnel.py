@@ -432,7 +432,8 @@ def write_judged_meta(run: Path, ok: int, checked: int, broken: int, cost: float
     (run / "run.json").write_text(json.dumps({
         "total_cost_usd": cost,
         "judging": {"evidence": {"ok": ok, "checked": checked},
-                    "falsify": {"held": 1, "broken": broken, "unclear": 0}},
+                    "falsify": {"held": 1, "broken": broken, "unclear": 0},
+                    "severity": {"judge_moved": broken + 1}, "relevance": {"overruled": 2}},
     }))
 
 
@@ -455,6 +456,8 @@ def test_aggregate_counts_hits_losses_and_run_totals(tmp_path):
     assert agg["totals"] == {"evidence_ok_pct": 50, "falsify_broken": 1, "unmatched": 2,
                              "findings": 4, "cost_usd": 3.75}
     text = funnel.render_aggregate(agg)
+    assert "| falsify broken | judge moved | overruled | cost $ |" in text
+    assert "| 3/4 | 1 | 2 | 2 | 2.5 |" in text
     assert "| toy V-1 | 1/2 | 2/2 | severity: report low < medium x1 |" in text
     assert "evidence ok 50%; falsify broken 1; unmatched >=Medium 2; findings 4; cost $3.75" in text
 

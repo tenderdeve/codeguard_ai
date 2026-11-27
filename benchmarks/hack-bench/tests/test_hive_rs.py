@@ -767,7 +767,7 @@ def test_replay_reuses_the_parent_vars_and_records_it(tmp_path):
     assert (meta["parent_playbook_sha256"], meta["playbook_changed"]) == ("ee" * 32, True)
     assert meta["seed_cost_usd"] == 0.0 and meta["cumulative_cost_usd"] == meta["total_cost_usd"]
     assert meta["playbook"]["name"] == "judged"
-    assert meta["playbook"]["flags"] == ["falsify"]
+    assert meta["playbook"]["flags"] == ["arbiter", "falsify", "judge"]
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert (tmp_path / "collected").read_text() == str(run_dir)
 
@@ -854,7 +854,7 @@ def test_severity_card_keeps_evidence_quotes_and_rederives_rank():
     sentences = [s for s in re.split(r"(?<=[.;:])\s", text) if "backtick" in s]
     assert sentences and all("cell" in s or "path:line" in s for s in sentences)
     assert not any("without backticks or quotes" in s for s in sentences)
-    assert "quotes code in backticks after its path:line" in text
+    assert "quotes code in backticks after its path:line" in text and "Immunefi" in text
     assert "keeps its cell" not in text and "never from the author's first rank" in text
 
 
@@ -914,9 +914,9 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
                           capture_output=True, text=True, check=False)
     errors, warnings = errors_and_warnings(done.stderr)
     assert done.returncode == 0 and not errors and not warnings, done.stderr
-    arbiter = bool({"appeal", "judge"} & set(combo))
-    seats = 7 + skeptic + arbiter
-    assert f"({seats} seats, {6 + len(combo)} phases)" in done.stdout
+    kinds_on = {*combo, "judge"}
+    seats = 8 + skeptic
+    assert f"({seats} seats, {6 + len(kinds_on)} phases)" in done.stdout
 
     done = subprocess.run([hive(), "dry-run", str(JUDGED), "--var-file", str(path), "--brief",
                            hive_rs.brief_text(incident())], capture_output=True, text=True,
@@ -927,7 +927,7 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
     assert ("rules: verifiers=form,quote_exists,quote_required quote_window=3 quote_max_bytes=1048576 pile_on "
             "max_objections_per_target=2 concession_needs_evidence rank_floor") in out
     seat_block = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0]
-    assert bool(re.search(r"^  judge role=judge ", seat_block, re.MULTILINE)) is arbiter
+    assert re.search(r"^  judge role=judge ", seat_block, re.MULTILINE)
     assert bool(re.search(r"^  skeptic role=skeptic ", seat_block, re.MULTILINE)) is skeptic
     for facet in FACET_IDS:
         assert re.search(rf"^  {facet} role=reviewer .*\+cards/evidence\.md\+cards/severity\.md ",
@@ -935,7 +935,8 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
                          re.MULTILINE), facet
     kinds = re.findall(r"^\[\d+\] (\w+) ", out, re.MULTILINE)
     assert kinds == ["blind", "round", "discuss", "ledger",
-                     *[k for k in JUDGING_KINDS if k in combo], "report", "check"]
+                     *[k for k in JUDGING_KINDS if k in kinds_on], "report", "check"]
+    assert '] judge "judge"  seats=judge select="status in finding|rejected"' in out
     for facet in FACET_IDS:
         assert out.count(f"FACET-{facet}-SENTINEL") == 1
     assert "REFUTE-SENTINEL" in out and SENTINEL_BEARER not in out
@@ -965,13 +966,13 @@ def test_effort_sets_reasoning_effort_on_reviewer_seats_only(tmp_path):
         hive_rs.main([str(MORPHO), "--effort", "high", "--dry-run"])
 
 
-def test_judged_run_vars_derive_the_arbiter_flag():
+def test_judged_run_vars_always_judge_and_derive_the_arbiter_flag():
     def flags(enabled):
         values = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(enabled), judged=True)
         return {f for f in hive_rs.playbook_flags(True) if values[f] == "on"}
-    assert flags(()) == set()
-    assert flags(("falsify",)) == {"falsify"}
-    assert flags(("appeal",)) == {"appeal", "arbiter"}
+    assert flags(()) == {"judge", "arbiter"}
+    assert flags(("falsify",)) == {"falsify", "judge", "arbiter"}
+    assert flags(("appeal",)) == {"appeal", "judge", "arbiter"}
     assert flags(("judge", "skeptic")) == {"judge", "arbiter", "skeptic"}
     base = hive_rs.run_vars(incident(), "http://x/mcp", "tok", {"skeptic"})
     assert not set(base) & {*JUDGING_KINDS, "arbiter"}
@@ -996,7 +997,7 @@ def test_judged_playbook_and_brief_are_clean_for_every_incident():
 def test_new_cards_are_scanned_with_the_rest():
     text = hive_rs.cards_text()
     assert "# Evidence rule" in text and "# Role card: judge" in text
-    assert "# Severity rubric" in text
+    assert "# Severity rubric" in text and "## Relevance" in text
     assert "Own: judged arm" not in text
 
 
@@ -1083,6 +1084,22 @@ def judged_ledger() -> list[dict]:
              {"event": "falsify", "by": "users", "phase": "falsify", "outcome": "unclear",
               "evidence": "", "evidence_ok": False, "notes": []},
              {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "unclear"}]},
+        {"id": "C5", "title": "v", "author": "math", "status": "finding", "severity": "Medium",
+         "marks": [], "history": [
+             {"event": "initial", "by": "math", "value": "High", "source": "room"},
+             {"event": "ruling", "by": "judge", "phase": "judge", "decision": "other",
+              "from": "High", "to": "Medium", "applied": True, "evidence": quoted,
+              "evidence_ok": True, "notes": []}]},
+        {"id": "C6", "title": "u", "author": "users", "status": "finding", "severity": "High",
+         "marks": [], "history": [
+             {"event": "initial", "by": "users", "value": "High", "source": "room"},
+             {"event": "objection", "by": "math", "evidence_ok": True, "pile_on": None},
+             {"event": "ruling", "by": "judge", "phase": "judge", "decision": "keep",
+              "from": "High", "to": "High", "applied": True, "evidence": "",
+              "evidence_ok": False, "notes": []}]},
+        {"id": "C7", "title": "t", "author": "users", "status": "finding",
+         "severity": "Informational", "source": ["users-S2", "users-notes"], "marks": [],
+         "history": []},
     ]
 
 
@@ -1100,9 +1117,13 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     assert j["objections"] == {"total": 3, "evidence_ok": 1, "pile_on": 1}
     assert j["appeals"] == {"filed": 1, "rulings": 1, "applied": 1}
     assert j["falsify"] == {"held": 1, "broken": 1, "unclear": 1}
-    assert j["evidence"] == {"checked": 9, "ok": 3, "quote_exists_failures": 2,
-                             "no_checked_quote": 1, "pass_rate": 0.33}
+    assert j["evidence"] == {"checked": 11, "ok": 4, "quote_exists_failures": 2,
+                             "no_checked_quote": 1, "pass_rate": 0.36}
     assert j["ranks_outside_order"] == 1 and j["rank_restored"] == 1
+    assert j["severity"] == {"judge_moved": 1, "judge_down": 1, "judge_up": 0,
+                             "final_vs_author": {"above": 0, "same": 2, "below": 1}}
+    assert j["relevance"] == {"overruled": 1} and j["reclassified"] == 1
+    assert "judge moved 1 (down 1, up 0);" in j["line"]
 
     target = tmp_path / "target"
     target.mkdir()

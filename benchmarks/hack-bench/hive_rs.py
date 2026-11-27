@@ -7,8 +7,8 @@
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
---judged, run as committed; --effort LEVEL runs a copy of the judged playbook (and
-its cards) in the run directory whose reviewer seats ask Claude Code for that
+--judged (which always runs the judge phase), run as committed; --effort LEVEL runs a
+copy of the judged playbook (and its cards) in the run directory whose reviewer seats ask Claude Code for that
 reasoning effort (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
 the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
@@ -115,7 +115,7 @@ def run_vars(incident: dict, bridge_url: str, bearer: str,
     """Everything the playbook takes at run time, as the var file holds it."""
     facets = hb.facets()
     ids = [f["id"] for f in facets]
-    enabled = with_arbiter(enabled) if judged else set(enabled)
+    enabled = with_arbiter({*enabled, "judge"}) if judged else set(enabled)
     return {
         "bridge_url": bridge_url,
         "bridge_bearer": bearer,
@@ -375,6 +375,53 @@ def model_ids(acp_log: Path) -> list[str]:
 
 
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
+SOUND_LABEL = re.compile(r"-S\d+\b")
+
+
+def rank_index(value) -> int | None:
+    rank = str(value).strip().lower() if value is not None else ""
+    return RANK_ORDER.index(rank) if rank in RANK_ORDER else None
+
+
+def claimed_rank(entry: dict) -> int | None:
+    return next((rank_index(s.get("value")) for s in entry.get("history") or []
+                 if s.get("event") == "initial"), None)
+
+
+def severity_summary(ledger: list[dict], appeal_phases: set) -> dict:
+    """How the judge moved severities, and where it kept an entry live against
+    checked objections or concessions."""
+    moves, overruled = [], 0
+    vs_author = {"above": 0, "same": 0, "below": 0}
+    for e in ledger:
+        steps = e.get("history") or []
+        claimed = claimed_rank(e)
+        ruled = [(rank_index(s.get("from")), rank_index(s.get("to")), s.get("decision"))
+                 for s in steps if s.get("event") == "ruling" and s.get("applied")
+                 and s.get("phase") not in appeal_phases]
+        moves += [(a, b) for a, b, _ in ruled if None not in (a, b) and a != b]
+        final = rank_index(e.get("severity"))
+        if e.get("status") == "finding" and None not in (claimed, final):
+            vs_author["above" if final < claimed else "below" if final > claimed else "same"] += 1
+        checked_against = any(
+            (s.get("event") == "objection" and s.get("evidence_ok"))
+            or (s.get("event") == "concession" and s.get("evidenced")) for s in steps)
+        kept_live = claimed is not None and e.get("status") != "rejected" and any(
+            d in ("keep", "restore") and b is not None and b <= claimed for _, b, d in ruled)
+        overruled += checked_against and kept_live
+    return {
+        "severity": {
+            "judge_moved": len(moves),
+            "judge_down": sum(b > a for a, b in moves),
+            "judge_up": sum(b < a for a, b in moves),
+            "final_vs_author": vs_author,
+        },
+        "relevance": {"overruled": overruled},
+        "reclassified": sum(
+            e.get("status") == "finding"
+            and any(SOUND_LABEL.search(str(s)) for s in e.get("source") or [])
+            for e in ledger),
+    }
 
 
 def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
@@ -430,6 +477,7 @@ def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
         "ranks_outside_order": sum(
             1 for r in room
             if r.get("rank") is not None and str(r["rank"]).strip().lower() not in RANK_ORDER),
+        **severity_summary(ledger, appeal_phases),
     }
     summary["line"] = judging_line(summary)
     return summary
@@ -439,6 +487,8 @@ def judging_line(s: dict) -> str:
     o, c, a, r, f, e = (s[k] for k in ("objections", "concessions", "appeals", "rulings",
                                        "falsify", "evidence"))
     rate = f"{e['pass_rate']:.0%}" if e["pass_rate"] is not None else "n/a"
+    v = s["severity"]
+    fa = v["final_vs_author"]
     return (
         f"objections {o['total']} ({o['evidence_ok']} evidenced, {o['pile_on']} pile-on); "
         f"concessions {c['evidenced']} evidenced / {c['unevidenced']} not; "
@@ -447,7 +497,10 @@ def judging_line(s: dict) -> str:
         f"broken {f['broken']} unclear {f['unclear']}; evidence ok {e['ok']} of "
         f"{e['checked']} ({rate}); quote_exists failed {e['quote_exists_failures']}; "
         f"no checked quote {e['no_checked_quote']}; "
-        f"ranks outside order {s['ranks_outside_order']}"
+        f"ranks outside order {s['ranks_outside_order']}; "
+        f"judge moved {v['judge_moved']} (down {v['judge_down']}, up {v['judge_up']}); "
+        f"final vs author above {fa['above']} same {fa['same']} below {fa['below']}; "
+        f"overruled {s['relevance']['overruled']}; reclassified {s['reclassified']}"
     )
 
 
@@ -904,7 +957,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--appeal", action="store_true",
                    help="judged: authors appeal lowered or rejected claims to the judge seat")
     p.add_argument("--judge", action="store_true",
-                   help="judged: the judge seat rules on every disputed claim before the report")
+                   help="judged: accepted for compatibility; --judged always runs the judge, "
+                        "which sets the final severity of every finding and rejection")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
