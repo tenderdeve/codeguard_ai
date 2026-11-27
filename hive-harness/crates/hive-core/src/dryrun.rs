@@ -388,6 +388,12 @@ fn summary(phase: &PhaseSpec, seats: &[String]) -> String {
             if let Some(rank) = &phase.rank_field {
                 parts.push(format!("rank={rank}:{}", phase.rank_order.join(">")));
             }
+            if phase.account_room == Some(true) {
+                parts.push(format!(
+                    "account_room=true source={}",
+                    phase.source_field.as_deref().unwrap_or("-")
+                ));
+            }
             parts.push(format!(
                 "output={}",
                 phase.output.as_deref().unwrap_or("ledger.json")

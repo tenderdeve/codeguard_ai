@@ -367,6 +367,9 @@ pub struct PhaseSpec {
     pub author_field: Option<String>,
     /// ledger: field holding the room labels or `#seq`s an entry came from.
     pub source_field: Option<String>,
+    /// ledger: every room post that opened a target must be a source of an
+    /// entry or be dropped with evidence; gaps get `fix_prompt` once.
+    pub account_room: Option<bool>,
     /// ledger: field holding an entry's status.
     pub status_field: Option<String>,
     /// ledger: status values that mean the entry was rejected.
@@ -454,6 +457,8 @@ pub fn allowed_fields(kind: &str) -> &'static [&'static str] {
             "status_field",
             "reject_values",
             "restored_status",
+            "account_room",
+            "fix_prompt",
             "output",
         ],
         "appeal" => &[

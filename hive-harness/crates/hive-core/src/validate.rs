@@ -687,6 +687,29 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                             scope.check(out, &at, field, p, &seat, &[]);
                         }
                     }
+                    if let Some(p) = &phase.fix_prompt {
+                        scope.check(out, &at, "fix_prompt", p, &seat, CHECK_VARS);
+                    }
+                }
+                if phase.account_room == Some(true) {
+                    for (field, set) in [
+                        ("source_field", phase.source_field.is_some()),
+                        ("fix_prompt", phase.fix_prompt.is_some()),
+                    ] {
+                        if !set {
+                            out.errors
+                                .push(format!("{at}: account_room needs a {field}"));
+                        }
+                    }
+                    if phase.key.as_deref() == Some(crate::accounting::DROPPED_KEY) {
+                        out.errors.push(format!(
+                            "{at}: key {:?} is where account_room reads dropped claims",
+                            crate::accounting::DROPPED_KEY
+                        ));
+                    }
+                } else if phase.fix_prompt.is_some() {
+                    out.errors
+                        .push(format!("{at}: fix_prompt needs account_room = true"));
                 }
                 if phase.rank_field.is_some() && phase.rank_order.is_empty() {
                     out.errors
