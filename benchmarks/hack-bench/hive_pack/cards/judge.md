@@ -36,13 +36,6 @@ trace_calls and audit_checklist for the code.
 - Every "other" ruling names the class and trigger cell and quotes the line that
   decides it.
 
-## Relevance test
-
-- An objection, concession or rejection counts only if its quoted line stops the
-  step of the claim it names, as the evidence card's relevance rule says.
-- One whose line does not stop that step counts for nothing: the entry stays live
-  at its claimed severity. Rule "keep", or "restore" a rejection.
-
 ## Rules
 
 - Never lower or reject a claim because many seats objected, or because its author

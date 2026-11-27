@@ -214,8 +214,9 @@ HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
   python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
 ```
 
-`--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--appeal` or
-`--judge` adds the opus `judge` seat. Arm B runs the `quote_required` verifier: evidence
+`--falsify`, `--appeal` and `--judge` are refused without `--judged`; `--judged`
+always runs the opus `judge` seat, which sets the final severity of every finding and
+rejection (`--judge` is a no-op kept for old commands). Arm B runs the `quote_required` verifier: evidence
 passes only with a quote the harness found next to its `path:line`, so a bare
 `path:line` or `#seq` fails and "evidence ok" means "quoted and found".
 
