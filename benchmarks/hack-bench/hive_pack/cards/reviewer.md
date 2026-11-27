@@ -12,9 +12,9 @@ brief gives the slice and note format; this card gives the method.
    names, write one cell in your working text. This is the table the coverage pass
    asks you for later. Each cell must end in exactly one state: FOUND, LEAD,
    CHECKED-SOUND, N/A (with the line that makes it inapplicable) or NOT REACHED.
-   Then call function_matrix on each in-scope contract and triage every GUARD GAP
-   it prints in one line of your notes: FOUND, LEAD, or sound with the quoted line
-   that makes the missing check safe. Do not post these lines as findings.
+   Then triage every guard gap your brief lists in one line of your notes: FOUND,
+   LEAD, or sound with the quoted line that makes the missing check safe. Call
+   function_matrix only for more detail. Do not post these lines as findings.
 2. **Explain before judging.** For each function that moves value or writes a
    tracked total, write one plain sentence: what the caller gives, gets, and which
    totals change. Where you need jargon to stay accurate, mark it and return.
