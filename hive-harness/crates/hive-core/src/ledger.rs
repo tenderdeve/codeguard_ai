@@ -113,6 +113,12 @@ pub fn parse(text: &str, spec: &LedgerSpec) -> Option<Parsed> {
         }
         parsed.entries.push(item);
     }
+    sort(&mut parsed.entries, spec);
+    Some(parsed)
+}
+
+/// Orders entries by rank (unknown ranks last), stable otherwise.
+fn sort(entries: &mut [Value], spec: &LedgerSpec) {
     if let Some(field) = &spec.rank_field {
         let rank = |e: &Value| {
             e.get(field)
@@ -120,9 +126,24 @@ pub fn parse(text: &str, spec: &LedgerSpec) -> Option<Parsed> {
                 .and_then(|r| spec.rank_of(r))
                 .unwrap_or(usize::MAX)
         };
-        parsed.entries.sort_by_key(rank);
+        entries.sort_by_key(rank);
     }
-    Some(parsed)
+}
+
+/// Adds `more` to `entries`: an entry with a known id replaces it, a new
+/// one is appended; the result is ordered as [`parse`] orders it.
+pub fn merge(entries: &mut Vec<Value>, more: Vec<Value>, spec: &LedgerSpec) {
+    for entry in more {
+        let id = id_of(&entry, spec);
+        match entries
+            .iter_mut()
+            .find(|e| id.is_some() && id_of(e, spec) == id)
+        {
+            Some(old) => *old = entry,
+            None => entries.push(entry),
+        }
+    }
+    sort(entries, spec);
 }
 
 #[derive(Debug, Clone, Default, PartialEq)]
