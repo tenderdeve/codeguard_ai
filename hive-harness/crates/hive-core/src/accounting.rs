@@ -16,7 +16,7 @@ pub const REASON: &str = "reason";
 pub const MERGED: &str = "merged";
 
 /// The first `post` naming a target.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug)]
 pub struct Claim {
     pub seq: u64,
     pub seat: String,
@@ -50,7 +50,7 @@ pub fn claims(events: &[Event]) -> Vec<Claim> {
 
 /// What became of the claims: those dropped with passing evidence, and a
 /// description of each one the ledger does not account for.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Default)]
 pub struct Accounting {
     pub dropped: Vec<String>,
     pub gaps: Vec<String>,

@@ -1469,14 +1469,25 @@ impl Episode<'_> {
         let mut outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
         let mut parsed = parsed.unwrap_or_default();
         let events = self.room.events();
-        let claims = accounting::claims(&events);
-        if phase.account_room == Some(true) {
-            let accounted = self
-                .account_room(id, phase, &seat, &claims, &mut parsed, &reply)
+        let account = phase.account_room == Some(true);
+        let claims = if account {
+            accounting::claims(&events)
+        } else {
+            Vec::new()
+        };
+        if account && outcome == "ok" {
+            outcome = self
+                .account_room(
+                    id,
+                    phase,
+                    &seat,
+                    &spec,
+                    &events,
+                    &claims,
+                    &mut parsed,
+                    &reply,
+                )
                 .await;
-            if outcome == "ok" {
-                outcome = accounted;
-            }
         }
         for entry in &mut parsed.entries {
             let named = entry
@@ -1500,7 +1511,7 @@ impl Episode<'_> {
             id,
             &self.pb.rules,
         );
-        let merged = if phase.account_room == Some(true) {
+        let merged = if account {
             accounting::mark_merged(&mut parsed.entries, &claims, &spec, &events)
         } else {
             Vec::new()
@@ -1552,24 +1563,25 @@ impl Episode<'_> {
     /// Checks that every room claim is a source of an entry or dropped with
     /// evidence; on gaps the ledger seat gets `fix_prompt` once, and the
     /// entries and drops it replies with are merged in.
+    #[allow(clippy::too_many_arguments)]
     async fn account_room(
         &self,
         id: &str,
         phase: &PhaseSpec,
         seat: &str,
+        spec: &LedgerSpec,
+        events: &[hive_room::Event],
         claims: &[accounting::Claim],
         parsed: &mut ledger::Parsed,
         reply: &str,
     ) -> &'static str {
-        let spec = &LedgerSpec::from_phase(phase);
-        let events = self.room.events();
         let mut dropped = jsonscan::keyed_list(reply, accounting::DROPPED_KEY).unwrap_or_default();
         let first = accounting::account(
             claims,
             &parsed.entries,
             &dropped,
             spec,
-            &events,
+            events,
             &self.verifiers,
         );
         self.tel.event(
@@ -1604,7 +1616,7 @@ impl Episode<'_> {
             &parsed.entries,
             &dropped,
             spec,
-            &events,
+            events,
             &self.verifiers,
         );
         self.tel.event(
