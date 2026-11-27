@@ -52,4 +52,14 @@ remove a claim, and conceding to it does not count.
 - rank on a post or an objection is exactly one of the words Critical, High,
   Medium, Low or Informational, nothing else.
 
-<!-- Own: judged arm of the hive-rs playbook; the citation shape is what the harness's quote_exists verifier resolves. -->
+## Relevance
+
+- A cited line counts against a claim only if it stops the claimed path. Name the
+  step of the claim's trigger the line stops and how: it reverts, it skips the
+  step, or it changes the value that step needs.
+- A true line that does not touch that step, or a check the claimed path already
+  passes, stops nothing.
+- This holds for every CHECKED-SOUND line, objection, concession, falsification
+  result, rejection and downgrade.
+
+<!-- Own: judged arm of the hive-rs playbook; the citation shape is what the harness's quote_exists verifier resolves; the relevance test is generic audit practice. -->
