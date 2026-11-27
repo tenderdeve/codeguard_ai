@@ -588,6 +588,7 @@ def test_completed_run_is_collected_with_a_clean_env(tmp_path):
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["graded"] is True and meta["stop_reason"] == "completed"
     assert meta["harness"]["built_rev"] == "a" * 40
+    assert meta["guard_gaps_chars"] is None
     assert (tmp_path / "collected").exists()
     assert seen["argv"][:2] == ["run", str(hive_rs.PLAYBOOK)]
 
@@ -865,7 +866,7 @@ def test_judged_playbook_drifts_from_arm_a_only_where_intended():
     assert judged["defaults"] == base["defaults"] and judged["brief"] == base["brief"]
     assert base["vars"].items() <= judged["vars"].items()
     assert set(judged["vars"]) - set(base["vars"]) == {*JUDGING_KINDS, "arbiter", "appeals",
-                                                       "rulings"}
+                                                       "rulings", "guard_gaps"}
     assert set(judged["roles"]) - set(base["roles"]) == {"judge"}
     for name, role in base["roles"].items():
         mine = dict(judged["roles"][name])
@@ -1221,3 +1222,58 @@ def test_facets_and_checklist_give_nothing_away():
         assert hive_rs.giveaways(incident, checklist) == []
         for facet in hive_rs.hb.facets():
             assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
+
+
+POOL = """pragma solidity ^0.8.0;
+contract Pool {
+    address owner;
+    address keeper;
+    modifier onlyOwner() { require(msg.sender == owner); _; }
+    function a(address k) external onlyOwner { keeper = k; }
+    function b(address k) external onlyOwner { keeper = k; }
+    function c() external { keeper = msg.sender; }
+}
+"""
+
+
+def test_guard_gaps_read_in_scope_contracts_through_the_withheld_rules(tmp_path, monkeypatch):
+    for rel in ("src/Pool.sol", "src/hidden/Pool2.sol", "src/mocks/Pool3.sol", "lib/x/Pool4.sol"):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(POOL)
+    inc = {"task": {"scope": "every contract under src/", "out_of_scope": "lib/ dependencies"},
+           "blind": {"path_exclude": ["hidden/"]}}
+    gaps = hive_rs.guard_gaps(inc, tmp_path)
+    assert gaps.startswith("src/Pool.sol (Pool):\n  c() lacks modifier onlyOwner")
+    assert "Pool2" not in gaps and "Pool3" not in gaps and "Pool4" not in gaps
+    monkeypatch.setattr(hive_rs, "GAPS_CHARS", 30)
+    assert hive_rs.guard_gaps(inc, tmp_path).endswith(hive_rs.GAPS_MORE)
+    assert hive_rs.guard_gaps(inc, tmp_path / "missing") == ""
+
+
+def test_guard_gaps_are_left_out_of_the_scan_and_authored_text_is_not():
+    silo = incident("silo-vaults-2025")
+    gaps = "src/V.sol (V):\n  deposit(uint256) lacks modifier m  [other writers: x 2/2]"
+    rendered = hive_rs.NULL_META + "\n" + "\n".join("    " + ln for ln in gaps.splitlines())
+
+    def named(text):
+        return {n: d for n, ok, d in hive_rs.pack_checks(silo, NO_PIN, text, derived=gaps)
+                if n == "rendered prompts name no graded file/function/marker"}
+
+    assert named(rendered) == {"rendered prompts name no graded file/function/marker": "clean"}
+    assert list(named(rendered + "\nthen withdraw it all\n").values()) == ["withdraw"]
+    assert hive_rs.gaps_chars({"guard_gaps": hive_rs.NO_GAPS}) == 0
+    assert hive_rs.gaps_chars({"guard_gaps": gaps}) == len(gaps)
+
+
+def test_guard_gaps_reach_the_judged_blind_prompt(tmp_path):
+    hive()
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.run_vars(
+        incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, set(), judged=True,
+        guard_gaps="GAPS-SENTINEL f() lacks modifier m")))
+    code, out = hive_rs.dry_run_text(path, hive_rs.brief_text(incident()), playbook=JUDGED)
+    assert code == 0, out
+    assert out.count("GAPS-SENTINEL f() lacks modifier m") == len(FACET_IDS)
+    assert out.count("--- Guard gaps between sibling functions") == len(FACET_IDS)
+    base = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set())
+    assert "guard_gaps" not in base

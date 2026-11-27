@@ -12,9 +12,10 @@ the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on ev
 disputed claim before the report (judge).
 
 Run-time values come from a private var file written by hive_rs.py --judged:
-bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
-the flags skeptic, coverage, falsify, appeal, judge and arbiter (off by default;
-arbiter is on when appeal or judge is)."""
+bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat),
+guard_gaps (function_matrix's guard gaps for the in-scope contracts), and the flags
+skeptic, coverage, falsify, appeal, judge and arbiter (off by default; arbiter is on
+when appeal or judge is)."""
 brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
 
 [vars]
@@ -26,6 +27,7 @@ judge = "off"
 arbiter = "off"
 appeals = "none"
 rulings = "none"
+guard_gaps = "none flagged"
 
 [rules]
 verifiers = ["form", "quote_exists", "quote_required"]
@@ -159,6 +161,10 @@ when = "arbiter"
 [prompts]
 blind = """
 {facet.$seat}
+
+--- Guard gaps between sibling functions (function_matrix, best effort) ---
+Triage each in one line of your notes: FOUND, LEAD, or sound with the quoted line.
+{guard_gaps}
 
 --- Team setup ---
 You are seat "{name}" on a team of AI agents that share one room (tools room_read and

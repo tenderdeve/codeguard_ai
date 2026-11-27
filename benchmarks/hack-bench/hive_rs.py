@@ -52,6 +52,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import funnel  # noqa: E402
 import run as hb  # noqa: E402
+from mcp_bridge import function_matrix, server
 
 PACK = HERE / "hive_pack"
 PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml"}
@@ -71,6 +72,11 @@ REPLAY_OUT = "replay-out"
 PROOFS = Path("test") / "auditagent" / "proof-of-code"
 STOP_GRACE = 120
 SECRET_SUFFIXES = ("_API_KEY", "_SECRET", "_TOKEN", "_BEARER")
+NO_GAPS = "none flagged"
+GAPS_CHARS = 6000
+GAPS_MORE = "... more: call function_matrix on each in-scope contract"
+NOT_SCOPE_DIRS = {"test", "tests", "mock", "mocks", "script", "scripts", "interface",
+                  "interfaces", "lib", "node_modules"}
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
     "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
@@ -111,7 +117,8 @@ def with_arbiter(enabled: set[str] | frozenset[str]) -> set[str]:
 
 
 def run_vars(incident: dict, bridge_url: str, bearer: str,
-             enabled: set[str] | frozenset[str] = frozenset(), judged: bool = False) -> dict:
+             enabled: set[str] | frozenset[str] = frozenset(), judged: bool = False,
+             guard_gaps: str = "") -> dict:
     """Everything the playbook takes at run time, as the var file holds it."""
     facets = hb.facets()
     ids = [f["id"] for f in facets]
@@ -123,7 +130,54 @@ def run_vars(incident: dict, bridge_url: str, bearer: str,
         "facet": {f["id"]: hb.facet_text(incident, f) for f in facets},
         "peers": {i: ", ".join(o for o in ids if o != i) for i in ids},
         **{flag: "on" if flag in enabled else "off" for flag in playbook_flags(judged)},
+        **({"guard_gaps": guard_gaps or NO_GAPS} if judged else {}),
     }
+
+
+def scope_files(incident: dict, sources: list[tuple[str, str]]) -> list[str]:
+    """Solidity files under the directories the brief's scope names, minus those its
+    out-of-scope line names and test, mock, script, interface and library dirs."""
+    task = incident["task"]
+    dirs = re.compile(r"[\w.-]+(?:/[\w.-]+)*/")
+    inside = dirs.findall(task["scope"])
+    outside = dirs.findall(task["out_of_scope"])
+    return [
+        rel for rel, _ in sources
+        if any(rel.startswith(d) for d in inside)
+        and not any(rel.startswith(d) for d in outside)
+        and not NOT_SCOPE_DIRS & set(rel.split("/")[:-1])
+    ]
+
+
+def guard_gaps(incident: dict, target: Path) -> str:
+    """The GUARD GAPS function_matrix prints for each in-scope contract of `target`,
+    read through the bridge's withheld-path rules, capped at GAPS_CHARS."""
+    saved = {k: os.environ.get(k) for k in ("AUDIT_MCP_ROOT", "AUDIT_MCP_EXCLUDE")}
+    os.environ["AUDIT_MCP_ROOT"] = str(target)
+    os.environ["AUDIT_MCP_EXCLUDE"] = ",".join(incident.get("blind", {}).get("path_exclude", []))
+    try:
+        sources = server._solidity_sources() if target.is_dir() else []
+        blocks = []
+        for rel in scope_files(incident, sources):
+            try:
+                text = function_matrix.matrix(lambda: sources, rel, server.MAX_OUTPUT_CHARS)
+            except LookupError:
+                continue
+            for section in text.split("\n== ")[1:]:
+                lines = section.split("ROWS:", 1)[0].splitlines()
+                gaps = [ln for ln in lines[2:] if ln.strip() and ln.strip() != "none"]
+                if gaps:
+                    blocks.append("\n".join([f"{rel} ({lines[0].split(' (')[0]}):", *gaps]))
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+    out = "\n".join(blocks)
+    if len(out) > GAPS_CHARS:
+        out = out[: out.rfind("\n", 0, GAPS_CHARS)] + "\n" + GAPS_MORE
+    return out
 
 
 def brief_text(incident: dict) -> str:
@@ -305,13 +359,17 @@ def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
 
 
 def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
-                playbook: Path = PLAYBOOK) -> list[tuple[str, bool, str]]:
+                playbook: Path = PLAYBOOK, derived: str = "") -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
-    the binary, its pin and the null meta it sends."""
+    the binary, its pin and the null meta it sends. Lines of `derived` (text the
+    runner reads off the target's code, not text we author) are left out of the
+    rendered prompts before they are scanned."""
     incidents = hb.all_incidents()
     for value in secret_values:
         if value:
             rendered = rendered.replace(value, REDACTED)
+    skip = {ln.strip() for ln in derived.splitlines() if ln.strip()}
+    rendered = "\n".join(ln for ln in rendered.splitlines() if ln.strip() not in skip)
     texts = {
         "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident), frozenset()),
         "rendered prompts": (rendered, frozenset()),
@@ -571,15 +629,23 @@ def effort_playbook(playbook: Path, effort: str, into: Path) -> Path:
     return out
 
 
+def gaps_chars(values: dict) -> int | None:
+    gaps = values.get("guard_gaps")
+    return None if gaps is None else 0 if gaps == NO_GAPS else len(gaps)
+
+
 def dry_run(incident: dict, enabled: set[str], judged: bool = False,
             effort: str | None = None) -> int:
     playbook = PLAYBOOKS["judged" if judged else "base"]
+    gaps = guard_gaps(incident, hb.export_dest(incident)) if judged else ""
     with tempfile.TemporaryDirectory() as tmp:
         if effort:
             playbook = effort_playbook(playbook, effort, Path(tmp) / "pack")
         var_file = Path(tmp) / "vars.json"
-        write_private(var_file, json.dumps(run_vars(incident, "http://127.0.0.1:1/mcp",
-                                                    REDACTED, enabled, judged)))
+        values = run_vars(incident, "http://127.0.0.1:1/mcp", REDACTED, enabled, judged, gaps)
+        write_private(var_file, json.dumps(values))
+        if judged:
+            print(f"guard gaps in the blind brief: {gaps_chars(values)} chars")
         hive = str(hive_bin())
         code = subprocess.run([hive, "validate", str(playbook), "--var-file", str(var_file)],
                               check=False).returncode
@@ -614,7 +680,8 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer], playbook)
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook,
+                                  derived=values.get("guard_gaps", ""))
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
@@ -644,6 +711,7 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
                 "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
                 "checklist_sha256": hb.checklist_sha256(),
                 "facets_sha256": sha256(hb.FACETS.read_bytes()),
+                "guard_gaps_chars": gaps_chars(values),
                 **prepared,
                 "dispatched_at": dt.datetime.now(dt.UTC).isoformat(),
             }
@@ -716,7 +784,8 @@ def main_run(args) -> int:
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
         prepare=lambda: {"reviewer_effort": args.effort} if args.effort else {},
-        values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, judged),
+        values_for=lambda url, bearer: run_vars(
+            incident, url, bearer, enabled, judged, guard_gaps(incident, target) if judged else ""),
         command=lambda var_file: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
             "--var-file", str(var_file), "--brief", brief_text(incident)],
