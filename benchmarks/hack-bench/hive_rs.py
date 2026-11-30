@@ -451,17 +451,35 @@ def judging_line(s: dict) -> str:
     )
 
 
+_LESSONS_LINE = re.compile(r"\[audit-mcp\] lessons shown (\d+) withheld (\d+)")
+
+
+def lesson_stats(bridge_log: Path, calls_by_seat: dict[str, dict[str, int]]) -> dict:
+    """recall_lessons calls per seat, and lessons shown/withheld from the bridge log."""
+    lines = _LESSONS_LINE.findall(bridge_log.read_text(errors="replace")) if bridge_log.exists() else []
+    return {
+        "calls_by_seat": {
+            seat: sum(n for name, n in calls.items() if name.endswith("recall_lessons"))
+            for seat, calls in calls_by_seat.items()
+        },
+        "lessons_shown": sum(int(shown) for shown, _ in lines),
+        "lessons_withheld": sum(int(withheld) for _, withheld in lines),
+    }
+
+
 def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     """Lay a Rust run directory (<run_dir>/hive) out the way `run.py collect` and
     grade.py read a Python hive run, and fold its run.json into `meta`."""
     hive_dir = hive_dir or run_dir / "hive"
     rs = json.loads((hive_dir / "run.json").read_text()) if (hive_dir / "run.json").exists() else {}
     calls: dict[str, int] = {}
+    calls_by_seat: dict[str, dict[str, int]] = {}
     models: dict[str, list[str]] = {}
     for log in sorted(hive_dir.glob("acp-*.jsonl")):
         seat = log.stem.removeprefix("acp-")
         shutil.copy(log, run_dir / f"transcript-{seat}.jsonl")
-        for k, v in tool_calls(log).items():
+        calls_by_seat[seat] = tool_calls(log)
+        for k, v in calls_by_seat[seat].items():
             calls[k] = calls.get(k, 0) + v
         models[seat] = model_ids(log)
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
@@ -507,6 +525,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         },
         interaction=(rs.get("room") or {}).get("interaction"),
         tool_calls=calls,
+        lessons=lesson_stats(run_dir / "bridge.log", calls_by_seat),
         models=models,
         finished_at=rs.get("ended_at"),
     )
@@ -642,6 +661,7 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
                 "cards": True,
                 "bridge_exclude": env["AUDIT_MCP_EXCLUDE"],
                 "precedent_exclude": env["AUDIT_PRECEDENT_EXCLUDE"],
+                "lesson_block": env["AUDIT_LESSON_BLOCK"],
                 "checklist_sha256": hb.checklist_sha256(),
                 "facets_sha256": sha256(hb.FACETS.read_bytes()),
                 **prepared,

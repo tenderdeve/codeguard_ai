@@ -529,7 +529,7 @@ class Bridge:
 def start_bridge(incident, target, port, log):
     (tmp / "bridge-bearer").write_text(os.environ["AUDIT_MCP_BEARER"])
     os.environ["BRIDGE_URL"] = f"http://127.0.0.1:{{port}}/mcp"
-    env = {{"AUDIT_MCP_BEARER": os.environ["AUDIT_MCP_BEARER"], "AUDIT_PRECEDENT_EXCLUDE": ""}}
+    env = {{"AUDIT_MCP_BEARER": os.environ["AUDIT_MCP_BEARER"], "AUDIT_PRECEDENT_EXCLUDE": "", "AUDIT_LESSON_BLOCK": ""}}
     if os.environ.get("STUB_MODE") != "meta-fails":
         env["AUDIT_MCP_EXCLUDE"] = ""
     return Bridge(), env

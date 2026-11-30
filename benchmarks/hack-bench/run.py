@@ -502,6 +502,7 @@ def preflight(
 
     if withheld:
         checks.append(precedent_check(incident, target))
+        checks.append(lessons_check(incident, target))
 
     leaks = held_out_leaks(all_incidents())
     checks.append(
@@ -595,6 +596,24 @@ def precedent_check(incident: dict, target: Path) -> tuple[str, bool, str]:
     leaked = precedent_filter.mentions(via_bridge, withheld)
     seen = f"corpus has {len(in_corpus)} (e.g. {in_corpus[0]!r})" if in_corpus else "probe retrieves none"
     return name, not leaked, f"{seen}; via bridge {'LEAKS ' + ', '.join(leaked) if leaked else 'withheld'}"
+
+
+def lessons_check(incident: dict, target: Path) -> tuple[str, bool, str]:
+    """recall_lessons through the bridge returns no withheld term or leak marker."""
+    blind = incident["blind"]
+    blocked = sorted(set(blind["precedent_exclude"]) | set(blind.get("leak_markers", [])))
+    name = "lessons withhold incident terms"
+    anchor = probe_anchor(target)
+    if anchor is None:
+        return name, False, "no Solidity function in the target to anchor the probe"
+    focus = f"{incident['task']['protocol']} {incident.get('bug_class', '')}".strip()
+    err, out = bridge_call("recall_lessons", {"anchor": anchor, "focus": focus, "top_k": 5})
+    if err:
+        return name, False, f"bridge refused the probe: {out[:80]}"
+    leaked = precedent_filter.mentions(out, blocked)
+    if leaked:
+        return name, False, f"LEAKS {', '.join(leaked)}"
+    return name, True, "corpus unavailable" if "unavailable" in out else "withheld"
 
 
 def export_checks(incident: dict, target: Path) -> list[tuple[str, bool, str]]:
@@ -1071,6 +1090,7 @@ def start_bridge(incident: dict, target: Path, port: int, log: Path):
         or secrets.get("PRECEDENT_SERVICE_SECRET", ""),
         "AUDIT_MCP_EXCLUDE": ",".join(blind.get("path_exclude", [])),
         "AUDIT_PRECEDENT_EXCLUDE": ",".join(blind.get("precedent_exclude", [])),
+        "AUDIT_LESSON_BLOCK": ",".join(blind.get("leak_markers", [])),
     }
     proc = subprocess.Popen(
         [sys.executable, "-m", "mcp_bridge.server"],
