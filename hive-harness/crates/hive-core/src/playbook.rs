@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use crate::template::{Context, Template};
+use crate::template::{Context, Template, VarRef};
 
 pub const SCHEMA: &str = "hive.playbook/1";
 
@@ -232,6 +232,9 @@ pub struct RunDefaults {
     pub startup_timeout: Option<f64>,
 }
 
+/// Default cap on the rows a serve client may pass for a seat template.
+pub const DEFAULT_MAX_ITEMS: usize = 32;
+
 #[derive(Debug, Clone)]
 pub struct SeatSpec {
     pub name: String,
@@ -241,6 +244,38 @@ pub struct SeatSpec {
     pub vars: BTreeMap<String, String>,
     /// A flag variable; the seat is dropped by [`Playbook::bind`] when it is off.
     pub when: Option<String>,
+    /// A seat template: one seat per row of this list-of-tables variable.
+    pub from: Option<String>,
+    /// Template: the row field that names each seat (default `<name>-<n>`).
+    pub key: Option<String>,
+    /// The row a template expanded this seat from.
+    pub item: Option<SeatItem>,
+}
+
+/// The row of a seat template's list one seat works on, `{item.<field>}`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SeatItem {
+    pub template: String,
+    pub from: String,
+    pub index: usize,
+    pub key: String,
+    pub row: Value,
+}
+
+impl SeatSpec {
+    /// Whether `var` resolves from this seat's own variables or its row.
+    pub fn defines(&self, var: &VarRef) -> bool {
+        let root = var.root();
+        if self.vars.contains_key(root) {
+            return true;
+        }
+        match (&self.item, var.path.get(1)) {
+            (Some(_), _) if root == "item" && var.fallback.is_some() => true,
+            (Some(_), None) => root == "item",
+            (Some(item), Some(field)) => root == "item" && item.row.get(field).is_some(),
+            (None, _) => false,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -251,6 +286,8 @@ struct SeatIdentity {
     #[serde(default)]
     vars: BTreeMap<String, String>,
     when: Option<String>,
+    from: Option<String>,
+    key: Option<String>,
 }
 
 /// Splits `table` into the entries named in `keys` and the rest.
@@ -285,18 +322,94 @@ fn parse_seat(i: usize, table: &toml::Table) -> Result<SeatSpec, String> {
         Some(name) => format!("seats[{i}] ({name})"),
         None => format!("seats[{i}]"),
     };
-    let (identity, settings) = split(table, &["name", "role", "vars", "when"]);
+    let (identity, settings) = split(table, &["name", "role", "vars", "when", "from", "key"]);
     let identity = SeatIdentity::deserialize(toml::Value::Table(identity))
         .map_err(|e| format!("{label}: {e}"))?;
     let settings = SeatSettings::deserialize(toml::Value::Table(settings))
         .map_err(|e| format!("{label}: {e}"))?;
+    if identity.key.is_some() && identity.from.is_none() {
+        return Err(format!("{label}: `key` needs `from`"));
+    }
     Ok(SeatSpec {
         name: identity.name,
         role: identity.role,
         settings,
         vars: identity.vars,
         when: identity.when,
+        from: identity.from,
+        key: identity.key,
+        item: None,
     })
+}
+
+/// One seat per row of `spec.from`, or why the template cannot expand.
+fn expand_template(
+    spec: &SeatSpec,
+    from: &str,
+    vars: &BTreeMap<String, Value>,
+) -> Result<Vec<SeatSpec>, String> {
+    let rows = match vars.get(from) {
+        Some(Value::Array(rows)) => rows,
+        Some(_) => return Err(format!("from = {from:?} is not a list of tables")),
+        None => return Err(format!("from = {from:?} names no variable")),
+    };
+    if rows.is_empty() {
+        return Err(format!("from = {from:?} is an empty list"));
+    }
+    let mut seen = BTreeSet::new();
+    let mut seats = Vec::with_capacity(rows.len());
+    for (index, row) in rows.iter().enumerate() {
+        if !row.is_object() {
+            return Err(format!("{from}[{index}] is not a table"));
+        }
+        let key = match &spec.key {
+            Some(field) => match row.get(field) {
+                Some(Value::String(s)) => s.clone(),
+                Some(Value::Number(n)) => n.to_string(),
+                _ => {
+                    return Err(format!(
+                        "{from}[{index}] has no string or number {field:?} to name its seat"
+                    ));
+                }
+            },
+            None => format!("{}-{}", spec.name, index + 1),
+        };
+        if !seen.insert(key.clone()) {
+            return Err(format!("{from}[{index}]: duplicate key {key:?}"));
+        }
+        seats.push(SeatSpec {
+            name: key.clone(),
+            from: None,
+            key: None,
+            item: Some(SeatItem {
+                template: spec.name.clone(),
+                from: from.to_string(),
+                index,
+                key,
+                row: row.clone(),
+            }),
+            ..spec.clone()
+        });
+    }
+    Ok(seats)
+}
+
+/// `defs` with every seat template replaced by its seats, and the
+/// templates that could not expand.
+fn expand_seats(defs: &[SeatSpec], vars: &BTreeMap<String, Value>) -> (Vec<SeatSpec>, Vec<String>) {
+    let mut seats = Vec::new();
+    let mut errors = Vec::new();
+    for (i, spec) in defs.iter().enumerate() {
+        let Some(from) = &spec.from else {
+            seats.push(spec.clone());
+            continue;
+        };
+        match expand_template(spec, from, vars) {
+            Ok(expanded) => seats.extend(expanded),
+            Err(e) => errors.push(format!("seats[{i}] ({}): {e}", spec.name)),
+        }
+    }
+    (seats, errors)
 }
 
 /// One phase as written. Which fields apply depends on `kind`; see
@@ -555,9 +668,12 @@ struct RawPlaybook {
 #[serde(deny_unknown_fields)]
 pub struct ServeSection {
     /// Vars a client may set although the playbook defines them, uses them
-    /// in `mcp`/`env`, or reads them as `when` flags.
+    /// in `mcp`/`env`, reads them as `when` flags or expands seat templates
+    /// from them.
     #[serde(default)]
     pub client_vars: Vec<String>,
+    /// Most rows a client may pass for a seat template (default 32).
+    pub max_items: Option<usize>,
 }
 
 #[derive(Debug, Clone)]
@@ -574,12 +690,17 @@ pub struct Playbook {
     /// Global template variables: strings, or tables for `{a.b.$seat}` lookups.
     pub vars: BTreeMap<String, Value>,
     pub roles: BTreeMap<String, SeatSettings>,
+    /// Seats as written, seat templates included.
+    pub seat_defs: Vec<SeatSpec>,
+    /// Seats with every template expanded against the vars.
     pub seats: Vec<SeatSpec>,
     pub prompts: BTreeMap<String, String>,
     pub phases: Vec<PhaseSpec>,
     /// Problems found while reading phases (unknown kinds, unknown fields),
     /// reported by [`crate::validate`].
     pub phase_errors: Vec<String>,
+    /// Seat templates that could not expand, reported by [`crate::validate`].
+    pub seat_errors: Vec<String>,
     /// Seats [`Playbook::bind`] dropped because their `when` flag is off.
     pub disabled_seats: Vec<SeatSpec>,
     /// Phases [`Playbook::bind`] dropped because their `when` flag is off.
@@ -658,12 +779,18 @@ impl Playbook {
                 .map_err(|e| format!("roles.{role}: {e}"))?;
             roles.insert(role.clone(), settings);
         }
-        let seats = raw
+        let seat_defs = raw
             .seats
             .iter()
             .enumerate()
             .map(|(i, t)| parse_seat(i, t))
             .collect::<Result<Vec<_>, _>>()?;
+        let vars: BTreeMap<String, Value> = raw
+            .vars
+            .iter()
+            .map(|(k, v)| (k.clone(), toml_to_json(v)))
+            .collect();
+        let (seats, seat_errors) = expand_seats(&seat_defs, &vars);
         let mut phases = Vec::new();
         let mut phase_errors = Vec::new();
         for (i, table) in raw.phases.into_iter().enumerate() {
@@ -723,16 +850,14 @@ impl Playbook {
             description: raw.description,
             brief: raw.brief,
             defaults,
-            vars: raw
-                .vars
-                .iter()
-                .map(|(k, v)| (k.clone(), toml_to_json(v)))
-                .collect(),
+            vars,
             roles,
+            seat_defs,
             seats,
             prompts: raw.prompts,
             phases,
             phase_errors,
+            seat_errors,
             disabled_seats: Vec::new(),
             disabled_phases: Vec::new(),
             bound: BTreeSet::new(),
@@ -741,15 +866,17 @@ impl Playbook {
         })
     }
 
-    /// Adds `vars` (over `[vars]`) and drops the seats and phases whose
-    /// `when` flag is off. Call once, before validating and running.
+    /// Adds `vars` (over `[vars]`), expands seat templates against them and
+    /// drops the seats and phases whose `when` flag is off. Call once,
+    /// before validating and running.
     pub fn bind(mut self, vars: BTreeMap<String, Value>) -> Self {
         self.bound.extend(vars.keys().cloned());
         self.vars.extend(vars);
+        let (expanded, errors) = expand_seats(&self.seat_defs, &self.vars);
+        self.seat_errors = errors;
         let on = |when: &Option<String>| when.as_deref().is_none_or(|w| flag_on(&self.vars, w));
-        let (seats, off): (Vec<SeatSpec>, Vec<SeatSpec>) = std::mem::take(&mut self.seats)
-            .into_iter()
-            .partition(|s| on(&s.when));
+        let (seats, off): (Vec<SeatSpec>, Vec<SeatSpec>) =
+            expanded.into_iter().partition(|s| on(&s.when));
         let (phases, off_phases): (Vec<PhaseSpec>, Vec<PhaseSpec>) =
             std::mem::take(&mut self.phases)
                 .into_iter()
@@ -766,12 +893,12 @@ impl Playbook {
     }
 
     /// Why each of `keys` may not come from a remote client: a var the
-    /// playbook defines, uses in a seat's `mcp`/`env`, or reads as a `when`
-    /// flag must be listed in `[serve] client_vars`. Call before
-    /// [`Playbook::bind`].
+    /// playbook defines, uses in a seat's `mcp`/`env`, reads as a `when`
+    /// flag or expands a seat template from must be listed in
+    /// `[serve] client_vars`. Call before [`Playbook::bind`].
     pub fn client_var_errors<'k>(&self, keys: impl IntoIterator<Item = &'k str>) -> Vec<String> {
         let allowed = |k: &str| self.serve.client_vars.iter().any(|c| c == k);
-        let seats = self.seats.iter().chain(&self.disabled_seats);
+        let seats = self.seat_defs.iter();
         let mut launch: BTreeMap<String, String> = BTreeMap::new();
         for spec in seats.clone() {
             for (field, template) in launch_templates(&self.resolve(spec)) {
@@ -803,6 +930,8 @@ impl Playbook {
                 "is set by the playbook's [vars]".to_string()
             } else if flags.contains(key) {
                 "is a `when` flag".to_string()
+            } else if let Some(t) = self.templates().find(|t| t.from.as_deref() == Some(key)) {
+                format!("feeds seat template {:?}", t.name)
             } else {
                 continue;
             };
@@ -811,6 +940,27 @@ impl Playbook {
             ));
         }
         errors
+    }
+
+    fn templates(&self) -> impl Iterator<Item = &SeatSpec> {
+        self.seat_defs.iter().filter(|s| s.from.is_some())
+    }
+
+    /// Lists a client passes for seat templates that are longer than
+    /// `[serve] max_items`.
+    pub fn client_item_errors(&self, vars: &BTreeMap<String, Value>) -> Vec<String> {
+        let cap = self.serve.max_items.unwrap_or(DEFAULT_MAX_ITEMS);
+        let froms: BTreeSet<&str> = self.templates().filter_map(|t| t.from.as_deref()).collect();
+        froms
+            .into_iter()
+            .filter_map(|from| match vars.get(from) {
+                Some(Value::Array(rows)) if rows.len() > cap => Some(format!(
+                    "var {from:?} has {} rows; [serve] max_items allows {cap}",
+                    rows.len()
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     /// The values run-time vars put into the seats' `mcp` and `env`.
@@ -827,11 +977,7 @@ impl Playbook {
         let mut out: Vec<String> = Vec::new();
         for spec in &self.seats {
             let mut seat = self.resolve(spec);
-            let mut vars: BTreeMap<String, Value> = seat
-                .vars
-                .iter()
-                .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-                .collect();
+            let mut vars = seat.var_layer();
             vars.insert("name".into(), Value::String(seat.name.clone()));
             vars.insert("role".into(), Value::String(seat.role.clone()));
             if let Some(model) = &seat.model {
@@ -841,7 +987,7 @@ impl Playbook {
                 .layer(globals.clone())
                 .layer(vars)
                 .for_seat(&spec.name);
-            for value in seat.render_launch(&ctx, roots) {
+            for value in seat.render_launch(&ctx, &seat.launch_roots(roots)) {
                 if !out.contains(&value) {
                     out.push(value);
                 }
@@ -977,6 +1123,7 @@ impl Playbook {
             mcp,
             meta: (!meta.is_empty()).then_some(Value::Object(meta)),
             vars: spec.vars.clone(),
+            item: spec.item.clone(),
         }
     }
 }
@@ -1066,6 +1213,7 @@ pub struct ResolvedSeat {
     pub mcp: Vec<Value>,
     pub meta: Option<Value>,
     pub vars: BTreeMap<String, String>,
+    pub item: Option<SeatItem>,
 }
 
 fn render_strings(
@@ -1134,6 +1282,41 @@ pub fn launch_templates(seat: &ResolvedSeat) -> Vec<(String, Template)> {
 }
 
 impl ResolvedSeat {
+    /// The seat's own variables and, for a template seat, `item`.
+    pub fn var_layer(&self) -> BTreeMap<String, Value> {
+        let mut vars: BTreeMap<String, Value> = self
+            .vars
+            .iter()
+            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
+            .collect();
+        if let Some(item) = &self.item {
+            vars.insert("item".into(), item.row.clone());
+        }
+        vars
+    }
+
+    /// `roots`, plus `item` when the seat's row came from one of them.
+    pub fn launch_roots(&self, roots: &BTreeSet<String>) -> BTreeSet<String> {
+        let mut roots = roots.clone();
+        if self.item.as_ref().is_some_and(|i| roots.contains(&i.from)) {
+            roots.insert("item".into());
+        }
+        roots
+    }
+
+    /// The card text; a template seat's card has its `{item.<field>}`
+    /// filled in.
+    pub fn card_text(&self) -> Option<std::io::Result<String>> {
+        let card = self.card.as_ref()?;
+        Some(card.read().map(|text| match &self.item {
+            Some(item) => {
+                let ctx = Context::new().set("item", item.row.clone());
+                Template::parse(&text).render_root(&ctx, "item")
+            }
+            None => text,
+        }))
+    }
+
     /// Renders `{var}` in every string of the seat's `mcp` entries and in its
     /// `env` values. Returns the values substituted for variables whose root
     /// is in `secret_roots` (the run-time vars), so records can redact them.

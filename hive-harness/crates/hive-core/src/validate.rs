@@ -76,11 +76,7 @@ impl Scope<'_> {
             }
             let missing: Vec<&str> = seats
                 .iter()
-                .filter(|s| {
-                    self.pb
-                        .seat(s)
-                        .is_none_or(|spec| !spec.vars.contains_key(root))
-                })
+                .filter(|s| self.pb.seat(s).is_none_or(|spec| !spec.defines(var)))
                 .map(String::as_str)
                 .collect();
             if seats.is_empty() || !missing.is_empty() {
@@ -127,6 +123,7 @@ pub fn validate(pb: &Playbook) -> Validation {
     if pb.name.trim().is_empty() {
         out.errors.push("name: must not be empty".into());
     }
+    out.errors.extend(pb.seat_errors.iter().cloned());
     check_seats(pb, &mut out);
     out.errors.extend(pb.phase_errors.iter().cloned());
     if pb.phases.is_empty() {
@@ -226,13 +223,19 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
             check_seconds(out, "defaults", name, value);
         }
     }
-    if pb.seats.is_empty() {
+    if pb.seats.is_empty() && pb.seat_errors.is_empty() {
         out.errors
             .push("seats: at least one seat is required".into());
     }
+    if pb.serve.max_items == Some(0) {
+        out.errors.push("serve.max_items must be at least 1".into());
+    }
     let mut seen = BTreeSet::new();
     for (i, spec) in pb.seats.iter().enumerate() {
-        let at = format!("seats[{i}] ({})", spec.name);
+        let at = match &spec.item {
+            Some(item) => format!("seats[{i}] ({}, {}[{}])", spec.name, item.from, item.index),
+            None => format!("seats[{i}] ({})", spec.name),
+        };
         if !seen.insert(spec.name.as_str()) {
             out.errors
                 .push(format!("{at}: duplicate seat name {:?}", spec.name));
@@ -303,10 +306,22 @@ fn check_seats(pb: &Playbook, out: &mut Validation) {
                 let known = (GLOBAL_VARS.contains(&root) && root != "phase")
                     || LAUNCH_VARS.contains(&root)
                     || pb.vars.contains_key(root)
-                    || spec.vars.contains_key(root);
+                    || spec.defines(var);
                 if !known {
                     out.errors.push(format!(
                         "{at}: {field} uses {{{}}}, which is not defined",
+                        var.display()
+                    ));
+                }
+            }
+        }
+        if spec.item.is_some()
+            && let Some(Ok(card)) = seat.card.as_ref().map(CardSource::read)
+        {
+            for var in Template::parse(&card).vars() {
+                if var.root() == "item" && !spec.defines(var) {
+                    out.errors.push(format!(
+                        "{at}: card uses {{{}}}, which its row does not define",
                         var.display()
                     ));
                 }
@@ -346,14 +361,32 @@ fn check_selector(pb: &Playbook, at: &str, phase: &PhaseSpec, out: &mut Validati
                 "{at}: seat {name:?} is disabled (when = {:?})",
                 off.when.as_deref().unwrap_or_default()
             )),
-            None => out
-                .errors
-                .push(format!("{at}: seat {name:?} is not a seat")),
+            None => match pb
+                .seat_defs
+                .iter()
+                .find(|s| &s.name == name && s.from.is_some())
+            {
+                Some(t) => out.errors.push(format!(
+                    "{at}: seat {name:?} is a seat template; select its role {:?}",
+                    t.role
+                )),
+                None => out
+                    .errors
+                    .push(format!("{at}: seat {name:?} is not a seat")),
+            },
         }
     }
     let mut off_roles: Vec<&str> = Vec::new();
     for role in &phase.roles {
         if pb.seats.iter().any(|s| &s.role == role) {
+            continue;
+        }
+        if !pb.seat_errors.is_empty()
+            && pb
+                .seat_defs
+                .iter()
+                .any(|s| s.from.is_some() && &s.role == role)
+        {
             continue;
         }
         if disabled_role(pb, role) {
@@ -466,7 +499,7 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
             let root = var.root();
             let ok = scope.globals.contains(root)
                 || SEAT_VARS.contains(&root)
-                || pb.seats.iter().all(|s| s.vars.contains_key(root));
+                || pb.seats.iter().all(|s| s.defines(var));
             if !ok {
                 out.errors.push(format!(
                     "defaults.wrap_up uses {{{}}}, which is not defined for every seat",
@@ -547,7 +580,10 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
         match phase.kind.as_str() {
             "prompt" | "blind" | "round" => {
                 require(&at, "prompt", phase.prompt.is_some(), out);
-                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
+                if seats.is_empty()
+                    && pb.seat_errors.is_empty()
+                    && out.errors.iter().all(|e| !e.starts_with(&at))
+                {
                     out.errors.push(format!(
                         "{at}: select seats with `seat`, `seats` or `roles`"
                     ));
@@ -625,7 +661,10 @@ fn check_phases(pb: &Playbook, out: &mut Validation) {
                     out.errors
                         .push(format!("{at}: max_ticks must be at least 1"));
                 }
-                if seats.is_empty() && out.errors.iter().all(|e| !e.starts_with(&at)) {
+                if seats.is_empty()
+                    && pb.seat_errors.is_empty()
+                    && out.errors.iter().all(|e| !e.starts_with(&at))
+                {
                     out.errors
                         .push(format!("{at}: select speakers with `seats` or `roles`"));
                 }
