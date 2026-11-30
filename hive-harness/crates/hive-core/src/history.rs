@@ -205,32 +205,39 @@ pub fn lower_one(spec: &LedgerSpec, value: &Value) -> Option<String> {
     spec.rank_order.get(i + 1).cloned()
 }
 
-/// The labels an entry answers to: its id, its `source_field` values and,
-/// for a `#N` source, the target of the post at seq N.
+/// The labels an entry answers to: its id and its [`source_labels`].
 fn keys(entry: &Value, spec: &LedgerSpec, events: &[Event]) -> Vec<String> {
     let mut out: Vec<String> = id_of(entry, spec).into_iter().collect();
     if let Some(field) = &spec.source_field {
-        let items: Vec<Value> = match entry.get(field) {
-            Some(Value::Array(items)) => items.clone(),
-            Some(Value::Null) | None => Vec::new(),
-            Some(one) => vec![one.clone()],
+        out.extend(source_labels(entry.get(field), events));
+    }
+    out
+}
+
+/// The labels a source value (one label or `#seq`, or a list of them)
+/// names: each label and, for a `#N`, the target of the post at seq N.
+pub fn source_labels(sources: Option<&Value>, events: &[Event]) -> Vec<String> {
+    let items: Vec<Value> = match sources {
+        Some(Value::Array(items)) => items.clone(),
+        Some(Value::Null) | None => Vec::new(),
+        Some(one) => vec![one.clone()],
+    };
+    let mut out = Vec::new();
+    for item in items {
+        let text = match &item {
+            Value::Number(n) => format!("#{n}"),
+            Value::String(s) => s.clone(),
+            _ => continue,
         };
-        for item in items {
-            let text = match &item {
-                Value::Number(n) => format!("#{n}"),
-                Value::String(s) => s.clone(),
-                _ => continue,
-            };
-            let Some(key) = normalize_target(&text) else {
-                continue;
-            };
-            if let Some(n) = key.strip_prefix('#').and_then(|n| n.parse::<usize>().ok())
-                && let Some(target) = events.get(n.wrapping_sub(1)).and_then(|e| e.target.clone())
-            {
-                out.push(target);
-            }
-            out.push(key);
+        let Some(key) = normalize_target(&text) else {
+            continue;
+        };
+        if let Some(n) = key.strip_prefix('#').and_then(|n| n.parse::<usize>().ok())
+            && let Some(target) = events.get(n.wrapping_sub(1)).and_then(|e| e.target.clone())
+        {
+            out.push(target);
         }
+        out.push(key);
     }
     out
 }

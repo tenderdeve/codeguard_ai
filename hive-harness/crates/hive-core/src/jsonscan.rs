@@ -43,6 +43,21 @@ pub fn largest_object(text: &str) -> Option<serde_json::Map<String, Value>> {
 /// that follows a draft wins. Failing that, the last top-level array of
 /// objects.
 pub fn list_under(text: &str, key: &str) -> Option<Vec<Value>> {
+    keyed_list(text, key).or_else(|| {
+        values(text)
+            .into_iter()
+            .filter_map(|(v, _)| match v {
+                Value::Array(items) if items.iter().all(Value::is_object) && !items.is_empty() => {
+                    Some(items)
+                }
+                _ => None,
+            })
+            .next_back()
+    })
+}
+
+/// [`list_under`] without the fallback: only a list stored under `key`.
+pub fn keyed_list(text: &str, key: &str) -> Option<Vec<Value>> {
     fn first(value: &Value, key: &str) -> Option<Vec<Value>> {
         let mut queue = std::collections::VecDeque::from([value]);
         while let Some(value) = queue.pop_front() {
@@ -59,24 +74,10 @@ pub fn list_under(text: &str, key: &str) -> Option<Vec<Value>> {
         }
         None
     }
-    let found = values(text);
-    found
+    values(text)
         .iter()
         .filter_map(|(v, _)| first(v, key))
         .next_back()
-        .or_else(|| {
-            found
-                .into_iter()
-                .filter_map(|(v, _)| match v {
-                    Value::Array(items)
-                        if items.iter().all(Value::is_object) && !items.is_empty() =>
-                    {
-                        Some(items)
-                    }
-                    _ => None,
-                })
-                .next_back()
-        })
 }
 
 #[cfg(test)]
@@ -115,6 +116,16 @@ Final: {"items": [{"id": "A"}]}"#;
         let text = "items: [{\"id\": \"P1\"}] [1, 2]";
         assert_eq!(
             list_under(text, "items").unwrap(),
+            vec![json!({"id": "P1"})]
+        );
+    }
+
+    #[test]
+    fn a_keyed_list_never_falls_back_to_a_bare_array() {
+        let text = r#"{"items": [{"id": "P1"}]} [{"id": "P2"}]"#;
+        assert!(keyed_list(text, "dropped").is_none());
+        assert_eq!(
+            keyed_list(text, "items").unwrap(),
             vec![json!({"id": "P1"})]
         );
     }

@@ -3062,3 +3062,239 @@ prompt = "other"
         ]
     );
 }
+
+const ACCOUNT: &str = r#"
+schema = "hive.playbook/1"
+name = "accounting"
+[rules]
+verifiers = ["form", "quote_exists", "quote_required"]
+[[seats]]
+name = "a"
+role = "worker"
+[[seats]]
+name = "b"
+role = "worker"
+[[seats]]
+name = "h"
+role = "host"
+[prompts]
+claim = "CLAIM {name}"
+object = "OBJECT {name}"
+reply = "REPLY {name}"
+list = "LIST"
+fix = "FIX {gaps}"
+[[phases]]
+kind = "round"
+id = "claim_a"
+seat = "a"
+prompt = "claim"
+[[phases]]
+kind = "round"
+id = "claim_b"
+seat = "b"
+prompt = "claim"
+[[phases]]
+kind = "round"
+id = "object"
+seat = "b"
+prompt = "object"
+[[phases]]
+kind = "round"
+id = "reply"
+seat = "a"
+prompt = "reply"
+[[phases]]
+kind = "ledger"
+id = "list"
+seat = "h"
+prompt = "list"
+rank_field = "rank"
+rank_order = ["high", "low"]
+source_field = "source"
+account_room = true
+fix_prompt = "fix"
+"#;
+
+const B_ONLY: &str =
+    r#"{"items": [{"id": "P2", "author": "b", "rank": "low", "source": ["B-1"]}]}"#;
+
+/// `a` claims A-1, `b` claims B-1 and objects to A-1 without evidence, `a`
+/// concedes; the ledger seat answers `list` first and `fix` to the fix prompt.
+fn account_scripts(list: &str, fix: Option<(&str, &str)>) -> BTreeMap<&'static str, Value> {
+    let mut h = vec![once("LIST", echo(list))];
+    if let Some((needle, reply)) = fix {
+        h.push(rule(needle, echo(reply)));
+    }
+    BTreeMap::from([
+        (
+            "a",
+            json!([
+                rule(
+                    "CLAIM",
+                    post_args(json!({"body": "the cap is wrong", "target": "A-1", "rank": "high"}))
+                ),
+                rule(
+                    "REPLY",
+                    post_args(
+                        json!({"body": "fine", "kind": "answer", "to": ["b"], "concede": true})
+                    )
+                ),
+            ]),
+        ),
+        (
+            "b",
+            json!([
+                rule(
+                    "CLAIM",
+                    post_args(json!({"body": "naming is off", "target": "B-1", "rank": "low"}))
+                ),
+                rule(
+                    "OBJECT",
+                    post_args(
+                        json!({"body": "not that bad", "kind": "object", "to": ["a"], "target": "A-1", "rank": "low"})
+                    )
+                ),
+            ]),
+        ),
+        ("h", Value::Array(h)),
+    ])
+}
+
+async fn run_account(
+    toml: &str,
+    scripts: &BTreeMap<&str, Value>,
+) -> (tempfile::TempDir, Vec<Value>) {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("workspace")).unwrap();
+    std::fs::write(
+        dir.path().join("workspace/cap.md"),
+        "x\nthe documented cap is 30s\n",
+    )
+    .unwrap();
+    let mut pb = inline(toml, dir.path());
+    fake_seats(&mut pb, dir.path(), scripts);
+    let opts = options(dir.path());
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+    let events = events(&dir.path().join("run"));
+    assert!(all_dead(&seat_pids(&events)));
+    (dir, events)
+}
+
+fn ledger_outcome(run_dir: &Path) -> Value {
+    let run: Value =
+        serde_json::from_str(&std::fs::read_to_string(run_dir.join("run.json")).unwrap()).unwrap();
+    run["phases"][4]["outcome"].clone()
+}
+
+#[tokio::test]
+async fn a_conceded_claim_missing_from_the_ledger_is_a_gap_and_gets_the_fix_prompt() {
+    let fixed = r##"{"items": [{"id": "P1", "author": "a", "rank": "low", "source": ["#1"]}]}"##;
+    let (dir, events) = run_account(
+        ACCOUNT,
+        &account_scripts(B_ONLY, Some(("FIX A-1 (#1, a): missing", fixed))),
+    )
+    .await;
+    let run_dir = dir.path().join("run");
+    let account = &find(&events, "account")[0]["fields"];
+    assert_eq!(account["claims"], 2);
+    assert_eq!(account["gaps"], json!(["A-1 (#1, a): missing"]));
+    assert_eq!(find(&events, "reaccount")[0]["fields"]["gaps"], json!([]));
+    assert_eq!(ledger_outcome(&run_dir), "fixed");
+    let ledger = ledger_of(&run_dir);
+    let ids: Vec<&str> = ledger.iter().map(|e| e["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["P2", "P1"]);
+    assert_eq!(
+        step_kinds(&ledger[1]),
+        ["initial", "objection", "concession", "ledger", "final"]
+    );
+}
+
+#[tokio::test]
+async fn without_account_room_a_vanished_claim_goes_unnoticed() {
+    let toml = ACCOUNT.replace("account_room = true\nfix_prompt = \"fix\"\n", "");
+    let (dir, events) = run_account(&toml, &account_scripts(B_ONLY, None)).await;
+    assert!(find(&events, "account").is_empty());
+    assert_eq!(ledger_outcome(&dir.path().join("run")), "ok");
+    assert_eq!(ledger_of(&dir.path().join("run")).len(), 1);
+}
+
+#[tokio::test]
+async fn a_claim_dropped_with_a_checked_quote_is_accounted_for() {
+    let list = r#"{"items": [{"id": "P2", "author": "b", "rank": "low", "source": ["B-1"]}],
+                   "dropped": [{"source": "A-1", "reason": "cap.md:2 `the documented cap is 30s`"}]}"#;
+    let (dir, events) = run_account(ACCOUNT, &account_scripts(list, None)).await;
+    let account = &find(&events, "account")[0]["fields"];
+    assert_eq!(account["dropped"], json!(["A-1"]));
+    assert_eq!(account["gaps"], json!([]));
+    assert!(find(&events, "reaccount").is_empty());
+    assert_eq!(ledger_outcome(&dir.path().join("run")), "ok");
+}
+
+#[tokio::test]
+async fn under_quote_required_a_drop_with_bare_text_stays_a_gap() {
+    let list = r##"{"items": [{"id": "P2", "author": "b", "rank": "low", "source": ["B-1"]}],
+                   "dropped": [{"source": "#1", "reason": "cap.md:2 shows it is fine"}]}"##;
+    let again = r#"{"dropped": [{"source": "A-1", "reason": "it was conceded"}]}"#;
+    let (dir, events) = run_account(
+        ACCOUNT,
+        &account_scripts(list, Some(("FIX A-1 (#1, a)", again))),
+    )
+    .await;
+    let gaps = find(&events, "account")[0]["fields"]["gaps"].clone();
+    let gap = gaps[0].as_str().unwrap();
+    assert!(
+        gap.starts_with("A-1 (#1, a): dropped without evidence that checks out (")
+            && gap.contains("quote_required: no checked quote"),
+        "{gap}"
+    );
+    let left = &find(&events, "reaccount")[0]["fields"]["gaps"];
+    assert_eq!(left.as_array().unwrap().len(), 1);
+    assert_eq!(ledger_outcome(&dir.path().join("run")), "gaps_left");
+}
+
+#[tokio::test]
+async fn untargeted_posts_are_not_claims_and_an_entry_spanning_two_claims_is_marked_merged() {
+    let note = json!({"op": "room", "text": "done", "calls": [
+        {"name": "room_post", "arguments": {"body": "general notes, no item"}},
+        {"name": "room_post", "arguments": {"body": "the cap is wrong", "target": "A-1", "rank": "high"}},
+    ]});
+    let mut scripts = account_scripts(
+        r#"{"items": [{"id": "P1", "author": "a", "rank": "high", "source": ["A-1", "B-1"]}]}"#,
+        None,
+    );
+    scripts.insert("a", json!([rule("CLAIM", note)]));
+    let (dir, events) = run_account(ACCOUNT, &scripts).await;
+    let account = &find(&events, "account")[0]["fields"];
+    assert_eq!(account["claims"], 2);
+    assert_eq!(account["gaps"], json!([]));
+    assert_eq!(find(&events, "merged")[0]["fields"]["ids"], json!(["P1"]));
+    let ledger = ledger_of(&dir.path().join("run"));
+    assert_eq!(ledger[0]["marks"], json!(["merged"]));
+}
+
+#[test]
+fn dry_run_shows_account_room_and_the_fix_prompt() {
+    let dir = tempfile::tempdir().unwrap();
+    let pb = inline(ACCOUNT, dir.path());
+    let dry = hive_core::dry_run(
+        &pb,
+        &hive_core::DryRunOptions {
+            workspace: None,
+            brief: None,
+            vars: &BTreeMap::new(),
+        },
+    );
+    assert!(
+        dry.contains("[5] ledger \"list\"  seats=h key=items id=id rank=rank:high>low account_room=true source=source output=ledger.json"),
+        "{dry}"
+    );
+    assert!(dry.contains("-- h fix: \"fix\" --"), "{dry}");
+}

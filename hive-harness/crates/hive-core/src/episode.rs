@@ -17,6 +17,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use tokio_util::sync::CancellationToken;
 
+use crate::accounting;
 use crate::checkpoint::{
     self, CHECKPOINT_SCHEMA, Checkpoint, PlaybookStamp, SavedLedger, SavedReport, SavedSeat,
 };
@@ -1438,7 +1439,7 @@ impl Episode<'_> {
         let seat = self.pb.select(phase).into_iter().next().unwrap_or_default();
         let spec = LedgerSpec::from_phase(phase);
         let ctx = self.seat_ctx(&seat, &[], None);
-        let reply = self
+        let mut reply = self
             .turn(
                 id,
                 &seat,
@@ -1462,11 +1463,32 @@ impl Episode<'_> {
                 "ledger_unparsed",
                 json!({"reply": preview(&reply), "retry": true}),
             );
-            let again = self.turn(id, &seat, &repair).await.text;
-            parsed = ledger::parse(&again, &spec);
+            reply = self.turn(id, &seat, &repair).await.text;
+            parsed = ledger::parse(&reply, &spec);
         }
-        let outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
+        let mut outcome = if unusable(&parsed) { "unparsed" } else { "ok" };
         let mut parsed = parsed.unwrap_or_default();
+        let events = self.room.events();
+        let account = phase.account_room == Some(true);
+        let claims = if account {
+            accounting::claims(&events)
+        } else {
+            Vec::new()
+        };
+        if account && outcome == "ok" {
+            outcome = self
+                .account_room(
+                    id,
+                    phase,
+                    &seat,
+                    &spec,
+                    &events,
+                    &claims,
+                    &mut parsed,
+                    &reply,
+                )
+                .await;
+        }
         for entry in &mut parsed.entries {
             let named = entry
                 .get(&spec.author_field)
@@ -1484,11 +1506,16 @@ impl Episode<'_> {
         history::build(
             &mut parsed.entries,
             &spec,
-            &self.room.events(),
+            &events,
             &seat,
             id,
             &self.pb.rules,
         );
+        let merged = if account {
+            accounting::mark_merged(&mut parsed.entries, &claims, &spec, &events)
+        } else {
+            Vec::new()
+        };
         let restored: Vec<String> = parsed
             .entries
             .iter()
@@ -1510,6 +1537,14 @@ impl Episode<'_> {
                 json!({"ids": restored, "reason": history::CONCEDED_WITHOUT_EVIDENCE}),
             );
         }
+        if !merged.is_empty() {
+            self.tel.event(
+                id,
+                None,
+                "merged",
+                json!({"ids": merged, "reason": "sources span more than one room claim"}),
+            );
+        }
         *lock(&self.ledger) = Some(LedgerState {
             spec,
             entries: parsed.entries,
@@ -1523,6 +1558,78 @@ impl Episode<'_> {
         });
         self.save_ledger()?;
         Ok(outcome)
+    }
+
+    /// Checks that every room claim is a source of an entry or dropped with
+    /// evidence; on gaps the ledger seat gets `fix_prompt` once, and the
+    /// entries and drops it replies with are merged in.
+    #[allow(clippy::too_many_arguments)]
+    async fn account_room(
+        &self,
+        id: &str,
+        phase: &PhaseSpec,
+        seat: &str,
+        spec: &LedgerSpec,
+        events: &[hive_room::Event],
+        claims: &[accounting::Claim],
+        parsed: &mut ledger::Parsed,
+        reply: &str,
+    ) -> &'static str {
+        let mut dropped = jsonscan::keyed_list(reply, accounting::DROPPED_KEY).unwrap_or_default();
+        let first = accounting::account(
+            claims,
+            &parsed.entries,
+            &dropped,
+            spec,
+            events,
+            &self.verifiers,
+        );
+        self.tel.event(
+            id,
+            Some(seat),
+            "account",
+            json!({"claims": claims.len(), "dropped": first.dropped, "gaps": first.gaps}),
+        );
+        if first.gaps.is_empty() {
+            return "ok";
+        }
+        let Some(prompt) = phase.fix_prompt.as_deref().filter(|_| self.alive(seat)) else {
+            self.tel.event(
+                id,
+                Some(seat),
+                "warning",
+                json!({"reason": format!("seat {seat} is not running; room claims left unaccounted")}),
+            );
+            return "gaps_left";
+        };
+        let mut extra = Map::new();
+        extra.insert("gaps".into(), json!(first.gaps.join("; ")));
+        let ctx = self.seat_ctx(seat, &[], Some(extra));
+        let fix = self.turn(id, seat, &self.render(prompt, &ctx)).await.text;
+        if let Some(more) = ledger::parse(&fix, spec) {
+            ledger::merge(&mut parsed.entries, more.entries, spec);
+            parsed.dropped.extend(more.dropped);
+        }
+        dropped.extend(jsonscan::keyed_list(&fix, accounting::DROPPED_KEY).unwrap_or_default());
+        let left = accounting::account(
+            claims,
+            &parsed.entries,
+            &dropped,
+            spec,
+            events,
+            &self.verifiers,
+        );
+        self.tel.event(
+            id,
+            Some(seat),
+            "reaccount",
+            json!({"dropped": left.dropped, "gaps": left.gaps}),
+        );
+        if left.gaps.is_empty() {
+            "fixed"
+        } else {
+            "gaps_left"
+        }
     }
 
     /// Writes the ledger file with every entry's `final` step and refreshes

@@ -578,6 +578,29 @@ fn ledger_status_and_history_fields() {
 }
 
 #[test]
+fn account_room_needs_a_source_field_and_a_fix_prompt() {
+    let errs = errors(&format!("{LEDGER}account_room = true\nkey = \"dropped\"\n"));
+    assert_eq!(
+        errs,
+        [
+            "phases[0] (ledger): account_room needs a source_field",
+            "phases[0] (ledger): account_room needs a fix_prompt",
+            "phases[0] (ledger): key \"dropped\" is where account_room reads dropped claims",
+        ]
+    );
+    assert_eq!(
+        one(&format!("{LEDGER}fix_prompt = \"p\"\n")),
+        "phases[0] (ledger): fix_prompt needs account_room = true"
+    );
+    assert!(
+        errors(&format!(
+            "fix = \"{{gaps}}\"\n{LEDGER}account_room = true\nsource_field = \"source\"\nfix_prompt = \"fix\"\n"
+        ))
+        .is_empty()
+    );
+}
+
+#[test]
 fn appeal_needs_a_ledger_a_judge_and_its_prompts() {
     let errs = errors("[[phases]]\nkind = \"appeal\"\nprompt = \"p\"\njudge = \"zed\"\n");
     assert_eq!(
