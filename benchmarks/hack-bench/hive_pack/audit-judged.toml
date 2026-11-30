@@ -173,6 +173,8 @@ one claim per post, so that every claim can be followed by its label:
     starting with its own label "{name}-S1", "{name}-S2", ...
 One defect per FOUND or LEAD post: defects with a different trigger, function or
 harm each get their own post and label, never lettered sub-items under one label.
+Before posting a claim on a function, call recall_lessons anchored on it with the
+property you are checking; say "lessons: none fit" if none apply.
 Cite every line you rely on as the evidence rule in your card says: each quote
 right after its own path:line. Then reply "done"."""
 
