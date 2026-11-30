@@ -37,7 +37,8 @@ async def embed_lessons(lessons: list[dict]) -> list[list[float]]:
     return await embed_batch([embedding_text(lesson) for lesson in lessons])
 
 
-async def upsert_lessons(lessons: list[dict], vectors: list[list[float]]) -> None:
+async def replace_lessons(lessons: list[dict], vectors: list[list[float]]) -> None:
+    """Recreate the collection holding exactly ``lessons``."""
     from core.integrations.exploit_sources.vector_store.base import VectorPoint
     from core.integrations.exploit_sources.vector_store.qdrant import (
         SUMMARY_VECTOR_NAME,
@@ -46,6 +47,7 @@ async def upsert_lessons(lessons: list[dict], vectors: list[list[float]]) -> Non
 
     store = QdrantVectorStore()
     try:
+        await store.drop_collection(LESSONS_COLLECTION)
         await store.ensure_collection(LESSONS_COLLECTION)
         await store.upsert(
             LESSONS_COLLECTION,
