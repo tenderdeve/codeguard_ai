@@ -165,14 +165,15 @@ read the in-scope code and the target's own documentation in the workspace (READ
 docs/, natspec and code comments).
 
 Reply with the brief as plain text: no JSON, no braces, no code blocks, at most about
-3500 characters. Do not post anything to the room and do not write any file. Use these
-six headings, in this order:
-  Actors: who may call what, and who may change what.
-  Value flows: how value enters and leaves the system.
+3500 characters. Do not post anything to the room and do not write any file. If told
+time is up, reply with the brief as it stands; do not post it to the room. Use these
+five headings, in this order:
+  Actors: who may do what.
+  Assets and value flows: what the system holds, and how value enters and leaves.
   Invariants: what must always hold.
-  External assumptions: prices, admins, other contracts, timing.
-  Delayed or limited operations: what waits, is capped, paused or limited.
-  Main user flows: the paths users take, end to end.
+  External dependencies and trust assumptions: other contracts, data sources,
+    privileged roles.
+  Entry points and main user flows: what can be called, and the paths users take.
 Under each heading, one line per item, numbered P1, P2, ... across the whole brief,
 each line starting with its number and ending with the path:line it rests on:
   P<n> <what the system promises>. path/File.sol:N
