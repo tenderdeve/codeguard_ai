@@ -40,6 +40,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 CHECKLIST = HERE.parents[1] / "backend" / "mcp_bridge" / "audit_checklist.md"
 sys.path.insert(0, str(HERE.parents[1] / "backend"))
+from core.integrations.lessons import exclusion  # noqa: E402
 from mcp_bridge import precedent_filter
 
 RUNS = HERE / "runs"
@@ -446,7 +447,7 @@ def held_out_leaks(incidents: list[dict]) -> list[str]:
 
 
 def all_incidents() -> list[dict]:
-    return [tomllib.loads(p.read_text()) for p in sorted((HERE / "incidents").glob("*.toml"))]
+    return exclusion.load_incidents(HERE / "incidents")
 
 
 def preflight(
@@ -599,18 +600,33 @@ def precedent_check(incident: dict, target: Path) -> tuple[str, bool, str]:
 
 
 def lessons_check(incident: dict, target: Path) -> tuple[str, bool, str]:
-    """recall_lessons through the bridge returns no withheld term or leak marker."""
-    blind = incident["blind"]
-    blocked = sorted(set(blind["precedent_exclude"]) | set(blind.get("leak_markers", [])))
+    """The lesson corpus was built against today's incident terms, and recall_lessons
+    through the bridge returns no withheld term or leak marker."""
     name = "lessons withhold incident terms"
     anchor = probe_anchor(target)
     if anchor is None:
         return name, False, "no Solidity function in the target to anchor the probe"
     focus = f"{incident['task']['protocol']} {incident.get('bug_class', '')}".strip()
+    service = os.environ.get(
+        "PRECEDENT_SERVICE_URL", "http://127.0.0.1:8000/internal/precedents/match"
+    ).rsplit("/", 1)[0] + "/lessons"
+    try:
+        raw = _http(
+            "POST",
+            service,
+            {"query": focus, "top_k": 5},
+            {"X-Claim-Secret": os.environ.get("PRECEDENT_SERVICE_SECRET", "")},
+        )
+    except Exception as exc:  # noqa: BLE001
+        return name, False, f"lessons service: {exc}"
+    current = exclusion.terms_sha256(all_incidents())
+    stale = {lesson.get("terms_sha256") for lesson in raw.get("lessons", [])} - {current}
+    if stale:
+        return name, False, "corpus built for other incident terms — rebuild it (build_audit_lessons)"
     err, out = bridge_call("recall_lessons", {"anchor": anchor, "focus": focus, "top_k": 5})
     if err:
         return name, False, f"bridge refused the probe: {out[:80]}"
-    leaked = precedent_filter.mentions(out, blocked)
+    leaked = precedent_filter.mentions(out, exclusion.query_terms(incident))
     if leaked:
         return name, False, f"LEAKS {', '.join(leaked)}"
     return name, True, "corpus unavailable" if "unavailable" in out else "withheld"
@@ -1072,10 +1088,19 @@ def _env_file(path: Path) -> dict[str, str]:
     return out
 
 
+def blind_env(incident: dict) -> dict[str, str]:
+    """Bridge env that withholds the incident's paths, precedents and lessons."""
+    blind = incident.get("blind", {})
+    return {
+        "AUDIT_MCP_EXCLUDE": ",".join(blind.get("path_exclude", [])),
+        "AUDIT_PRECEDENT_EXCLUDE": ",".join(blind.get("precedent_exclude", [])),
+        "AUDIT_LESSON_BLOCK": ",".join(exclusion.query_terms(incident)),
+    }
+
+
 def start_bridge(incident: dict, target: Path, port: int, log: Path):
     """A bridge for this incident only: rooted at the export, withholding the
     incident's paths and precedents. Returns (process, env for bridge_call)."""
-    blind = incident.get("blind", {})
     secrets = _env_file(DESK_ENV)
     env = {
         **os.environ,
@@ -1088,9 +1113,7 @@ def start_bridge(incident: dict, target: Path, port: int, log: Path):
         ),
         "PRECEDENT_SERVICE_SECRET": os.environ.get("PRECEDENT_SERVICE_SECRET")
         or secrets.get("PRECEDENT_SERVICE_SECRET", ""),
-        "AUDIT_MCP_EXCLUDE": ",".join(blind.get("path_exclude", [])),
-        "AUDIT_PRECEDENT_EXCLUDE": ",".join(blind.get("precedent_exclude", [])),
-        "AUDIT_LESSON_BLOCK": ",".join(blind.get("leak_markers", [])),
+        **blind_env(incident),
     }
     proc = subprocess.Popen(
         [sys.executable, "-m", "mcp_bridge.server"],

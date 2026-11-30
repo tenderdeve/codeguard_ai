@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import io
+import json
 import sys
 from pathlib import Path
 
@@ -15,7 +17,7 @@ import run  # noqa: E402
 
 from core.integrations.lessons import exclusion  # noqa: E402
 from core.integrations.lessons.c4_reports import Report  # noqa: E402
-from mcp_bridge import precedent_filter  # noqa: E402
+from mcp_bridge import server  # noqa: E402
 
 INCIDENTS = exclusion.load_incidents(HERE / "incidents")
 GENERIC = {
@@ -31,36 +33,53 @@ def _report(body: str) -> tuple[Report, str]:
     return Report(contest="2024-05-acmelend", url="https://x/report.md", report_date="2024-06-01"), body
 
 
-@pytest.mark.parametrize("incident", INCIDENTS, ids=[i["id"] for i in INCIDENTS])
-def test_incident_terms_drop_reports_and_lessons_at_ingest(incident):
+def test_forks_and_aliases_of_an_incident_skip_the_report_at_ingest():
     terms = exclusion.ingest_terms(INCIDENTS)
-    assert exclusion.report_blocked(*_report("clean body"), terms) == []
-    for term in exclusion.incident_terms(incident):
-        assert exclusion.report_blocked(*_report(f"Integrates {term} pools."), terms), term
-        assert exclusion.lesson_blocked({**GENERIC, "pattern": f"As in {term}."}, terms), term
-
-
-@pytest.mark.parametrize("incident", INCIDENTS, ids=[i["id"] for i in INCIDENTS])
-def test_incident_terms_are_withheld_at_query(incident):
-    blocked = exclusion.query_terms(incident)
-    assert precedent_filter.withheld_by(GENERIC, blocked) is None
-    for term in blocked:
-        assert precedent_filter.withheld_by({**GENERIC, "check": f"Compare {term}."}, blocked), term
+    assert exclusion.report_blocked(*_report("A lending market with an ERC4626 vault."), terms) == []
+    for body in (
+        "Deposits route into MetaMorpho vaults.",
+        "Collateral is a Silo market share.",
+        "An adapter for VaultV2 allocators.",
+        "Rewards paid in Super-Rare tokens.",
+    ):
+        assert exclusion.report_blocked(*_report(body), terms), body
 
 
 def test_leak_markers_do_not_skip_sources_at_ingest():
     terms = exclusion.ingest_terms(INCIDENTS)
     markers = {m for i in INCIDENTS for m in i.get("blind", {}).get("leak_markers", [])}
-    generic = sorted(m for m in markers if not precedent_filter.mentions(m, terms))
+    generic = sorted(m for m in markers if not exclusion.names_term(m, terms))
     assert generic
     assert exclusion.report_blocked(*_report(" ".join(generic)), terms) == []
 
 
 @pytest.fixture
-def probed(monkeypatch, tmp_path):
+def repo(tmp_path, monkeypatch):
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "Pair.sol").write_text("contract Pair { function borrow(uint a) external {} }")
+    monkeypatch.setenv("AUDIT_MCP_ROOT", str(tmp_path))
+    return tmp_path
+
+
+@pytest.mark.usefixtures("repo")
+@pytest.mark.parametrize("incident", INCIDENTS, ids=[i["id"] for i in INCIDENTS])
+def test_lesson_from_an_excluded_source_is_dropped_in_that_incidents_run(monkeypatch, incident):
+    stem = min(exclusion.incident_terms(incident), key=len)
+    leaked = {**GENERIC, "source_id": f"c4:2024-01-{stem}-v2:H-01", "source_url": f"https://x/{stem}-v2/1"}
+    for key, value in run.blind_env(incident).items():
+        monkeypatch.setenv(key, value)
+    body = json.dumps({"lessons": [leaked, GENERIC]}).encode()
+    monkeypatch.setattr(server.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(body))
+    out = server.tool_recall_lessons({"anchor": "Pair.borrow", "focus": "repay accrues interest"})
+    assert leaked["source_id"] not in out
+    assert GENERIC["source_id"] in out
+
+
+@pytest.fixture
+def probed(monkeypatch, repo):
     calls: list[dict] = []
+    current = exclusion.terms_sha256(INCIDENTS)
+    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [{"terms_sha256": current}]})
 
     def answer(output: str):
         def bridge_call(tool, arguments):
@@ -69,7 +88,7 @@ def probed(monkeypatch, tmp_path):
 
         monkeypatch.setattr(run, "bridge_call", bridge_call)
 
-    return tmp_path, calls, answer
+    return repo, calls, answer
 
 
 @pytest.mark.parametrize("incident", INCIDENTS, ids=[i["id"] for i in INCIDENTS])
@@ -83,6 +102,14 @@ def test_preflight_lessons_probe_fails_on_any_withheld_term(probed, incident):
         answer(f"1. Lesson from {term} [c4:x:H-01]")
         _, ok, detail = run.lessons_check(incident, target)
         assert not ok and "LEAKS" in detail, term
+
+
+def test_preflight_fails_on_a_corpus_built_for_other_incident_terms(probed, monkeypatch):
+    target, _, answer = probed
+    answer("No lessons matched.")
+    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [{"terms_sha256": "old"}]})
+    _, ok, detail = run.lessons_check(INCIDENTS[0], target)
+    assert not ok and "rebuild" in detail
 
 
 def test_run_summary_counts_lesson_calls_and_bridge_lines(tmp_path):
