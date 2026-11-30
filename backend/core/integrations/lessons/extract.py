@@ -1,7 +1,8 @@
 """One generic audit lesson per finding, extracted with the local `claude` CLI.
 
-The CLI runs on the operator's Claude Code login; ANTHROPIC_API_KEY is removed
-from its environment so a call never falls through to API billing.
+The CLI runs on the operator's Claude Code login with user settings only; API
+keys and third-party provider settings are removed from its environment so a
+call never falls through to API billing.
 """
 
 from __future__ import annotations
@@ -17,15 +18,19 @@ from core.integrations.lessons.c4_reports import Finding, Report
 MODEL = "sonnet"
 MAX_FINDING_CHARS = 12_000
 CALL_TIMEOUT_SECS = 300
-INPUT_USD_PER_MTOK = 3.0
-OUTPUT_USD_PER_MTOK = 15.0
-EST_OUTPUT_TOKENS = 450
-EST_CLI_OVERHEAD_TOKENS = 3_000
+_BILLING_ENV = {
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_AUTH_TOKEN",
+    "ANTHROPIC_BASE_URL",
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+}
+_BILLING_ENV_PREFIXES = ("AWS_", "GOOGLE_")
 
 SYSTEM_PROMPT = """You turn one smart-contract audit finding into a reusable audit lesson.
 The lesson must apply to any codebase with the same flaw. Never name the audited
 project, its contracts, tokens, functions, wardens or repository; describe the
-roles generically ("the vault", "the reward distributor", "a keeper").
+roles generically ("contract A", "the token", "the pool").
 Fields:
 - title: one line naming the vulnerability shape.
 - pattern: two to four sentences on the code shape and why it breaks.
@@ -67,13 +72,6 @@ def finding_prompt(finding: Finding) -> str:
     )
 
 
-def estimate_cost_usd(findings: list[Finding]) -> float:
-    chars = sum(len(SYSTEM_PROMPT) + len(finding_prompt(f)) for f in findings)
-    input_tokens = chars / 4 + EST_CLI_OVERHEAD_TOKENS * len(findings)
-    output_tokens = EST_OUTPUT_TOKENS * len(findings)
-    return (input_tokens * INPUT_USD_PER_MTOK + output_tokens * OUTPUT_USD_PER_MTOK) / 1e6
-
-
 def cli_command(claude_bin: str) -> list[str]:
     return [
         claude_bin,
@@ -91,11 +89,17 @@ def cli_command(claude_bin: str) -> list[str]:
         "--strict-mcp-config",
         "--disable-slash-commands",
         "--no-session-persistence",
+        "--setting-sources",
+        "user",
     ]
 
 
 def _subscription_env() -> dict[str, str]:
-    return {k: v for k, v in os.environ.items() if k not in {"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"}}
+    return {
+        k: v
+        for k, v in os.environ.items()
+        if k not in _BILLING_ENV and not k.startswith(_BILLING_ENV_PREFIXES)
+    }
 
 
 def parse_cli_output(stdout: str) -> tuple[dict, float]:
@@ -108,18 +112,15 @@ def parse_cli_output(stdout: str) -> tuple[dict, float]:
     cost = float(envelope.get("total_cost_usd") or 0.0)
     lesson = envelope.get("structured_output")
     if not isinstance(lesson, dict):
-        try:
-            lesson = json.loads(envelope.get("result") or "")
-        except json.JSONDecodeError as exc:
-            raise ExtractionError("claude CLI result is not a lesson object") from exc
+        raise ExtractionError("claude CLI returned no structured lesson")
     missing = [k for k in LESSON_SCHEMA["required"] if not lesson.get(k)]
     if missing:
         raise ExtractionError(f"lesson missing {', '.join(missing)}")
     return lesson, cost
 
 
-def extract_lesson(report: Report, finding: Finding, claude_bin: str | None = None) -> Extraction:
-    binary = claude_bin or shutil.which("claude")
+def extract_lesson(report: Report, finding: Finding, terms_sha256: str) -> Extraction:
+    binary = shutil.which("claude")
     if not binary:
         raise ExtractionError("claude CLI not found on PATH")
     try:
@@ -137,13 +138,11 @@ def extract_lesson(report: Report, finding: Finding, claude_bin: str | None = No
         raise ExtractionError(f"claude CLI exited {proc.returncode}: {proc.stderr[:200]}")
     lesson, cost = parse_cli_output(proc.stdout)
     lesson = {
-        "title": str(lesson["title"]).strip(),
-        "pattern": str(lesson["pattern"]).strip(),
-        "preconditions": [str(p).strip() for p in lesson["preconditions"] if str(p).strip()],
-        "check": str(lesson["check"]).strip(),
+        **lesson,
         "severity": finding.severity,
         "source_id": source_id(report, finding),
         "source_url": finding.url or report.url,
         "report_date": report.report_date,
+        "terms_sha256": terms_sha256,
     }
     return Extraction(lesson=lesson, cost_usd=cost)

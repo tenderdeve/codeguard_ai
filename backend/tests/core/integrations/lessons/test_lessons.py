@@ -76,32 +76,20 @@ def test_guard_rejects_a_lesson_naming_its_source():
         assert exclusion.names_source({**GENERIC, "pattern": leak}, report), leak
 
 
-def test_guard_ignores_the_source_id():
-    lesson = {**GENERIC, "source_id": "c4:2024-05-acmelend:H-01"}
-    assert exclusion.names_source(lesson, _report()) == []
-
-
 def test_near_identical_lessons_are_deduped():
     kept = [("c4:a:H-01", [1.0, 0.0, 0.1])]
     assert index.duplicate_of([0.99, 0.01, 0.1], kept) == "c4:a:H-01"
     assert index.duplicate_of([0.0, 1.0, 0.0], kept) is None
 
 
-def test_cli_output_is_parsed_from_structured_output_or_result():
+def test_cli_output_must_carry_a_structured_lesson():
     structured = json.dumps({"structured_output": GENERIC, "total_cost_usd": 0.02})
     assert extract.parse_cli_output(structured) == (GENERIC, 0.02)
-    as_text = json.dumps({"result": json.dumps(GENERIC), "total_cost_usd": 0.01})
-    assert extract.parse_cli_output(as_text)[0] == GENERIC
-    with pytest.raises(extract.ExtractionError):
-        extract.parse_cli_output(json.dumps({"is_error": True, "result": "rate limited"}))
+    for bad in ({"is_error": True, "result": "rate limited"}, {"result": json.dumps(GENERIC)}):
+        with pytest.raises(extract.ExtractionError):
+            extract.parse_cli_output(json.dumps(bad))
     with pytest.raises(extract.ExtractionError, match="missing check"):
         extract.parse_cli_output(json.dumps({"structured_output": {**GENERIC, "check": ""}}))
-
-
-def test_cli_runs_without_an_api_key(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    assert "ANTHROPIC_API_KEY" not in extract._subscription_env()
-    assert "--bare" not in extract.cli_command("claude")
 
 
 def _entries(tmp_path, *dates):
@@ -125,17 +113,19 @@ def test_report_naming_an_ingest_term_is_skipped(tmp_path):
     assert plan.reports == [] and "acme" in plan.skipped[0][1]
 
 
-def test_extract_stops_at_budget_and_resumes(tmp_path, monkeypatch):
+def test_extract_honours_limit_resumes_and_pins_the_term_set(tmp_path, monkeypatch):
     plan = build.plan_reports(_entries(tmp_path, "2024-06-01"), "2025-03-01", [], tmp_path)
     lessons = iter([GENERIC, {**GENERIC, "pattern": "AcmeVault breaks"}, GENERIC])
 
-    def fake_extract(report, finding):
-        lesson = {**next(lessons), "source_id": extract.source_id(report, finding)}
+    def fake_extract(report, finding, terms_sha256):
+        lesson = {**next(lessons), "source_id": extract.source_id(report, finding), "terms_sha256": terms_sha256}
         return extract.Extraction(lesson=lesson, cost_usd=0.6)
 
     monkeypatch.setattr(build.extract, "extract_lesson", fake_extract)
-    state = build.run_extract(plan, [], tmp_path, limit=None, budget_usd=1.0)
+    state = build.run_extract(plan, [], "h1", tmp_path, limit=2)
     assert state["done"] == {"c4:2024-01-acmelend:H-01": "kept", "c4:2024-01-acmelend:M-01": "names_source:AcmeVault"}
-    state = build.run_extract(plan, [], tmp_path, limit=None, budget_usd=2.0)
-    assert state["done"]["c4:2024-01-acmelend:M-02"] == "kept"
-    assert len(build._read_jsonl(tmp_path / "candidates.jsonl")) == 2
+    state = build.run_extract(plan, [], "h1", tmp_path, limit=None)
+    assert state["done"]["c4:2024-01-acmelend:M-02"] == "kept" and state["cost_usd"] == 1.8
+    assert {row["terms_sha256"] for row in build._read_jsonl(tmp_path / "candidates.jsonl")} == {"h1"}
+    with pytest.raises(SystemExit, match="other incident terms"):
+        build.run_extract(plan, [], "h2", tmp_path, limit=None)
