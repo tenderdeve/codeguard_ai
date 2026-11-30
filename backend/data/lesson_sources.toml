@@ -1,0 +1,254 @@
+# Code4rena reports for the audit-lessons corpus (scripts/build_audit_lessons.py).
+# url is pinned to the findings-repo commit that last touched report.md;
+# report_date is the report front-matter date. Entries on or after cutoff are refused.
+cutoff = "2025-03-01"
+
+[[reports]]
+contest = "2023-09-asymmetry"
+url = "https://raw.githubusercontent.com/code-423n4/2023-09-asymmetry-findings/9ecac9cca9082f3245554e7f4f9d81f7b59a7037/report.md"
+report_date = "2024-02-06"
+
+[[reports]]
+contest = "2023-09-centrifuge"
+url = "https://raw.githubusercontent.com/code-423n4/2023-09-centrifuge-findings/1471e55def593342a1bb70ff0686e2a3add6a68e/report.md"
+report_date = "2023-10-11"
+
+[[reports]]
+contest = "2023-09-maia"
+url = "https://raw.githubusercontent.com/code-423n4/2023-09-maia-findings/b3043c4d52ead935f236e4ea5c4d40110d1b0468/report.md"
+report_date = "2023-11-29"
+
+[[reports]]
+contest = "2023-09-venus"
+url = "https://raw.githubusercontent.com/code-423n4/2023-09-venus-findings/090fc6fd021a2102062a56f0bfee1ffc16ac33e7/report.md"
+report_date = "2023-11-29"
+
+[[reports]]
+contest = "2023-10-brahma"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-brahma-findings/de5a3ec88b2456b101673fb7deb85d623edee3fd/report.md"
+report_date = "2023-11-21"
+
+[[reports]]
+contest = "2023-10-ethena"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-ethena-findings/2a469106ad38b7aa1fb82bab924646ea25a543fb/report.md"
+report_date = "2023-12-21"
+
+[[reports]]
+contest = "2023-10-nextgen"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-nextgen-findings/82fa8b4831930d45bf46aac14794b0db3df8371c/report.md"
+report_date = "2024-01-08"
+
+[[reports]]
+contest = "2023-10-opendollar"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-opendollar-findings/988685b819dfa9440f84f7712eda46005a02ea11/report.md"
+report_date = "2023-12-20"
+
+[[reports]]
+contest = "2023-10-party"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-party-findings/4a15729818f05498040f50515837ffc4657d833a/report.md"
+report_date = "2024-01-10"
+
+[[reports]]
+contest = "2023-10-wildcat"
+url = "https://raw.githubusercontent.com/code-423n4/2023-10-wildcat-findings/0d8afef82271eb3a4042def79527c3dcd330c0df/report.md"
+report_date = "2023-12-11"
+
+[[reports]]
+contest = "2023-11-betafinance"
+url = "https://raw.githubusercontent.com/code-423n4/2023-11-betafinance-findings/84fefe2366e6b801840f7f37b1a29e39fa58b77e/report.md"
+report_date = "2023-12-06"
+
+[[reports]]
+contest = "2023-11-kelp"
+url = "https://raw.githubusercontent.com/code-423n4/2023-11-kelp-findings/3943085368e579ef5be62cb85c2ca468a6bea209/report.md"
+report_date = "2023-12-11"
+
+[[reports]]
+contest = "2023-12-ethereumcreditguild"
+url = "https://raw.githubusercontent.com/code-423n4/2023-12-ethereumcreditguild-findings/dd2ecb8b79c5bb4a4e57f2399b6e300e57737ea1/report.md"
+report_date = "2024-02-22"
+
+[[reports]]
+contest = "2023-12-initcapital"
+url = "https://raw.githubusercontent.com/code-423n4/2023-12-initcapital-findings/7d0603210e01285686bcefc13c99d1db38bc8cd2/report.md"
+report_date = "2024-01-16"
+
+[[reports]]
+contest = "2023-12-particle"
+url = "https://raw.githubusercontent.com/code-423n4/2023-12-particle-findings/acf0c9166916dfd55784a7fd7c3f6d7627f56a8e/report.md"
+report_date = "2024-01-26"
+
+[[reports]]
+contest = "2023-12-revolutionprotocol"
+url = "https://raw.githubusercontent.com/code-423n4/2023-12-revolutionprotocol-findings/00828dd4277f4947e561ee16a6fce0da3e4444c2/report.md"
+report_date = "2024-02-08"
+
+[[reports]]
+contest = "2024-01-canto"
+url = "https://raw.githubusercontent.com/code-423n4/2024-01-canto-findings/3994274db27810e994c36cb60e00ec1e5a31b43c/report.md"
+report_date = "2024-02-07"
+
+[[reports]]
+contest = "2024-01-curves"
+url = "https://raw.githubusercontent.com/code-423n4/2024-01-curves-findings/1ff93c9d575d4f13800aca433e024f9f2cbd90c5/report.md"
+report_date = "2024-07-19"
+
+[[reports]]
+contest = "2024-01-opus"
+url = "https://raw.githubusercontent.com/code-423n4/2024-01-opus-findings/1447b4c01eebc89c420d4f97bcd7624615b1114d/report.md"
+report_date = "2024-03-08"
+
+[[reports]]
+contest = "2024-01-renft"
+url = "https://raw.githubusercontent.com/code-423n4/2024-01-renft-findings/273c1d163a81a8b5cd09c08dbcbea9d3d849c37e/report.md"
+report_date = "2024-03-20"
+
+[[reports]]
+contest = "2024-01-salty"
+url = "https://raw.githubusercontent.com/code-423n4/2024-01-salty-findings/124cf3d332c1d74705c294ee1827ed4afb4971ef/report.md"
+report_date = "2024-04-19"
+
+[[reports]]
+contest = "2024-02-ai-arena"
+url = "https://raw.githubusercontent.com/code-423n4/2024-02-ai-arena-findings/9d1b25a8f287d6f0372121db62cbb7fecb996632/report.md"
+report_date = "2024-05-14"
+
+[[reports]]
+contest = "2024-02-spectra"
+url = "https://raw.githubusercontent.com/code-423n4/2024-02-spectra-findings/9b0f4a58cb8da1372ff68cce6e36d7c532d50bd2/report.md"
+report_date = "2024-04-05"
+
+[[reports]]
+contest = "2024-02-thruster"
+url = "https://raw.githubusercontent.com/code-423n4/2024-02-thruster-findings/7b051afebbfe25bc239a3240e903081d0fe34097/report.md"
+report_date = "2024-03-28"
+
+[[reports]]
+contest = "2024-02-wise-lending"
+url = "https://raw.githubusercontent.com/code-423n4/2024-02-wise-lending-findings/eb30b162e6bee0a878f7e3a14c5d062144215ac1/report.md"
+report_date = "2024-05-03"
+
+[[reports]]
+contest = "2024-03-abracadabra-money"
+url = "https://raw.githubusercontent.com/code-423n4/2024-03-abracadabra-money-findings/061ab30b503cdf79300725fd822fbafe2a147d4f/report.md"
+report_date = "2024-05-03"
+
+[[reports]]
+contest = "2024-03-dittoeth"
+url = "https://raw.githubusercontent.com/code-423n4/2024-03-dittoeth-findings/fb91efbbcd00fc16f39ed9b01e277c3944944acb/report.md"
+report_date = "2024-06-25"
+
+[[reports]]
+contest = "2024-03-neobase"
+url = "https://raw.githubusercontent.com/code-423n4/2024-03-neobase-findings/978da184ef3ebf60f7fe8f7144510465070549da/report.md"
+report_date = "2024-04-26"
+
+[[reports]]
+contest = "2024-03-ondo-finance"
+url = "https://raw.githubusercontent.com/code-423n4/2024-03-ondo-finance-findings/4cad6b92dc55972bacba3668f31f14f43ef40972/report.md"
+report_date = "2024-04-24"
+
+[[reports]]
+contest = "2024-03-pooltogether"
+url = "https://raw.githubusercontent.com/code-423n4/2024-03-pooltogether-findings/87f1b837fc3af84b32433b3d82538694b490b9f9/report.md"
+report_date = "2024-04-04"
+
+[[reports]]
+contest = "2024-04-dyad"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-dyad-findings/8769dbdd7b34d16fd7262726caef6a3d14aa673b/report.md"
+report_date = "2024-06-17"
+
+[[reports]]
+contest = "2024-04-gondi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-gondi-findings/25665cc3b6e095e2a547caf253cd3e0585a78b41/report.md"
+report_date = "2024-07-25"
+
+[[reports]]
+contest = "2024-04-lavarage"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-lavarage-findings/108abd5f603cd995f908fec36868fe5812e30046/report.md"
+report_date = "2024-05-29"
+
+[[reports]]
+contest = "2024-04-noya"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-noya-findings/302b72fd9a7cbfec7cf3e5b2e5a84d94d3b72e94/report.md"
+report_date = "2025-02-17"
+
+[[reports]]
+contest = "2024-04-panoptic"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-panoptic-findings/d9124b2677670e586c8c9142a33088d98f34eff5/report.md"
+report_date = "2024-06-24"
+
+[[reports]]
+contest = "2024-04-renzo"
+url = "https://raw.githubusercontent.com/code-423n4/2024-04-renzo-findings/b4206cef724c8b518073b896bb4d2a8bf219feca/report.md"
+report_date = "2024-06-07"
+
+[[reports]]
+contest = "2024-05-bakerfi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-05-bakerfi-findings/30e7003f6fc084da282f699e9fd3599199435339/report.md"
+report_date = "2024-06-24"
+
+[[reports]]
+contest = "2024-05-munchables"
+url = "https://raw.githubusercontent.com/code-423n4/2024-05-munchables-findings/788b270a90933d9545eee70d5ca682622409ba10/report.md"
+report_date = "2024-06-21"
+
+[[reports]]
+contest = "2024-05-predy"
+url = "https://raw.githubusercontent.com/code-423n4/2024-05-predy-findings/766659221c5d4b5f5477106adc79cabc78d999b4/report.md"
+report_date = "2024-07-16"
+
+[[reports]]
+contest = "2024-06-krystal-defi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-06-krystal-defi-findings/2381dc9358d7249b48a1375887cd2c6e54d2b162/report.md"
+report_date = "2024-07-12"
+
+[[reports]]
+contest = "2024-07-benddao"
+url = "https://raw.githubusercontent.com/code-423n4/2024-07-benddao-findings/892e7d324d338e9ff1a5485b50e0dd259440f6b0/report.md"
+report_date = "2024-09-03"
+
+[[reports]]
+contest = "2024-07-karak"
+url = "https://raw.githubusercontent.com/code-423n4/2024-07-karak-findings/bc1098e79301a0edcdab949405e12924d53c12c5/report.md"
+report_date = "2024-10-07"
+
+[[reports]]
+contest = "2024-07-loopfi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-07-loopfi-findings/2eaf0aa6b0ae2c593f8897c23f63cabe571972e1/report.md"
+report_date = "2025-02-17"
+
+[[reports]]
+contest = "2024-07-traitforge"
+url = "https://raw.githubusercontent.com/code-423n4/2024-07-traitforge-findings/9ba19232f71a1d1d07e52b604b244c8660f0db0d/report.md"
+report_date = "2024-09-13"
+
+[[reports]]
+contest = "2024-08-basin"
+url = "https://raw.githubusercontent.com/code-423n4/2024-08-basin-findings/e492f98f24f26b514578b45610fcbb6e195649d2/report.md"
+report_date = "2024-09-11"
+
+[[reports]]
+contest = "2024-08-phi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-08-phi-findings/0c473d9115cd5a1e90ed5beb49d363c9e2fee9f0/report.md"
+report_date = "2024-10-07"
+
+[[reports]]
+contest = "2024-08-wildcat"
+url = "https://raw.githubusercontent.com/code-423n4/2024-08-wildcat-findings/dc0352696795b2cb37e1712199b4a809e1b92646/report.md"
+report_date = "2024-10-24"
+
+[[reports]]
+contest = "2024-09-fenix-finance"
+url = "https://raw.githubusercontent.com/code-423n4/2024-09-fenix-finance-findings/563f7d73f9aa6efc90c9a8c8573567acf9ccf454/report.md"
+report_date = "2024-10-11"
+
+[[reports]]
+contest = "2024-10-kleidi"
+url = "https://raw.githubusercontent.com/code-423n4/2024-10-kleidi-findings/bbb702a3e1c601e8ffb3b16170353f4130ed4cf0/report.md"
+report_date = "2024-11-20"
+
+[[reports]]
+contest = "2024-10-ramses-exchange"
+url = "https://raw.githubusercontent.com/code-423n4/2024-10-ramses-exchange-findings/e73eb49ed81b070c66da84e47cb62b75c9ad1350/report.md"
+report_date = "2024-12-03"
