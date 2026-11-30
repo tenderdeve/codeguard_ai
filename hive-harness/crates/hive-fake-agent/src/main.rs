@@ -33,9 +33,11 @@
 //!
 //! With `HIVE_FAKE_SCRIPT=<file>` a prompt that is not itself a JSON script is
 //! matched against the rules in that file, a JSON array of
-//! `{"match": <substring>, "times": <n>?, "script": <op>}`. The first rule whose
-//! `match` occurs in the prompt and has uses left supplies the script; no match
-//! echoes the prompt. A `room` op with a `text` field replies with that text
+//! `{"match": <substring>, "times": <n>?, "marker": <file>?, "script": <op>}`.
+//! The first rule whose `match` occurs in the prompt and has uses left supplies
+//! the script; no match echoes the prompt. A rule with `marker` is used only
+//! while that file is missing and creates it, so it fires once across agent
+//! processes. A `room` op with a `text` field replies with that text
 //! instead of the tool results.
 
 use std::cell::RefCell;
@@ -64,6 +66,7 @@ struct State {
 struct Rule {
     needle: String,
     left: Option<u64>,
+    marker: Option<std::path::PathBuf>,
     script: Value,
 }
 
@@ -82,6 +85,10 @@ fn load_rules() -> Vec<Rule> {
                 .unwrap_or("")
                 .to_string(),
             left: rule.get("times").and_then(Value::as_u64),
+            marker: rule
+                .get("marker")
+                .and_then(Value::as_str)
+                .map(std::path::PathBuf::from),
             script: rule.get("script").cloned().unwrap_or(Value::Null),
         })
         .collect()
@@ -89,12 +96,16 @@ fn load_rules() -> Vec<Rule> {
 
 fn scripted(state: &Shared, text: &str) -> Option<Value> {
     let mut s = state.borrow_mut();
-    let rule = s
-        .rules
-        .iter_mut()
-        .find(|r| text.contains(&r.needle) && r.left != Some(0))?;
+    let rule = s.rules.iter_mut().find(|r| {
+        text.contains(&r.needle)
+            && r.left != Some(0)
+            && r.marker.as_ref().is_none_or(|m| !m.exists())
+    })?;
     if let Some(left) = rule.left.as_mut() {
         *left -= 1;
+    }
+    if let Some(marker) = &rule.marker {
+        let _ = std::fs::write(marker, "");
     }
     Some(rule.script.clone())
 }
