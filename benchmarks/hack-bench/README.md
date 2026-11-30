@@ -232,9 +232,11 @@ target's own docs and replies with a numbered brief of what the system promises
 (`P1..Pn`, each anchored `path:line`), captured as the `intent` var. The blind
 prompt renders it above the facet, and each reviewer adds a `## PROMISES` section to
 its notes marking every promise `HOLDS`, `BROKEN -> <seat>-F<k>` or `NOT REACHED`.
-`run.json.intent` holds the brief's `chars` and `promises`, the reviewers' `marks`
+`run.json.intent` holds the brief's `chars` and `promises` (`failed` when the capture
+is not text or has no `P<n>` line), the reviewers' `marks` on the brief's promises
 (holds / broken / not_reached, last mark per seat and promise), `broken_with_finding`
-and `seats_marking`; SCORE.md prints it as an `intent:` line. The authored `intent`
+(BROKEN marks naming the same seat's FOUND label) and `seats_marking`; SCORE.md prints
+it as an `intent:` line. The authored `intent`
 and `blind` prompt text is scanned by preflight like the rest of the playbook; the
 generated brief is not, because it is model output written from the blind export.
 

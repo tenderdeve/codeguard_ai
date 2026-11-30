@@ -452,36 +452,43 @@ def judging_line(s: dict) -> str:
 
 
 PROMISE = re.compile(r"^[^\w\n]*(P\d+)\b", re.MULTILINE)
-PROMISE_MARK = re.compile(r"^[^\w\n]*(P\d+)[^\w\n]+(HOLDS|BROKEN|NOT REACHED)(.*)$", re.MULTILINE)
-FINDING_REF = re.compile(r"-F\d+")
+PROMISE_MARK = re.compile(r"^[^\w\n]*(P\d+)[^\w\n]+(HOLDS|BROKEN|NOT\s+REACHED)(.*)$",
+                          re.MULTILINE | re.IGNORECASE)
+FINDING_LABEL = re.compile(r"[\w-]+-F\d+")
 
 
 def intent_summary(hive_dir: Path, rows: list[dict], reviewers: set[str]) -> dict:
     """The lead's promises brief from the last checkpoint holding it, and each
-    reviewer's last mark per promise in the room."""
-    brief = ""
+    reviewer's last mark per promise in the brief; a brief with no P<n> line failed."""
+    value = None
     for path in sorted((hive_dir / "state").glob("*.json"), reverse=True):
         value = (json.loads(path.read_text()).get("outputs") or {}).get("intent")
         if value is not None:
-            brief = value if isinstance(value, str) else json.dumps(value)
             break
+    brief = value if isinstance(value, str) else ""
+    promises = set(PROMISE.findall(brief))
+    posts = [r for r in rows if r.get("kind") == "post" and r.get("seat") in reviewers]
+    found = {(r["seat"], r.get("target")) for r in posts if "## FOUND" in (r.get("body") or "")}
     marks: dict[tuple[str, str], tuple[str, str]] = {}
-    for r in rows:
-        if r.get("kind") == "post" and r.get("seat") in reviewers:
-            for m in PROMISE_MARK.finditer(r.get("body") or ""):
-                marks[(r["seat"], m[1])] = (m[2], m[3])
+    for r in posts:
+        for m in PROMISE_MARK.finditer(r.get("body") or ""):
+            if m[1] in promises:
+                marks[(r["seat"], m[1])] = (" ".join(m[2].upper().split()), m[3])
     verdicts = [v for v, _ in marks.values()]
     summary = {
         "chars": len(brief),
-        "promises": len(set(PROMISE.findall(brief))),
+        "promises": len(promises),
+        "failed": not promises,
         "marks": {"holds": verdicts.count("HOLDS"), "broken": verdicts.count("BROKEN"),
                   "not_reached": verdicts.count("NOT REACHED")},
-        "broken_with_finding": sum(v == "BROKEN" and bool(FINDING_REF.search(rest))
-                                   for v, rest in marks.values()),
+        "broken_with_finding": sum(
+            v == "BROKEN" and any((seat, label) in found for label in FINDING_LABEL.findall(rest))
+            for (seat, _), (v, rest) in marks.items()),
         "seats_marking": sorted({seat for seat, _ in marks}),
     }
     m = summary["marks"]
     summary["line"] = (
+        f"{'capture FAILED; ' if summary['failed'] else ''}"
         f"{summary['promises']} promises ({summary['chars']} chars); marked by "
         f"{len(summary['seats_marking'])} seats: holds {m['holds']}, broken {m['broken']} "
         f"({summary['broken_with_finding']} with a finding), not reached {m['not_reached']}"

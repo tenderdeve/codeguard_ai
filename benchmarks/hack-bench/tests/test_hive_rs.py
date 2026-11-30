@@ -1118,31 +1118,35 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     score = (run_dir / "SCORE.md").read_text()
     assert "\njudging: objections 3" in score
     assert "quote_exists failed 2; no checked quote 1;" in score
-    assert "\nintent: 0 promises (0 chars); marked by 0 seats" in score
+    assert "\nintent: capture FAILED; 0 promises (0 chars); marked by 0 seats" in score
 
 
 def test_intent_summary_reads_the_captured_brief_and_the_reviewer_marks(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
-    brief = "Actors\nP1 Only the owner sets the cap. src/A.sol:3\n- P2 Deposits mint. src/A.sol:9\nP2 again"
+    brief = "Actors\nP1 Only the owner sets the cap. src/A.sol:3\n- P2 Deposits mint. src/A.sol:9"
     (state / "00-start.json").write_text(json.dumps({"outputs": {}}))
     (state / "01-intent.json").write_text(json.dumps({"outputs": {"intent": brief}}))
     (state / "02-blind.json").write_text(json.dumps({"outputs": {"intent": brief, "x": 1}}))
     rows = [
+        {"seat": "math", "kind": "post", "target": "math-F1", "body": "## FOUND\nx"},
         {"seat": "math", "kind": "post", "body": "## PROMISES\nP1 HOLDS src/A.sol:3 `cap`\n"
-                                                "- P2 BROKEN -> math-F1"},
-        {"seat": "users", "kind": "post", "body": "P1 NOT REACHED\nP2 BROKEN"},
-        {"seat": "users", "kind": "post", "body": "P1 HOLDS src/A.sol:3 `cap`"},
+                                                "- P2 BROKEN -> math-F1\nP9 BROKEN -> math-F1"},
+        {"seat": "users", "kind": "post", "body": "P1 not  reached\nP2 broken -> users-F4"},
+        {"seat": "integrations", "kind": "post", "body": "P1 NOT REACHED"},
         {"seat": "prover", "kind": "post", "body": "P1 BROKEN -> prover-F1"},
         {"seat": "math", "kind": "object", "body": "P2 HOLDS"},
     ]
-    s = hive_rs.intent_summary(tmp_path, rows, {"math", "users"})
+    s = hive_rs.intent_summary(tmp_path, rows, {"math", "users", "integrations"})
     assert {k: v for k, v in s.items() if k != "line"} == {
-        "chars": len(brief), "promises": 2,
-        "marks": {"holds": 2, "broken": 2, "not_reached": 0},
-        "broken_with_finding": 1, "seats_marking": ["math", "users"]}
-    (state / "02-blind.json").write_text(json.dumps({"outputs": {"intent": {"P1": "x"}}}))
-    assert hive_rs.intent_summary(tmp_path, [], set())["chars"] == len('{"P1": "x"}')
+        "chars": len(brief), "promises": 2, "failed": False,
+        "marks": {"holds": 1, "broken": 2, "not_reached": 2},
+        "broken_with_finding": 1, "seats_marking": ["integrations", "math", "users"]}
+    for capture in ("no numbered lines", {"P1": "x"}):
+        (state / "02-blind.json").write_text(json.dumps({"outputs": {"intent": capture}}))
+        s = hive_rs.intent_summary(tmp_path, rows, {"math"})
+        assert s["failed"] and s["promises"] == 0 and s["marks"]["broken"] == 0
+        assert s["line"].startswith("capture FAILED; ")
 
 
 def test_arm_a_run_gets_no_judging_summary_even_with_history(tmp_path):
