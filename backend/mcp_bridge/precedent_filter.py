@@ -13,8 +13,18 @@ from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any
 
-IDENTITY_FIELDS = ("external_id", "hack_id", "name", "source_url")
-TEXT_FIELDS = ("one_liner", "summary", "root_cause", "attack_steps", "affected_invariants")
+IDENTITY_FIELDS = ("external_id", "hack_id", "name", "source_url", "source_id")
+TEXT_FIELDS = (
+    "one_liner",
+    "summary",
+    "root_cause",
+    "attack_steps",
+    "affected_invariants",
+    "title",
+    "pattern",
+    "preconditions",
+    "check",
+)
 
 
 @lru_cache(maxsize=256)

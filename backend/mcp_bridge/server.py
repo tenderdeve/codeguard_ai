@@ -71,6 +71,7 @@ PRECEDENT_TIMEOUT_SECS = 20
 
 # AUDIT_MCP_EXCLUDE="audits/,disclosures/,*.pdf"   repo paths withheld from seats
 # AUDIT_PRECEDENT_EXCLUDE="resupply,2025-06-resupplyfi"  precedents withheld (see precedent_filter)
+# AUDIT_LESSON_BLOCK="sherlock,hack-bench"   further terms withheld from recall_lessons
 # "dir/" withholds that directory at any depth; other patterns are fnmatch globs
 # tested against the repo-relative path and the bare file name.
 
@@ -352,10 +353,12 @@ def tool_read_file(args: dict[str, Any]) -> str:
 
 
 _ANCHOR_HELP = (
-    "match_historical_exploits needs `anchor`: the code site you read and suspect, as "
+    "{tool} needs `anchor`: the code site you read and suspect, as "
     "Contract.function (e.g. Vault.withdraw) or path:function (e.g. src/Vault.sol:withdraw). "
-    "Precedents are leads for a specific function, not a lookup by protocol name."
+    "Results are leads for a specific function, not a lookup by protocol name."
 )
+LESSONS_TOP_K_MAX = 5
+LESSONS_MAX_OUTPUT_CHARS = 2_000
 _SPECIAL_FUNCTIONS = {"constructor", "fallback", "receive"}
 
 
@@ -373,17 +376,18 @@ def _anchor_sources(container: str) -> list[str]:
     return [text for _path, text in _solidity_sources() if declares.search(text)]
 
 
-def _check_anchor(anchor: str) -> None:
-    """Refuse a precedent lookup that does not name a function in the audited code."""
+def _check_anchor(anchor: str, tool: str = "match_historical_exploits") -> str:
+    """The anchored function name; refuses a lookup that names no function in the audited code."""
     container, _, function = anchor.rpartition(":" if ":" in anchor else ".")
     container, function = container.strip(), function.strip()
     if not container or not re.fullmatch(r"[A-Za-z_]\w*", function):
-        raise ToolError(_ANCHOR_HELP)
+        raise ToolError(_ANCHOR_HELP.format(tool=tool))
     if not any(_defines_function(text, function) for text in _anchor_sources(container)):
         raise ToolError(
             f"Anchor {anchor!r} is not a function in the audited sources. Read the code "
             "first (list_contracts, read_file) and anchor the lookup on a function you read."
         )
+    return function
 
 
 def _drop_withheld(matches: list[dict[str, Any]], withheld: list[str]) -> list[dict[str, Any]]:
@@ -403,6 +407,20 @@ def _drop_withheld(matches: list[dict[str, Any]], withheld: list[str]) -> list[d
             flush=True,
         )
     return kept
+
+
+def _post_service(url: str, payload: dict[str, Any]) -> dict[str, Any]:
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "X-Claim-Secret": PRECEDENT_SERVICE_SECRET,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=PRECEDENT_TIMEOUT_SECS) as resp:
+        return json.loads(resp.read().decode("utf-8"))
 
 
 def tool_match_historical_exploits(args: dict[str, Any]) -> str:
@@ -440,18 +458,8 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     if withheld:
         payload["exclude_external_ids"] = withheld
 
-    req = urllib.request.Request(
-        PRECEDENT_SERVICE_URL,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "X-Claim-Secret": PRECEDENT_SERVICE_SECRET,
-        },
-        method="POST",
-    )
     try:
-        with urllib.request.urlopen(req, timeout=PRECEDENT_TIMEOUT_SECS) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
+        body = _post_service(PRECEDENT_SERVICE_URL, payload)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         return (
             "Precedent corpus unavailable "
@@ -492,6 +500,52 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     if len(out) > MAX_OUTPUT_CHARS:
         out = out[:MAX_OUTPUT_CHARS] + "\n... [truncated]"
     return out
+
+
+def _lessons_url() -> str:
+    return PRECEDENT_SERVICE_URL.rsplit("/", 1)[0] + "/lessons"
+
+
+def _format_lessons(lessons: list[dict[str, Any]]) -> str:
+    blocks = []
+    for i, lesson in enumerate(lessons, 1):
+        blocks.append(
+            f"{i}. {lesson.get('title') or 'Untitled'} [{lesson.get('source_id') or '?'}]\n"
+            f"   Pattern: {lesson.get('pattern') or ''}\n"
+            f"   Check: {lesson.get('check') or ''}"
+        )
+    out = "\n".join(blocks)
+    if len(out) > LESSONS_MAX_OUTPUT_CHARS:
+        out = out[: LESSONS_MAX_OUTPUT_CHARS - 16] + "\n... [truncated]"
+    return out
+
+
+def tool_recall_lessons(args: dict[str, Any]) -> str:
+    """Generic audit lessons that fit the property being checked on one function."""
+    function = _check_anchor((args.get("anchor") or "").strip(), tool="recall_lessons")
+    focus = (args.get("focus") or "").strip()
+    if not focus:
+        raise ToolError("Pass `focus`: the property you are checking on the anchored function.")
+    top_k = max(1, min(int(args.get("top_k") or 3), LESSONS_TOP_K_MAX))
+    blocked = sorted(set(_csv_env("AUDIT_PRECEDENT_EXCLUDE")) | set(_csv_env("AUDIT_LESSON_BLOCK")))
+    try:
+        body = _post_service(
+            _lessons_url(), {"query": f"{function}: {focus}", "top_k": top_k + LESSONS_TOP_K_MAX}
+        )
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+        print(f"[audit-mcp] lessons unavailable ({type(exc).__name__})", flush=True)
+        return "Lessons corpus unavailable. Proceed with code review; lessons are advisory."
+    lessons = body.get("lessons") or []
+    kept = [lesson for lesson in lessons if not precedent_filter.withheld_by(lesson, blocked)]
+    shown = kept[:top_k]
+    print(
+        f"[audit-mcp] lessons shown {len(shown)} withheld {len(lessons) - len(kept)}; "
+        f"returned: {', '.join(str(x.get('source_id') or '?') for x in shown) or 'none'}",
+        flush=True,
+    )
+    if not shown:
+        return "No lessons matched. Say 'lessons: none fit' and continue."
+    return _format_lessons(shown)
 
 
 def tool_forge_build(_args: dict[str, Any]) -> str:
@@ -1127,6 +1181,25 @@ TOOLS: list[dict[str, Any]] = [
             },
         },
         "handler": tool_match_historical_exploits,
+    },
+    {
+        "name": "recall_lessons",
+        "description": (
+            "Recall generic audit lessons (vulnerability shapes from past audits, each with "
+            "what to check) that fit the property you are checking on one function. Call it "
+            "anchored on a function you read, before posting a claim on it. A lesson is a "
+            "checklist prompt, never evidence. Advisory — proceeds if the corpus is down."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "required": ["anchor", "focus"],
+            "properties": {
+                "anchor": {"type": "string", "description": "REQUIRED. The function you read, as Contract.function or path:function. Calls without a function that exists in the audited code are refused."},
+                "focus": {"type": "string", "description": "REQUIRED. The property you are checking, e.g. 'share price cannot be inflated by a direct transfer before the first deposit'."},
+                "top_k": {"type": "integer", "description": f"Max lessons (default 3, max {LESSONS_TOP_K_MAX})."},
+            },
+        },
+        "handler": tool_recall_lessons,
     },
     {
         "name": "forge_build",
