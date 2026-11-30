@@ -171,6 +171,15 @@ fn fatal(err: &AcpError) -> bool {
 #[derive(Debug, Default)]
 struct Turn {
     text: String,
+    /// The turn timed out or the seat died.
+    lost: bool,
+}
+
+/// What became of a template seat's row.
+#[derive(Debug, Default)]
+struct ItemState {
+    lost: bool,
+    reruns: u32,
 }
 
 /// The current ledger: its spec, its entries and the file it is kept in.
@@ -211,6 +220,8 @@ struct Episode<'a> {
     vars: Mutex<BTreeMap<String, Value>>,
     ledger: Mutex<Option<LedgerState>>,
     report: Mutex<Option<(String, PathBuf, String)>>,
+    /// Template seats by name.
+    items: Mutex<BTreeMap<String, ItemState>>,
     /// Variables whose values are secrets once rendered into `mcp`/`env`.
     secret_roots: BTreeSet<String>,
     /// The variables before any phase ran; checkpoints keep what differs.
@@ -587,6 +598,7 @@ async fn start(
         vars: Mutex::new(vars),
         ledger: Mutex::new(ledger),
         report: Mutex::new(report),
+        items: Mutex::new(BTreeMap::new()),
         secret_roots,
         initial,
         salt,
@@ -742,7 +754,7 @@ impl Episode<'_> {
 
     async fn open_all(&self) -> Result<(), String> {
         let results =
-            futures::future::join_all(self.slots.values().map(|slot| self.open(slot))).await;
+            futures::future::join_all(self.slots.values().map(|slot| self.open(slot, true))).await;
         let failed: Vec<String> = results.into_iter().filter_map(Result::err).collect();
         if failed.is_empty() {
             Ok(())
@@ -751,10 +763,12 @@ impl Episode<'_> {
         }
     }
 
-    async fn open(&self, slot: &Slot) -> Result<(), String> {
+    /// Starts the seat's agent and session; with `load`, a resumed run's
+    /// stored session is loaded when the agent can.
+    async fn open(&self, slot: &Slot, load: bool) -> Result<(), String> {
         let mut launch = slot.seat.clone();
-        let secrets =
-            launch.render_launch(&self.seat_ctx(&launch.name, &[], None), &self.secret_roots);
+        let roots = launch.launch_roots(&self.secret_roots);
+        let secrets = launch.render_launch(&self.seat_ctx(&launch.name, &[], None), &roots);
         self.tel.add_secrets(&secrets);
         let s = &launch;
         let run = &self.pb.defaults.run;
@@ -787,10 +801,8 @@ impl Episode<'_> {
             _ => Map::new(),
         };
         let mut prompt_card = None;
-        if let Some(card) = &s.card {
-            let text = card
-                .read()
-                .map_err(|e| format!("{}: cannot read card: {e}", s.name))?;
+        if let Some(text) = s.card_text() {
+            let text = text.map_err(|e| format!("{}: cannot read card: {e}", s.name))?;
             match s.card_mode {
                 CardMode::Prompt => prompt_card = Some(text),
                 CardMode::System => {
@@ -817,7 +829,7 @@ impl Episode<'_> {
         };
         let mut seat = Seat::spawn(config).await.map_err(|e| e.to_string())?;
         let mut loaded = false;
-        if let Some(id) = self.sessions.get(&s.name)
+        if let Some(id) = self.sessions.get(&s.name).filter(|_| load)
             && seat.can_load_session()
         {
             match seat.load_session(id, options.clone()).await {
@@ -971,11 +983,13 @@ impl Episode<'_> {
         }
 
         let mut dead = false;
+        let mut timed_out = false;
         let outcome: Option<TurnResult> = match result {
             Ok(r) => Some(r),
             Err(AcpError::Timeout {
                 cancelled, partial, ..
             }) => {
+                timed_out = true;
                 lock(&slot.stats).timeouts += 1;
                 self.tel.event(
                     phase,
@@ -1092,11 +1106,100 @@ impl Episode<'_> {
                 seat.close().await;
             }
             lock(&slot.stats).alive = false;
+            if slot.seat.item.is_some() {
+                lock(&self.items).entry(name.to_string()).or_default().lost = true;
+            }
         }
         // Where the room stood when the turn began: posts other seats made
         // while it ran stay unread.
         slot.cursor.store(before as u64, Ordering::SeqCst);
-        Turn { text: reply }
+        Turn {
+            text: reply,
+            lost: dead || timed_out,
+        }
+    }
+
+    /// `count` turns for `name` in a row, turn `i` sending `text(i)`. A
+    /// template seat that times out or dies gets a fresh session and the
+    /// same turns once more; lost again, its item is marked lost. Returns
+    /// the replies of the last attempt.
+    async fn seat_turns(
+        &self,
+        phase: &str,
+        name: &str,
+        count: usize,
+        text: impl Fn(usize) -> String,
+    ) -> Vec<String> {
+        let item = self.slot(name).seat.item.is_some();
+        let mut rerun = false;
+        loop {
+            let mut replies = Vec::with_capacity(count);
+            let mut lost = false;
+            for i in 0..count {
+                let turn = self.turn(phase, name, &text(i)).await;
+                lost |= turn.lost;
+                replies.push(turn.text);
+                if item && lost {
+                    break;
+                }
+            }
+            if !(item && lost) {
+                return replies;
+            }
+            if rerun || !self.rerun(phase, name).await {
+                self.item_lost(phase, name);
+                return replies;
+            }
+            rerun = true;
+        }
+    }
+
+    /// Replaces `name`'s agent with a fresh one; false when it cannot start.
+    async fn rerun(&self, phase: &str, name: &str) -> bool {
+        let slot = self.slot(name);
+        if let Some(seat) = slot.conn.lock().await.take() {
+            seat.cancel().await;
+            seat.close().await;
+        }
+        {
+            let mut stats = lock(&slot.stats);
+            stats.cost_base = stats.cost_usd;
+            stats.alive = false;
+        }
+        {
+            let mut items = lock(&self.items);
+            let state = items.entry(name.to_string()).or_default();
+            state.lost = false;
+            state.reruns += 1;
+        }
+        self.tel
+            .event(phase, Some(name), "seat_rerun", self.item_fields(name));
+        match self.open(slot, false).await {
+            Ok(()) => true,
+            Err(error) => {
+                self.tel.event(
+                    phase,
+                    Some(name),
+                    "seat_open_failed",
+                    json!({"error": error}),
+                );
+                false
+            }
+        }
+    }
+
+    fn item_lost(&self, phase: &str, name: &str) {
+        lock(&self.items).entry(name.to_string()).or_default().lost = true;
+        self.tel
+            .event(phase, Some(name), "item_lost", self.item_fields(name));
+        self.write_run_json(StopReason::Running, None, None);
+    }
+
+    fn item_fields(&self, name: &str) -> Value {
+        match &self.slot(name).seat.item {
+            Some(item) => json!({"from": item.from, "index": item.index, "key": item.key}),
+            None => Value::Null,
+        }
     }
 
     // ---- templates ----
@@ -1104,12 +1207,7 @@ impl Episode<'_> {
     /// Globals, then the seat's built-ins and own variables, then `extra`.
     fn seat_ctx(&self, name: &str, peers: &[String], extra: Option<Map<String, Value>>) -> Context {
         let slot = self.slot(name);
-        let mut seat_vars: BTreeMap<String, Value> = slot
-            .seat
-            .vars
-            .iter()
-            .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-            .collect();
+        let mut seat_vars = slot.seat.var_layer();
         let model = lock(&slot.stats)
             .model
             .clone()
@@ -1168,8 +1266,13 @@ impl Episode<'_> {
         let seats = &self.pb.select(phase);
         let prompt = phase.prompt.as_deref().unwrap_or_default();
         let turns = seats.iter().map(|name| async move {
-            let text = self.render(prompt, &self.seat_ctx(name, seats, None));
-            let reply = self.turn(id, name, &text).await.text;
+            let reply = self
+                .seat_turns(id, name, 1, |_| {
+                    self.render(prompt, &self.seat_ctx(name, seats, None))
+                })
+                .await
+                .pop()
+                .unwrap_or_default();
             if let Some(kind) = &phase.post
                 && !reply.trim().is_empty()
             {
@@ -1206,12 +1309,13 @@ impl Episode<'_> {
         let prompt = phase.prompt.as_deref().unwrap_or_default();
         let peers = &seats;
         let turns = peers.iter().map(|name| async move {
-            let text = self.render(prompt, &self.seat_ctx(name, peers, None));
-            self.turn(id, name, &text).await;
-            for follow in &phase.followups {
-                let text = self.render(follow, &self.seat_ctx(name, peers, None));
-                self.turn(id, name, &text).await;
-            }
+            let prompts: Vec<&str> = std::iter::once(prompt)
+                .chain(phase.followups.iter().map(String::as_str))
+                .collect();
+            self.seat_turns(id, name, prompts.len(), |i| {
+                self.render(prompts[i], &self.seat_ctx(name, peers, None))
+            })
+            .await;
         });
         self.each(turns.collect(), phase.width).await;
         self.room.reveal().map_err(|e| format!("room: {e}"))?;
@@ -1246,8 +1350,10 @@ impl Episode<'_> {
                 .or(phase.prompt.as_ref())
                 .map(String::as_str)
                 .unwrap_or_default();
-            let text = self.render(prompt, &self.seat_ctx(name, peers, None));
-            self.turn(id, name, &text).await;
+            self.seat_turns(id, name, 1, |_| {
+                self.render(prompt, &self.seat_ctx(name, peers, None))
+            })
+            .await;
         });
         self.each(turns.collect(), phase.width).await;
         self.tel.event(
@@ -2336,6 +2442,41 @@ impl Episode<'_> {
 
     // ---- run.json ----
 
+    /// Each template seat's row and status: `covered` once it posted to the
+    /// room, `empty` when it took turns without posting, `lost` when it was
+    /// lost after its rerun, `pending` before its first turn.
+    fn item_report(&self, seats: &BTreeMap<&String, SeatStats>) -> Map<String, Value> {
+        let posted: BTreeSet<String> = self.room.events().into_iter().map(|e| e.seat).collect();
+        let items = lock(&self.items);
+        let mut out = Map::new();
+        for (name, slot) in &self.slots {
+            let Some(item) = &slot.seat.item else {
+                continue;
+            };
+            let state = items.get(name);
+            let status = if state.is_some_and(|s| s.lost) {
+                "lost"
+            } else if posted.contains(name) {
+                "covered"
+            } else if seats.get(name).is_none_or(|s| s.turns == 0) {
+                "pending"
+            } else {
+                "empty"
+            };
+            out.insert(
+                name.clone(),
+                json!({
+                    "from": item.from,
+                    "index": item.index,
+                    "key": item.key,
+                    "status": status,
+                    "reruns": state.map_or(0, |s| s.reruns),
+                }),
+            );
+        }
+        out
+    }
+
     fn write_run_json(&self, reason: StopReason, error: Option<String>, ended: Option<SystemTime>) {
         let seats: BTreeMap<&String, SeatStats> = self
             .slots
@@ -2347,6 +2488,7 @@ impl Episode<'_> {
             .as_ref()
             .and_then(|(_, p, _)| p.file_name().map(|f| f.to_string_lossy().into_owned()));
         let started = self.tel.started_at;
+        let items = self.item_report(&seats);
         let doc = json!({
             "schema": RUN_SCHEMA,
             "stop_reason": reason,
@@ -2381,6 +2523,9 @@ impl Episode<'_> {
             },
         });
         let mut doc = doc;
+        if !items.is_empty() {
+            doc["items"] = Value::Object(items);
+        }
         self.tel.redact_json(&mut doc);
         let text = serde_json::to_string_pretty(&doc).unwrap_or_default();
         static WRITES: AtomicU64 = AtomicU64::new(0);
