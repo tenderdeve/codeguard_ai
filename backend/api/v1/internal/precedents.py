@@ -18,8 +18,9 @@ from typing import Annotated
 from fastapi import APIRouter, Depends
 
 from api.v1.internal.routes import verify_claim_secret
-from api.v1.internal.schema import PrecedentMatchRequest
+from api.v1.internal.schema import LessonMatchRequest, PrecedentMatchRequest
 from core.integrations.exploit_sources.precedent_retrieval import (
+    retrieve_lessons,
     retrieve_precedents_for_code,
     retrieve_precedents_for_hypothesis,
 )
@@ -57,3 +58,13 @@ async def match_precedents(
             exclude_external_ids=payload.exclude_external_ids,
         )
     return {"matches": matches}
+
+
+@router.post("/lessons")
+async def match_lessons(
+    payload: LessonMatchRequest,
+    _: Annotated[None, Depends(verify_claim_secret)],
+) -> dict:
+    """Return audit lessons resembling the property a seat is checking."""
+    lessons = await retrieve_lessons(payload.query, top_k=payload.top_k, min_score=payload.min_score)
+    return {"lessons": lessons}

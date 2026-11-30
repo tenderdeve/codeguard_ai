@@ -39,6 +39,14 @@ class PrecedentMatchRequest(BaseModel):
     exclude_external_ids: list[str] = Field(default_factory=list)
 
 
+class LessonMatchRequest(BaseModel):
+    """Request body for the internal audit-lessons endpoint (``recall_lessons``)."""
+
+    query: str
+    top_k: int = Field(default=3, ge=1, le=20)
+    min_score: float | None = None
+
+
 class MemoryAutoUpdatePayload(BaseModel):
     """Strict allowlist of fields the pod may auto-apply to `ProjectMemory`.
 
