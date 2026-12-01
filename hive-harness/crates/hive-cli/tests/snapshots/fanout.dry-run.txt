@@ -1,0 +1,53 @@
+playbook: fanout (hive.playbook/1)
+description: One worker per unit of a work list, all in one room; a lead reads the room and
+writes the summary. A serve client can pass its own `units`.
+brief: Read each unit of the workspace and note what needs attention.
+workspace: <workspace>
+
+seats:
+  docs role=worker agent=claude model=sonnet fallback=haiku turn_timeout=900s wrap_up_timeout=300s permission=allow card=system:inline (47 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}} item=units[0]
+  api role=worker agent=claude model=sonnet fallback=haiku turn_timeout=900s wrap_up_timeout=300s permission=allow card=system:inline (50 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}} item=units[1]
+  cli role=worker agent=claude model=sonnet fallback=haiku turn_timeout=900s wrap_up_timeout=300s permission=allow card=system:inline (50 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}} item=units[2]
+  lead role=lead agent=claude model=opus fallback=haiku turn_timeout=900s wrap_up_timeout=300s permission=allow mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+
+phases:
+
+[1] round "units"  seats=docs,api,cli width=8
+  -- docs: "work" --
+    You are seat "docs" in a room of AI agents (tools room_read and room_post). Do
+    not modify any file.
+
+    Brief: Read each unit of the workspace and note what needs attention.
+    Your unit: docs/. Look for: outdated or missing steps.
+
+    Read the files of your unit, then call room_post once (kind "post", target
+    "docs") with your notes: what you checked, what needs attention and where.
+    If nothing needs attention, post that too. Then reply "done".
+  -- api: "work" --
+    You are seat "api" in a room of AI agents (tools room_read and room_post). Do
+    not modify any file.
+
+    Brief: Read each unit of the workspace and note what needs attention.
+    Your unit: src/api/. Look for: error handling.
+
+    Read the files of your unit, then call room_post once (kind "post", target
+    "api") with your notes: what you checked, what needs attention and where.
+    If nothing needs attention, post that too. Then reply "done".
+  -- cli: "work" --
+    You are seat "cli" in a room of AI agents (tools room_read and room_post). Do
+    not modify any file.
+
+    Brief: Read each unit of the workspace and note what needs attention.
+    Your unit: src/cli/. Look for: unclear flags and messages.
+
+    Read the files of your unit, then call room_post once (kind "post", target
+    "cli") with your notes: what you checked, what needs attention and where.
+    If nothing needs attention, post that too. Then reply "done".
+
+[2] report "summary"  seats=lead output=summary.md
+  -- lead: "summary" --
+    You are the lead. Call room_read with since=0 (page by page until it says END)
+    and read every unit's notes. Units: docs, api, cli.
+
+    Write a summary for the brief: one section per unit, the most important points
+    first, and name any unit that posted nothing.

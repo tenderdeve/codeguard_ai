@@ -62,7 +62,7 @@ fn snapshot(name: &str, actual: &str) {
 
 #[test]
 fn dry_run_output_is_stable() {
-    for example in ["review", "episode", "review-judged"] {
+    for example in ["review", "episode", "review-judged", "fanout"] {
         let out = Command::new(HIVE)
             .current_dir(root())
             .args(["dry-run", &format!("examples/{example}.toml")])
@@ -131,6 +131,17 @@ kind = "vote"
     assert_eq!(
         String::from_utf8_lossy(&ok.stdout),
         "ok: review (5 seats, 6 phases)\n"
+    );
+
+    let fanout = Command::new(HIVE)
+        .current_dir(root())
+        .args(["validate", "examples/fanout.toml"])
+        .output()
+        .unwrap();
+    assert!(fanout.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&fanout.stdout),
+        "ok: fanout (4 seats, 3 from templates, 2 phases)\n"
     );
 }
 

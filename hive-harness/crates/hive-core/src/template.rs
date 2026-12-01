@@ -27,6 +27,14 @@ impl VarRef {
     pub fn display(&self) -> String {
         self.path.join(".")
     }
+
+    /// The variable as it was written, braces included.
+    pub fn written(&self) -> String {
+        match &self.fallback {
+            Some(fallback) => format!("{{{}|{fallback}}}", self.display()),
+            None => format!("{{{}}}", self.display()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +126,20 @@ impl Template {
             Piece::Var(v) => Some(v),
             Piece::Text(_) => None,
         })
+    }
+
+    /// Renders only the variables whose root is `root`; the others stay as
+    /// written.
+    pub fn render_root(&self, ctx: &Context, root: &str) -> String {
+        let mut out = String::new();
+        for piece in &self.pieces {
+            match piece {
+                Piece::Text(t) => out.push_str(t),
+                Piece::Var(v) if v.root() == root => out.push_str(&ctx.resolve(v)),
+                Piece::Var(v) => out.push_str(&v.written()),
+            }
+        }
+        out
     }
 
     pub fn render(&self, ctx: &Context) -> String {
@@ -245,6 +267,16 @@ mod tests {
         assert_eq!(
             t.render(&ctx().with_placeholders()),
             "[<since>] [<plan.parts.bob|all>]"
+        );
+    }
+
+    #[test]
+    fn render_root_leaves_other_variables_as_written() {
+        let t = Template::parse("{item.name} {name} {item.x|none} {other|fb} {\"k\": 1}");
+        let c = Context::new().set("item", json!({"name": "u1"}));
+        assert_eq!(
+            t.render_root(&c, "item"),
+            "u1 {name} none {other|fb} {\"k\": 1}"
         );
     }
 

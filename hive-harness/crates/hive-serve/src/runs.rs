@@ -16,6 +16,8 @@ use crate::playbooks::{self, has_traversal};
 
 /// Default page size for `run_events`, in characters.
 pub const EVENTS_PAGE_CHARS: usize = 40_000;
+/// Default page size for `run_room`, in characters.
+pub const ROOM_PAGE_CHARS: usize = 40_000;
 /// Default cap on the report text `run_result` returns, in characters.
 pub const REPORT_CHARS: usize = 60_000;
 /// Bounds for a caller's `max_chars`.
@@ -291,6 +293,8 @@ impl Runs {
                 let mut doc = json!({
                     "name": pb.name,
                     "path": path,
+                    "seats": pb.seats.len(),
+                    "items": pb.seats.iter().filter(|s| s.item.is_some()).count(),
                     "ok": report.is_ok(),
                     "errors": report.errors,
                     "warnings": report.warnings,
@@ -331,6 +335,7 @@ impl Runs {
                     .map(String::as_str),
             ),
         );
+        refused.extend(pb.client_item_errors(&vars));
         let mut bound = self.server_vars.clone();
         bound.extend(vars);
         (bound, refused)
@@ -760,6 +765,60 @@ impl Runs {
             ));
         } else {
             out.push_str("\n\nEND of events.");
+        }
+        Ok(out)
+    }
+
+    /// `room.jsonl` rows with a seq after `since`, redacted, paged by
+    /// characters like `room_read`.
+    pub fn room(&self, id: &str, since: u64, max_chars: Option<usize>) -> Result<String, String> {
+        let dir = self.dir_of(id)?;
+        let running = lock(&self.entries)
+            .get(id)
+            .is_some_and(|e| e.live.is_some());
+        let text = read_plain(&dir.join("room.jsonl")).unwrap_or_default();
+        let secrets = self.secrets_of(id);
+        let rows: Vec<(u64, String)> = text
+            .lines()
+            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+            .filter_map(|mut row| {
+                let seq = row["seq"].as_u64()?;
+                secrets.redact_json(&mut row);
+                (seq > since).then(|| (seq, row.to_string()))
+            })
+            .collect();
+        let limit = bounded(max_chars, ROOM_PAGE_CHARS);
+        let mut size = 0;
+        let mut taken = 0;
+        for (_, row) in &rows {
+            let cost = row.chars().count() + 1;
+            if taken > 0 && size + cost > limit {
+                break;
+            }
+            size += cost;
+            taken += 1;
+        }
+        let last = rows[..taken].last().map_or(since, |(seq, _)| *seq);
+        let mut out = if taken == 0 {
+            "(no new room events)".to_string()
+        } else {
+            rows[..taken]
+                .iter()
+                .map(|(_, row)| row.as_str())
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        if taken < rows.len() {
+            out.push_str(&format!(
+                "\n\nMORE: {} more events. Call run_room with since={last} to continue.",
+                rows.len() - taken
+            ));
+        } else if running {
+            out.push_str(&format!(
+                "\n\nEND of room so far; the run is still going. Call run_room with since={last} later."
+            ));
+        } else {
+            out.push_str("\n\nEND of room.");
         }
         Ok(out)
     }

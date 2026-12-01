@@ -114,9 +114,50 @@ off, or names a role no seat has. `card_files = ["a.md", "b.md"]` joins files wi
 most specific layer that sets `card`, `card_files` or `card_file` wins, and `<!-- -->`
 comments are stripped from every card before it is sent.
 
+### Seat templates
+
+A seat with `from` is a template: it becomes one seat per row of a list-of-tables
+variable, all in the same room. `key` names the row field that names each seat
+(a string or number; without `key` the seats are `<name>-1`, `<name>-2`, ...).
+The row is `{item.<field>}` in that seat's prompts, wrap-up, `env` and `mcp`
+templates and its card (where only `{item.*}` is filled in). Role, defaults,
+`vars`, `when` and every other setting apply to each seat as written once.
+Phases reach the seats through their role; naming the template in `seat`/`seats`
+is an error.
+
+    [vars]
+    units = [{ name = "docs", path = "docs/" }, { name = "api", path = "src/api/" }]
+
+    [[seats]]
+    name = "unit"
+    role = "worker"
+    from = "units"
+    key = "name"
+    card = "You own {item.path}."
+
+Validation refuses a missing or empty list, a row that is not a table or lacks
+its `key` field, a duplicate key, a seat name taken by another seat, and an
+`{item.<field>}` (without a `|fallback`) some row does not have. `validate`
+reports how many seats came from templates; `dry-run` lists each with its row
+(`item=units[1]`). Rows that come from run-time vars are secrets wherever they
+reach `env` or `mcp`, like the vars themselves.
+
+In `prompt`, `blind` and `round` phases a template seat whose turn times out or
+whose agent dies gets a fresh session (a new agent process, no stored session)
+and the same turns once more, after a `seat_rerun` event; lost again, its item
+is `lost` (event `item_lost` with `from`, `index`, `key`). `run.json` holds
+`items`, per template seat its `from`, `index`, `key`, `reruns` and `status`:
+`covered` (it posted to the room), `empty` (it took turns and posted nothing),
+`lost`, or `pending` (no turn yet). A seat gets one rerun per run, not per
+phase: a lost item's seat is closed and later phases skip it. The rerun starts a
+fresh session that does not remember earlier phases. Item state is not
+checkpointed, so a resume starts every item over with no reruns used. A
+template seat's card is a template, so `{{x}}` in it becomes `{x}`.
+
 Examples: `examples/review.toml` (independent review, challenge, discussion, judge),
 `examples/review-judged.toml` (the same with `[rules]`, appeal, falsify and an
-arbiter) and `examples/episode.toml` (the Python episode shape in neutral wording).
+arbiter), `examples/episode.toml` (the Python episode shape in neutral wording)
+and `examples/fanout.toml` (one seat per unit of a work list, then a lead's summary).
 
 ### Judging
 
@@ -275,10 +316,11 @@ or, as a `session/new.mcpServers` entry,
 | Tool | Arguments | Returns |
 |---|---|---|
 | `playbook_list` | — | JSON list: `name`, `path`, `description`, `seats`, `phases`, `valid` (or `error`) for every `*.toml` declaring `hive.playbook/1` under the roots, 3 levels deep |
-| `playbook_validate` | `playbook` (name, or path under a root), `vars?` | `{name, path, ok, errors, warnings}` with the vars bound and client-var rules applied |
-| `run_start` | `playbook`, `workspace`, `brief?`, `vars?` (object: strings, flags, tables) | `{run_id, run_dir}`; the run goes on in the background |
+| `playbook_validate` | `playbook` (name, or path under a root), `vars?` | `{name, path, seats, items, ok, errors, warnings}` with the vars bound and client-var rules applied; `items` counts the seats from templates |
+| `run_start` | `playbook`, `workspace`, `brief?`, `vars?` (object: strings, flags, tables, lists of tables) | `{run_id, run_dir}`; the run goes on in the background |
 | `run_status` | `run_id` | `running`, `stop_reason`, `error`, `current_phase`, `phases_done`, per-seat `turns`/`cost_usd`/`alive`/..., `total_cost_usd`, `elapsed_secs`, `cancel` once asked; `stale` when a run.json was left `running` by a process that died |
 | `run_events` | `run_id`, `since?` (rows already read, 0), `max_chars?` (default 40000) | raw `events.jsonl` rows, then `MORE: ... since=N`, `END of events.` or, while running, `END of events so far` |
+| `run_room` | `run_id`, `since?` (room seq already read, 0), `max_chars?` (default 40000) | `room.jsonl` rows with a seq after `since`, the run's secrets redacted, then `MORE: ... since=N`, `END of room.` or, while running, `END of room so far` |
 | `run_result` | `run_id`, `max_chars?` (default 60000) | `report` `{file, chars, truncated, text}`, `ledger` `{file, entries}`, the whole `run.json`, with the run's secrets redacted |
 | `run_resume` | `run_id`, `vars?` | `{run_id, run_dir}`: the stopped run continues under its id (see Resume and replay); refused while it is live, past `--max-concurrent`, for a playbook no longer under the roots, a workspace that no longer passes the workspace checks, or vars that do not match |
 | `run_replay` | `run_id`, `from`, `playbook`, `vars?` | `{run_id, run_dir}` of a new run that reuses the run's work before phase `from` and plays the rest with `playbook`; the same guards as `run_start` |
@@ -294,10 +336,14 @@ absolute. A workspace may not equal, contain or sit inside a playbook root or
 are never read through a symlink.
 
 A client's `vars` may not set a var the playbook defines in `[vars]`, uses in any
-seat's `mcp`/`env`, or reads as a `when` flag, unless the playbook allows it:
+seat's `mcp`/`env`, reads as a `when` flag or expands a seat template from, unless
+the playbook allows it:
 
     [serve]
-    client_vars = ["desk_key", "skeptic"]
+    client_vars = ["desk_key", "skeptic", "units"]
+    max_items = 16
+
+A client list for a seat template may have at most `max_items` rows (default 32).
 
 The local `--var` and `--var-file` of `hive run` are not restricted.
 `--max-concurrent` (default 1) bounds live runs. The run list lives in memory, but
@@ -372,8 +418,6 @@ Found in review, deliberately left for later:
   here it uses the seat's `fallback_model`.
 - **serve-mcp reads whole files per call.** `run_events` and `run_result` re-read
   `events.jsonl` each call; fine for runs of thousands of rows, not for millions.
-- **serve-mcp does not expose the room.** A client sees a run through its events
-  and files, not through `room_read`.
 
 ## Next
 

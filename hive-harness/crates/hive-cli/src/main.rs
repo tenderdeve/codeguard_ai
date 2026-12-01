@@ -208,8 +208,14 @@ async fn dispatch(cli: Cli) -> ExitCode {
     match cli.command {
         Command::Validate { playbook, vars } => match load(&playbook, vars) {
             Ok((pb, _)) => {
+                let items = pb.seats.iter().filter(|s| s.item.is_some()).count();
+                let from = if items > 0 {
+                    format!(", {items} from templates")
+                } else {
+                    String::new()
+                };
                 println!(
-                    "ok: {} ({} seats, {} phases)",
+                    "ok: {} ({} seats{from}, {} phases)",
                     pb.name,
                     pb.seats.len(),
                     pb.phases.len()

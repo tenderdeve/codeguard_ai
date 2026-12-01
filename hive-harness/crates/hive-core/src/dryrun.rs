@@ -50,8 +50,7 @@ impl Dry<'_> {
         let Some(s) = self.pb.resolve_seat(seat) else {
             return Context::new().with_placeholders().layer(globals);
         };
-        let mut vars: BTreeMap<String, Value> =
-            s.vars.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
+        let mut vars = s.var_layer();
         let others: Vec<&str> = peers
             .iter()
             .filter(|p| *p != seat)
@@ -153,9 +152,10 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
                 CardMode::System => "system",
                 CardMode::Prompt => "prompt",
             };
-            let size = card.read().map_or("unreadable".to_string(), |t| {
-                format!("{} chars", t.chars().count())
-            });
+            let size = s.card_text().and_then(Result::ok).map_or_else(
+                || "unreadable".to_string(),
+                |t| format!("{} chars", t.chars().count()),
+            );
             let from = match card {
                 CardSource::Inline(_) => "inline".to_string(),
                 CardSource::Files(paths) => paths
@@ -185,6 +185,9 @@ pub fn dry_run(pb: &Playbook, opts: &DryRunOptions) -> String {
         if !s.env.is_empty() {
             let keys: Vec<&str> = s.env.keys().map(String::as_str).collect();
             let _ = write!(line, " env={}", keys.join(","));
+        }
+        if let Some(item) = &s.item {
+            let _ = write!(line, " item={}[{}]", item.from, item.index);
         }
         let _ = writeln!(out, "{line}");
     }
