@@ -396,6 +396,7 @@ async fn requests_need_the_bearer_token_and_a_loopback_host() {
             "run_start",
             "run_status",
             "run_events",
+            "run_room",
             "run_result",
             "run_resume",
             "run_replay",
@@ -1661,5 +1662,194 @@ async fn run_replay_rejudges_an_old_run_with_another_playbook() {
     assert_eq!(result["report"]["text"], "# Rejudged");
     assert_eq!(result["ledger"]["entries"][1]["id"], "A2");
     assert_eq!(result["run"]["replayed_from"]["phase"], "report3");
+    server.shutdown(CancellationToken::new()).await;
+}
+
+fn fanout_body(serve: &str) -> String {
+    format!(
+        r#"
+{serve}
+[vars]
+units = [{{ name = "u1", path = "p1" }}]
+desk_key = ""
+[[seats]]
+name = "unit"
+role = "worker"
+from = "units"
+key = "name"
+env = {{ DESK = "{{desk_key}}", UNIT = "{{item.name}}" }}
+[[seats]]
+name = "lead"
+role = "lead"
+[prompts]
+work = "Work on {{item.path}}."
+[[phases]]
+kind = "round"
+roles = ["worker"]
+prompt = "work"
+"#
+    )
+}
+
+fn units(n: usize) -> Value {
+    Value::Array(
+        (1..=n)
+            .map(|i| json!({"name": format!("c{i}"), "path": format!("q{i}")}))
+            .collect(),
+    )
+}
+
+fn post_rule(body: &str) -> Value {
+    json!([{"match": "Work on", "script": {"op": "room", "text": "done", "calls": [{
+        "name": "room_post",
+        "arguments": {"kind": "post", "body": body},
+    }]}}])
+}
+
+#[tokio::test]
+async fn client_rows_reach_seat_templates_only_when_allowed_and_within_max_items() {
+    let fx = Fixture::new();
+    fx.playbook(
+        "closed.toml",
+        "closed",
+        post_rule("notes"),
+        &fanout_body("[serve]\nclient_vars = [\"desk_key\"]"),
+    );
+    fx.playbook(
+        "open.toml",
+        "open",
+        post_rule("notes"),
+        &fanout_body("[serve]\nclient_vars = [\"desk_key\", \"units\"]\nmax_items = 3"),
+    );
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let err = client
+        .err(
+            "run_start",
+            json!({"playbook": "closed", "workspace": "ws", "vars": {"units": units(2)}}),
+        )
+        .await;
+    assert!(
+        err.contains(r#"var "units""#) && err.contains("client_vars"),
+        "{err}"
+    );
+    let err = client
+        .err(
+            "run_start",
+            json!({"playbook": "open", "workspace": "ws", "vars": {"units": units(4)}}),
+        )
+        .await;
+    assert!(
+        err.contains("has 4 rows; [serve] max_items allows 3"),
+        "{err}"
+    );
+    let dup = json!([{"name": "c1", "path": "a"}, {"name": "c1", "path": "b"}]);
+    let report = client
+        .json(
+            "playbook_validate",
+            json!({"playbook": "open", "vars": {"units": dup}}),
+        )
+        .await;
+    assert_eq!(report["ok"], false);
+    assert!(
+        report["errors"].to_string().contains("duplicate key"),
+        "{report}"
+    );
+    let report = client
+        .json(
+            "playbook_validate",
+            json!({"playbook": "open", "vars": {"units": units(3)}}),
+        )
+        .await;
+    assert_eq!(report["ok"], true, "{report}");
+    assert_eq!(
+        (report["seats"].clone(), report["items"].clone()),
+        (json!(4), json!(3))
+    );
+
+    let started = client
+        .json(
+            "run_start",
+            json!({"playbook": "open", "workspace": "ws", "vars": {"units": units(3)}}),
+        )
+        .await;
+    let id = started["run_id"].as_str().unwrap().to_string();
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+    let seats: Vec<&String> = done["seats"].as_object().unwrap().keys().collect();
+    assert_eq!(seats, ["c1", "c2", "c3", "lead"]);
+    let result = client.json("run_result", json!({"run_id": id})).await;
+    let items = &result["run"]["items"];
+    for seat in ["c1", "c2", "c3"] {
+        assert_eq!(items[seat]["status"], "covered", "{items}");
+    }
+    let run_dir = PathBuf::from(started["run_dir"].as_str().unwrap());
+    let log = std::fs::read_to_string(run_dir.join("acp-c2.jsonl")).unwrap();
+    assert!(log.contains("Work on q2."));
+    server.shutdown(CancellationToken::new()).await;
+}
+
+#[tokio::test]
+async fn run_room_pages_the_room_and_redacts_the_runs_secrets() {
+    let fx = Fixture::new();
+    let body = format!("{} leaked k-room-secret-1", "x".repeat(400));
+    fx.playbook(
+        "room.toml",
+        "room",
+        post_rule(&body),
+        &fanout_body("[serve]\nclient_vars = [\"desk_key\", \"units\"]"),
+    );
+    let server = fx.serve(1).await;
+    let mut client = Client::new(&server);
+    let started = client
+        .json(
+            "run_start",
+            json!({"playbook": "room", "workspace": "ws",
+                   "vars": {"units": units(5), "desk_key": "k-room-secret-1"}}),
+        )
+        .await;
+    let id = started["run_id"].as_str().unwrap().to_string();
+    let done = client.wait_done(&id).await;
+    assert_eq!(done["stop_reason"], "completed", "{done}");
+
+    let mut since = 0;
+    let mut seqs = Vec::new();
+    let mut pages = 0;
+    loop {
+        let page = client
+            .ok(
+                "run_room",
+                json!({"run_id": id, "since": since, "max_chars": 1000}),
+            )
+            .await;
+        pages += 1;
+        assert!(!page.contains("k-room-secret-1"), "{page}");
+        let (rows, tail) = page.split_once("\n\n").unwrap();
+        for row in rows.lines() {
+            let row: Value = serde_json::from_str(row).unwrap();
+            assert!(row["body"].as_str().unwrap().ends_with("leaked [REDACTED]"));
+            seqs.push(row["seq"].as_u64().unwrap());
+        }
+        if tail == "END of room." {
+            break;
+        }
+        since = tail
+            .rsplit("since=")
+            .next()
+            .and_then(|s| s.trim_end_matches(" to continue.").parse().ok())
+            .unwrap_or_else(|| panic!("{tail}"));
+        assert!(pages < 10, "{tail}");
+    }
+    assert!(
+        pages > 1,
+        "five long posts take more than one 1000-char page"
+    );
+    assert_eq!(seqs, [1, 2, 3, 4, 5]);
+    let past = client
+        .ok("run_room", json!({"run_id": id, "since": 5}))
+        .await;
+    assert_eq!(past, "(no new room events)\n\nEND of room.");
+    let err = client.err("run_room", json!({"run_id": "nope"})).await;
+    assert!(err.contains("no run"), "{err}");
     server.shutdown(CancellationToken::new()).await;
 }
