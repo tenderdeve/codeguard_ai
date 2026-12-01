@@ -539,7 +539,8 @@ if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False,
-                       falsify=False, appeal=False, judge=False, effort=None)
+                       falsify=False, appeal=False, judge=False, effort=None,
+                       reviewer_model=None)
 sys.exit(hive_rs.main_run(args))
 """
 
@@ -949,7 +950,7 @@ def test_judged_playbook_validates_and_dry_runs(tmp_path, combo, skeptic):
 
 
 def test_effort_sets_reasoning_effort_on_reviewer_seats_only(tmp_path):
-    playbook = hive_rs.effort_playbook(JUDGED, "xhigh", tmp_path / "pack")
+    playbook = hive_rs.reviewer_playbook(JUDGED, tmp_path / "pack", effort="xhigh")
     roles = tomllib.loads(playbook.read_text())["roles"]
     base = tomllib.loads(JUDGED.read_text())["roles"]
     assert roles["reviewer"]["meta"]["claudeCode"]["options"].pop("effort") == "xhigh"
@@ -961,8 +962,25 @@ def test_effort_sets_reasoning_effort_on_reviewer_seats_only(tmp_path):
     assert done.returncode == 0, done.stderr
     seats = done.stdout.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
     assert {ln.split()[0] for ln in seats if '"effort":"xhigh"' in ln} == set(FACET_IDS)
-    with pytest.raises(SystemExit):
-        hive_rs.main([str(MORPHO), "--effort", "high", "--dry-run"])
+    for flag in (["--effort", "high"], ["--reviewer-model", "opus"]):
+        with pytest.raises(SystemExit):
+            hive_rs.main([str(MORPHO), *flag, "--dry-run"])
+
+
+def test_reviewer_model_sets_model_on_reviewer_seats_only(tmp_path):
+    playbook = hive_rs.reviewer_playbook(JUDGED, tmp_path / "pack", model="opus")
+    roles = tomllib.loads(playbook.read_text())["roles"]
+    base = tomllib.loads(JUDGED.read_text())["roles"]
+    assert (roles["reviewer"].pop("model"), base["reviewer"].pop("model")) == ("opus", "sonnet")
+    assert roles == base
+    done = subprocess.run([hive(), "dry-run", str(playbook), "--var-file",
+                           str(var_file(tmp_path, (), judged=True)), "--brief",
+                           hive_rs.brief_text(incident())], capture_output=True, text=True,
+                          check=False)
+    assert done.returncode == 0, done.stderr
+    seats = done.stdout.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
+    opus = {ln.split()[0] for ln in seats if "role=reviewer agent=claude model=opus " in ln}
+    assert opus == set(FACET_IDS)
 
 
 def test_judged_run_vars_derive_the_arbiter_flag():

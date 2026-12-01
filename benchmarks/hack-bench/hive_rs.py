@@ -2,14 +2,16 @@
 """Run a hack-bench incident through the Rust hive harness (`hive run`).
 
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
-    hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [--effort LEVEL] [...]
+    hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [--effort LEVEL]
+                                [--reviewer-model MODEL] [...]
     hive_rs.py <incident.toml> [--judged ...] --dry-run   # hive validate + dry-run, no agents
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
---judged, run as committed; --effort LEVEL runs a copy of the judged playbook (and
-its cards) in the run directory whose reviewer seats ask Claude Code for that
-reasoning effort (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
+--judged, run as committed; --effort LEVEL and --reviewer-model MODEL run a copy of
+the judged playbook (and its cards) in the run directory whose reviewer seats ask
+Claude Code for that reasoning effort (`_meta.claudeCode.options.effort`) and
+model. Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
 the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
@@ -59,7 +61,10 @@ PLAYBOOK = PLAYBOOKS["base"]
 FLAGS = ("skeptic", "coverage")
 JUDGED_FLAGS = ("falsify", "appeal", "judge")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+REVIEWER_MODELS = ("sonnet", "opus")
 REVIEWER_OPTIONS = "[roles.reviewer.meta.claudeCode.options]\n"
+REVIEWER_ROLE = "[roles.reviewer]\n"
+MODEL_LINE = re.compile(r'^model = "[^"\n]*"$', re.MULTILINE)
 ATTRIBUTION = re.compile(r"<!--.*?-->", re.DOTALL)
 VERSION = re.compile(r"^hive \S+ \(([0-9a-f]{7,40})(-dirty)?\)\s*$")
 ROOM_NOTES = "(the notes, cross-review and proofs are in the room)"
@@ -559,24 +564,35 @@ def cleanup(proc: subprocess.Popen | None, bridge, var_file: Path) -> None:
             bridge.wait()
 
 
-def effort_playbook(playbook: Path, effort: str, into: Path) -> Path:
+def reviewer_playbook(playbook: Path, into: Path, *, effort: str | None = None,
+                      model: str | None = None) -> Path:
     """A copy of `playbook` in `into`, beside a copy of its cards, whose reviewer
-    seats run at reasoning effort `effort`."""
+    seats run at reasoning effort `effort` and on model `model`, where given."""
     text = playbook.read_text()
-    if text.count(REVIEWER_OPTIONS) != 1:
-        raise ValueError(f"{playbook.name}: no single {REVIEWER_OPTIONS.strip()} table")
+    if effort:
+        if text.count(REVIEWER_OPTIONS) != 1:
+            raise ValueError(f"{playbook.name}: no single {REVIEWER_OPTIONS.strip()} table")
+        text = text.replace(REVIEWER_OPTIONS, f'{REVIEWER_OPTIONS}effort = "{effort}"\n')
+    if model:
+        start = text.index(REVIEWER_ROLE) + len(REVIEWER_ROLE)
+        end = text.find("\n[", start)
+        end = len(text) if end < 0 else end
+        table, count = MODEL_LINE.subn(f'model = "{model}"', text[start:end])
+        if count != 1:
+            raise ValueError(f"{playbook.name}: no single model line in {REVIEWER_ROLE.strip()}")
+        text = text[:start] + table + text[end:]
     shutil.copytree(playbook.parent / "cards", into / "cards")
     out = into / playbook.name
-    out.write_text(text.replace(REVIEWER_OPTIONS, f'{REVIEWER_OPTIONS}effort = "{effort}"\n'))
+    out.write_text(text)
     return out
 
 
 def dry_run(incident: dict, enabled: set[str], judged: bool = False,
-            effort: str | None = None) -> int:
+            effort: str | None = None, model: str | None = None) -> int:
     playbook = PLAYBOOKS["judged" if judged else "base"]
     with tempfile.TemporaryDirectory() as tmp:
-        if effort:
-            playbook = effort_playbook(playbook, effort, Path(tmp) / "pack")
+        if effort or model:
+            playbook = reviewer_playbook(playbook, Path(tmp) / "pack", effort=effort, model=model)
         var_file = Path(tmp) / "vars.json"
         write_private(var_file, json.dumps(run_vars(incident, "http://127.0.0.1:1/mcp",
                                                     REDACTED, enabled, judged)))
@@ -705,17 +721,19 @@ def main_run(args) -> int:
     incident = tomllib.loads(args.incident.read_text())
     enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
     if args.dry_run:
-        return dry_run(incident, enabled, judged, args.effort)
+        return dry_run(incident, enabled, judged, args.effort, args.reviewer_model)
     export(args.incident)
     target = hb.export_dest(incident)
     run_dir = new_run_dir(incident, "-judged" if judged else "")
     shutil.copy(args.incident, run_dir / "incident.toml")
-    if args.effort:
-        playbook = effort_playbook(playbook, args.effort, run_dir / "pack")
+    if args.effort or args.reviewer_model:
+        playbook = reviewer_playbook(playbook, run_dir / "pack", effort=args.effort,
+                                     model=args.reviewer_model)
     os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
-        prepare=lambda: {"reviewer_effort": args.effort} if args.effort else {},
+        prepare=lambda: {k: v for k, v in (("reviewer_effort", args.effort),
+                                           ("reviewer_model", args.reviewer_model)) if v},
         values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, judged),
         command=lambda var_file: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
@@ -907,6 +925,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: the judge seat rules on every disputed claim before the report")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
+    p.add_argument("--reviewer-model", choices=REVIEWER_MODELS,
+                   help="judged: model for the reviewer seats (default: the playbook's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
     p.add_argument("--checklist", type=Path,
                    help="checklist the bridge serves (default backend/mcp_bridge/audit_checklist.md)")
@@ -916,7 +936,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.checklist:
         hb.CHECKLIST = args.checklist.resolve()
     os.environ["AUDIT_CHECKLIST"] = str(hb.CHECKLIST)
-    misused = [f"--{f}" for f in (*JUDGED_FLAGS, "effort") if getattr(args, f)]
+    misused = [f"--{f.replace('_', '-')}" for f in (*JUDGED_FLAGS, "effort", "reviewer_model")
+               if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
     return main_run(args)
