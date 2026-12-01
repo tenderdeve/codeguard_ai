@@ -10,6 +10,11 @@
 //!   12 non-space characters is anchored by a `file:line` on its own line of
 //!   text or the line before and appears within `window` lines of it. An
 //!   unanchored quote fails. Only checked citations are reported as cites.
+//!   A path that does not exist as cited resolves to the one workspace file
+//!   whose path ends with it component-wise (`Vault.sol`,
+//!   `contracts/Vault.sol`); several matches or none fail. The search skips
+//!   `.git`, `target` and symlinks, enters `node_modules` only for a path
+//!   that names it or starts with `@`, and lists at most 20 000 files.
 //!
 //! `form` always runs, so `quote_exists` alone still needs some evidence.
 //! A name without an extension (`Makefile:2`) is a reference only when that
@@ -21,7 +26,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 pub use hive_room::Evidence as Verdict;
 use regex::Regex;
@@ -120,6 +125,9 @@ pub struct Verifiers {
     pub workspace: Option<PathBuf>,
     pub window: usize,
     pub max_bytes: u64,
+    /// Workspace file listings for partial paths, built on first use and
+    /// shared by clones.
+    pub index: FileIndex,
 }
 
 impl Default for Verifiers {
@@ -129,6 +137,7 @@ impl Default for Verifiers {
             workspace: None,
             window: DEFAULT_WINDOW,
             max_bytes: DEFAULT_MAX_BYTES,
+            index: FileIndex::default(),
         }
     }
 }
@@ -157,7 +166,102 @@ struct Ref {
     at: usize,
 }
 
-type Files = std::collections::HashMap<String, Result<String, String>>;
+/// Per cited path: the workspace path it resolved to and the file's text.
+type Files = std::collections::HashMap<String, Result<(String, String), String>>;
+
+const NOT_FOUND: &str = "not found in the workspace";
+/// Most files a partial-path search lists.
+const MAX_LISTED: usize = 20_000;
+/// Directories a partial-path search never enters.
+const SKIPPED: &[&str] = &[".git", "target"];
+const DEPS: &str = "node_modules";
+
+/// Workspace-relative file paths, sorted, without symlinks.
+#[derive(Debug, Default)]
+struct Listing {
+    files: Vec<String>,
+    capped: bool,
+}
+
+impl Listing {
+    /// Walks `root` depth first in name order, skipping [`SKIPPED`] and,
+    /// unless `deps`, `node_modules`, stopping after `cap` files.
+    fn walk(root: &Path, deps: bool, cap: usize) -> Self {
+        let mut out = Self::default();
+        out.visit(root, "", deps, cap);
+        out
+    }
+
+    fn visit(&mut self, dir: &Path, prefix: &str, deps: bool, cap: usize) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let mut entries: Vec<_> = entries
+            .filter_map(Result::ok)
+            .filter_map(|e| Some((e.file_name().into_string().ok()?, e.file_type().ok()?)))
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        for (name, kind) in entries {
+            if self.capped {
+                return;
+            }
+            let rel = if prefix.is_empty() {
+                name.clone()
+            } else {
+                format!("{prefix}/{name}")
+            };
+            if kind.is_dir() {
+                if !SKIPPED.contains(&name.as_str()) && (deps || name != DEPS) {
+                    self.visit(&dir.join(&name), &rel, deps, cap);
+                }
+            } else if kind.is_file() {
+                if self.files.len() == cap {
+                    self.capped = true;
+                    return;
+                }
+                self.files.push(rel);
+            }
+        }
+    }
+}
+
+/// Lazily built listings of one workspace, one without `node_modules` and
+/// one with it. Clones share them; equality ignores them.
+#[derive(Clone, Default)]
+pub struct FileIndex(Arc<[OnceLock<Listing>; 2]>);
+
+impl FileIndex {
+    fn listing(&self, root: &Path, deps: bool) -> &Listing {
+        self.0[usize::from(deps)].get_or_init(|| Listing::walk(root, deps, MAX_LISTED))
+    }
+}
+
+impl PartialEq for FileIndex {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for FileIndex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FileIndex")
+    }
+}
+
+/// Why a cited path did not resolve to one file.
+enum Miss {
+    Ambiguous(usize),
+    Other(String),
+}
+
+impl Miss {
+    fn note(self) -> String {
+        match self {
+            Self::Ambiguous(n) => format!("matches {n} files; cite the full path"),
+            Self::Other(why) => why,
+        }
+    }
+}
 
 impl Verifiers {
     /// True when only the `form` check is configured.
@@ -246,7 +350,48 @@ impl Verifiers {
     }
 
     fn is_file(&self, rel: &str) -> bool {
-        self.resolve(rel).is_ok_and(|p| p.is_file())
+        match self.locate(rel) {
+            Ok((_, full)) => full.is_file(),
+            Err(miss) => matches!(miss, Miss::Ambiguous(_)),
+        }
+    }
+
+    /// `rel` as cited, or, under `quote_exists` when no such path exists,
+    /// the one workspace file whose path ends with it component-wise.
+    /// Returns the workspace-relative path and the resolved file.
+    fn locate(&self, rel: &str) -> Result<(String, PathBuf), Miss> {
+        match self.resolve(rel) {
+            Ok(full) => Ok((rel.trim_start_matches("./").to_string(), full)),
+            Err(why) if why == NOT_FOUND && self.has("quote_exists") => self.by_suffix(rel),
+            Err(why) => Err(Miss::Other(why)),
+        }
+    }
+
+    fn by_suffix(&self, rel: &str) -> Result<(String, PathBuf), Miss> {
+        let Some(root) = self.workspace.as_ref().and_then(|w| w.canonicalize().ok()) else {
+            return Err(Miss::Other(NOT_FOUND.into()));
+        };
+        let parts: Vec<&str> = rel
+            .split('/')
+            .filter(|p| !p.is_empty() && *p != ".")
+            .collect();
+        let suffix = parts.join("/");
+        let tail = format!("/{suffix}");
+        let deps = parts.first().is_some_and(|p| p.starts_with('@')) || parts.contains(&DEPS);
+        let listing = self.index.listing(&root, deps);
+        let hits: Vec<&String> = listing
+            .files
+            .iter()
+            .filter(|f| **f == suffix || f.ends_with(&tail))
+            .collect();
+        match hits[..] {
+            [one] => Ok((one.clone(), self.resolve(one).map_err(Miss::Other)?)),
+            [] if listing.capped => Err(Miss::Other(format!(
+                "{NOT_FOUND} (searched the first {MAX_LISTED} files)"
+            ))),
+            [] => Err(Miss::Other(NOT_FOUND.into())),
+            _ => Err(Miss::Ambiguous(hits.len())),
+        }
     }
 
     /// Checks every reference and every quote; returns the citations that
@@ -261,7 +406,7 @@ impl Verifiers {
                 .or_insert_with(|| self.read(&r.path))
                 .clone();
             match content {
-                Ok(content) => {
+                Ok((path, content)) => {
                     let count = content.lines().count();
                     if r.line == 0 || r.line > count {
                         notes.push(format!(
@@ -269,7 +414,7 @@ impl Verifiers {
                             r.path, r.line
                         ));
                     } else {
-                        found.insert(format!("{}:{}", r.path.trim_start_matches("./"), r.line));
+                        found.insert(format!("{path}:{}", r.line));
                         good.push((r.at, r.path.clone(), r.line, content));
                     }
                 }
@@ -347,18 +492,18 @@ impl Verifiers {
         let full = root
             .join(path)
             .canonicalize()
-            .map_err(|_| "not found in the workspace".to_string())?;
+            .map_err(|_| NOT_FOUND.to_string())?;
         if !full.starts_with(&root) {
             return Err("resolves outside the workspace".into());
         }
         Ok(full)
     }
 
-    /// The text of `rel` inside the workspace: a regular file of at most
-    /// `max_bytes`, read through a bounded reader.
-    fn read(&self, rel: &str) -> Result<String, String> {
+    /// The workspace path `rel` resolves to and its text: a regular file of
+    /// at most `max_bytes`, read through a bounded reader.
+    fn read(&self, rel: &str) -> Result<(String, String), String> {
         use std::io::Read;
-        let full = self.resolve(rel)?;
+        let (path, full) = self.locate(rel).map_err(Miss::note)?;
         let file = std::fs::File::open(&full).map_err(|e| e.to_string())?;
         let meta = file.metadata().map_err(|e| e.to_string())?;
         if !meta.is_file() {
@@ -375,7 +520,7 @@ impl Verifiers {
         if bytes.len() as u64 > self.max_bytes {
             return Err(over(bytes.len() as u64));
         }
-        Ok(String::from_utf8_lossy(&bytes).into_owned())
+        Ok((path, String::from_utf8_lossy(&bytes).into_owned()))
     }
 }
 
@@ -402,6 +547,7 @@ mod tests {
             workspace: Some(ws),
             window: 2,
             max_bytes: 4096,
+            ..Verifiers::default()
         };
         (dir, v)
     }
@@ -626,6 +772,133 @@ mod tests {
             verdict.cites,
             ["\"the retry cap is 30 seconds\"", "docs/design.md:10"]
         );
+    }
+
+    fn vault_workspace() -> (tempfile::TempDir, Verifiers) {
+        let (dir, v) = workspace();
+        let ws = v.workspace.clone().unwrap();
+        let contracts = ws.join("silo-vaults/contracts");
+        std::fs::create_dir_all(&contracts).unwrap();
+        std::fs::write(
+            contracts.join("SiloVault.sol"),
+            "contract SiloVault {\n    function withdraw(uint256 assets) external {}\n}\n",
+        )
+        .unwrap();
+        (dir, v)
+    }
+
+    #[test]
+    fn a_partial_path_resolves_to_the_one_file_it_ends() {
+        let (_d, v) = vault_workspace();
+        for cited in [
+            "SiloVault.sol",
+            "contracts/SiloVault.sol",
+            "./SiloVault.sol",
+        ] {
+            let verdict = v.check(&format!(
+                "{cited}:2 `function withdraw(uint256 assets) external`"
+            ));
+            assert!(verdict.ok, "{cited}: {verdict:?}");
+            assert!(
+                verdict
+                    .cites
+                    .contains(&"silo-vaults/contracts/SiloVault.sol:2".to_string()),
+                "{cited}: {verdict:?}"
+            );
+        }
+        let wrong = v.check("SiloVault.sol:2 `function deposit(uint256 assets) external`");
+        assert!(!wrong.ok, "{wrong:?}");
+        assert!(wrong.notes[0].contains("is not within"), "{wrong:?}");
+        let tail = v.check("ults/contracts/SiloVault.sol:2 `function withdraw(uint256 assets)`");
+        assert!(
+            tail.notes[0].contains("not found"),
+            "component-wise: {tail:?}"
+        );
+    }
+
+    #[test]
+    fn a_partial_path_matching_several_files_is_not_found() {
+        let (_d, v) = vault_workspace();
+        let ws = v.workspace.clone().unwrap();
+        std::fs::create_dir_all(ws.join("old/contracts")).unwrap();
+        std::fs::copy(
+            ws.join("silo-vaults/contracts/SiloVault.sol"),
+            ws.join("old/contracts/SiloVault.sol"),
+        )
+        .unwrap();
+        let quote = "`function withdraw(uint256 assets) external`";
+        for cited in ["SiloVault.sol", "contracts/SiloVault.sol"] {
+            let verdict = v.check(&format!("{cited}:2 {quote}"));
+            assert!(!verdict.ok);
+            assert!(
+                verdict.notes[0].contains("matches 2 files; cite the full path"),
+                "{verdict:?}"
+            );
+        }
+        assert!(
+            v.check(&format!("old/contracts/SiloVault.sol:2 {quote}"))
+                .ok
+        );
+        assert!(
+            v.check(&format!("silo-vaults/contracts/SiloVault.sol:2 {quote}"))
+                .ok
+        );
+        assert!(v.check(&format!("Nowhere.sol:2 {quote}")).notes[0].contains("not found"));
+    }
+
+    #[test]
+    fn the_partial_path_search_skips_vcs_build_and_dependency_dirs() {
+        let (_d, v) = workspace();
+        let ws = v.workspace.clone().unwrap();
+        for dir in [".git/x", "target/debug", "node_modules/@oz/token"] {
+            std::fs::create_dir_all(ws.join(dir)).unwrap();
+            std::fs::write(ws.join(dir).join("Hidden.sol"), "uint256 hidden value;\n").unwrap();
+        }
+        let quote = "`uint256 hidden value;`";
+        assert!(v.check(&format!("Hidden.sol:1 {quote}")).notes[0].contains("not found"));
+        let scoped = v.check(&format!("@oz/token/Hidden.sol:1 {quote}"));
+        assert!(
+            scoped.ok,
+            "a dependency path searches node_modules: {scoped:?}"
+        );
+        assert!(
+            scoped
+                .cites
+                .contains(&"node_modules/@oz/token/Hidden.sol:1".to_string())
+        );
+        assert!(
+            v.check(&format!("node_modules/@oz/token/Hidden.sol:1 {quote}"))
+                .ok
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_partial_path_search_does_not_follow_symlinks_out() {
+        let (dir, v) = workspace();
+        std::fs::write(dir.path().join("secret.txt"), "top secret value\n").unwrap();
+        let ws = v.workspace.clone().unwrap();
+        std::os::unix::fs::symlink(dir.path(), ws.join("up")).unwrap();
+        let verdict = v.check("secret.txt:1 `top secret value`");
+        assert!(!verdict.ok);
+        assert!(verdict.notes[0].contains("not found"), "{verdict:?}");
+    }
+
+    #[test]
+    fn the_file_listing_is_sorted_and_capped() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["c.txt", "a/b.txt", "a/a.txt", "node_modules/m.txt"] {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x\n").unwrap();
+        }
+        let all = Listing::walk(dir.path(), false, 10);
+        assert_eq!(all.files, ["a/a.txt", "a/b.txt", "c.txt"]);
+        assert!(!all.capped);
+        let capped = Listing::walk(dir.path(), true, 2);
+        assert_eq!(capped.files, ["a/a.txt", "a/b.txt"]);
+        assert!(capped.capped);
+        assert_eq!(Listing::walk(dir.path(), true, 10).files.len(), 4);
     }
 
     #[test]

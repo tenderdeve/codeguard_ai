@@ -73,6 +73,7 @@ impl Rules {
             max_bytes: self
                 .quote_max_bytes
                 .unwrap_or(crate::verify::DEFAULT_MAX_BYTES),
+            index: Default::default(),
         }
     }
 
