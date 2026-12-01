@@ -607,28 +607,24 @@ def lessons_check(incident: dict, target: Path) -> tuple[str, bool, str]:
     if anchor is None:
         return name, False, "no Solidity function in the target to anchor the probe"
     focus = f"{incident['task']['protocol']} {incident.get('bug_class', '')}".strip()
-    service = os.environ.get(
-        "PRECEDENT_SERVICE_URL", "http://127.0.0.1:8000/internal/precedents/match"
-    ).rsplit("/", 1)[0] + "/lessons"
+    service = precedent_filter.lessons_url(
+        os.environ.get("PRECEDENT_SERVICE_URL", "http://127.0.0.1:8000/internal/precedents/match")
+    )
     try:
-        raw = _http(
-            "POST",
-            service,
-            {"query": focus, "top_k": 5},
-            {"X-Claim-Secret": os.environ.get("PRECEDENT_SERVICE_SECRET", "")},
-        )
+        raw = _http("POST", service, {"query": focus, "top_k": 5}, {"X-Claim-Secret": precedent_secret()})
     except Exception as exc:  # noqa: BLE001
         return name, False, f"lessons service: {exc}"
-    current = exclusion.terms_sha256(all_incidents())
-    stale = {lesson.get("terms_sha256") for lesson in raw.get("lessons", [])} - {current}
-    if stale:
+    built_for = raw.get("terms_sha256")
+    if built_for is not None and built_for != exclusion.terms_sha256(all_incidents()):
         return name, False, "corpus built for other incident terms — rebuild it (build_audit_lessons)"
     err, out = bridge_call("recall_lessons", {"anchor": anchor, "focus": focus, "top_k": 5})
     if err:
         return name, False, f"bridge refused the probe: {out[:80]}"
-    leaked = precedent_filter.mentions(out, exclusion.query_terms(incident))
+    leaked = precedent_filter.names_term(out, exclusion.query_terms(incident))
     if leaked:
         return name, False, f"LEAKS {', '.join(leaked)}"
+    if built_for is None:
+        return name, True, "corpus empty"
     return name, True, "corpus unavailable" if "unavailable" in out else "withheld"
 
 
@@ -1088,6 +1084,12 @@ def _env_file(path: Path) -> dict[str, str]:
     return out
 
 
+def precedent_secret() -> str:
+    return os.environ.get("PRECEDENT_SERVICE_SECRET") or _env_file(DESK_ENV).get(
+        "PRECEDENT_SERVICE_SECRET", ""
+    )
+
+
 def blind_env(incident: dict) -> dict[str, str]:
     """Bridge env that withholds the incident's paths, precedents and lessons."""
     blind = incident.get("blind", {})
@@ -1111,8 +1113,7 @@ def start_bridge(incident: dict, target: Path, port: int, log: Path):
         "PRECEDENT_SERVICE_URL": os.environ.get(
             "HACKBENCH_PRECEDENT_URL", "http://127.0.0.1:8002/internal/precedents/match"
         ),
-        "PRECEDENT_SERVICE_SECRET": os.environ.get("PRECEDENT_SERVICE_SECRET")
-        or secrets.get("PRECEDENT_SERVICE_SECRET", ""),
+        "PRECEDENT_SERVICE_SECRET": precedent_secret(),
         **blind_env(incident),
     }
     proc = subprocess.Popen(

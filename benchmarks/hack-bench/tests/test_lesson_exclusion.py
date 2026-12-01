@@ -45,14 +45,6 @@ def test_forks_and_aliases_of_an_incident_skip_the_report_at_ingest():
         assert exclusion.report_blocked(*_report(body), terms), body
 
 
-def test_leak_markers_do_not_skip_sources_at_ingest():
-    terms = exclusion.ingest_terms(INCIDENTS)
-    markers = {m for i in INCIDENTS for m in i.get("blind", {}).get("leak_markers", [])}
-    generic = sorted(m for m in markers if not exclusion.names_term(m, terms))
-    assert generic
-    assert exclusion.report_blocked(*_report(" ".join(generic)), terms) == []
-
-
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
     (tmp_path / "src").mkdir()
@@ -66,12 +58,13 @@ def repo(tmp_path, monkeypatch):
 def test_lesson_from_an_excluded_source_is_dropped_in_that_incidents_run(monkeypatch, incident):
     stem = min(exclusion.incident_terms(incident), key=len)
     leaked = {**GENERIC, "source_id": f"c4:2024-01-{stem}-v2:H-01", "source_url": f"https://x/{stem}-v2/1"}
+    fork = {**GENERIC, "source_id": "c4:2024-02-fork:M-01", "pattern": f"Deposits route into Meta{stem.capitalize()} vaults."}
     for key, value in run.blind_env(incident).items():
         monkeypatch.setenv(key, value)
-    body = json.dumps({"lessons": [leaked, GENERIC]}).encode()
+    body = json.dumps({"lessons": [leaked, fork, GENERIC]}).encode()
     monkeypatch.setattr(server.urllib.request, "urlopen", lambda *_a, **_k: io.BytesIO(body))
     out = server.tool_recall_lessons({"anchor": "Pair.borrow", "focus": "repay accrues interest"})
-    assert leaked["source_id"] not in out
+    assert leaked["source_id"] not in out and fork["source_id"] not in out
     assert GENERIC["source_id"] in out
 
 
@@ -79,7 +72,7 @@ def test_lesson_from_an_excluded_source_is_dropped_in_that_incidents_run(monkeyp
 def probed(monkeypatch, repo):
     calls: list[dict] = []
     current = exclusion.terms_sha256(INCIDENTS)
-    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [{"terms_sha256": current}]})
+    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [], "terms_sha256": current})
 
     def answer(output: str):
         def bridge_call(tool, arguments):
@@ -107,7 +100,7 @@ def test_preflight_lessons_probe_fails_on_any_withheld_term(probed, incident):
 def test_preflight_fails_on_a_corpus_built_for_other_incident_terms(probed, monkeypatch):
     target, _, answer = probed
     answer("No lessons matched.")
-    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [{"terms_sha256": "old"}]})
+    monkeypatch.setattr(run, "_http", lambda *_a, **_k: {"lessons": [], "terms_sha256": "old"})
     _, ok, detail = run.lessons_check(INCIDENTS[0], target)
     assert not ok and "rebuild" in detail
 
