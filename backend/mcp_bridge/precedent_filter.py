@@ -13,18 +13,10 @@ from collections.abc import Iterable
 from functools import lru_cache
 from typing import Any
 
-IDENTITY_FIELDS = ("external_id", "hack_id", "name", "source_url", "source_id")
-TEXT_FIELDS = (
-    "one_liner",
-    "summary",
-    "root_cause",
-    "attack_steps",
-    "affected_invariants",
-    "title",
-    "pattern",
-    "preconditions",
-    "check",
-)
+IDENTITY_FIELDS = ("external_id", "hack_id", "name", "source_url")
+TEXT_FIELDS = ("one_liner", "summary", "root_cause", "attack_steps", "affected_invariants")
+LESSON_FIELDS = ("title", "pattern", "preconditions", "check", "source_id", "source_url")
+_SEPARATORS = re.compile(r"[\s_.\-/]")
 
 
 @lru_cache(maxsize=256)
@@ -59,3 +51,20 @@ def withheld_by(match: dict[str, Any], terms: Iterable[str]) -> str | None:
     if mentions(_joined(match, TEXT_FIELDS), terms):
         return "text"
     return None
+
+
+def names_term(text: str, terms: Iterable[str]) -> list[str]:
+    """Terms ``text`` contains anywhere, ignoring case and separators ("MetaMorpho" names ``morpho``)."""
+    low = text.lower()
+    flat = _SEPARATORS.sub("", low)
+    return [t for t in terms if t and (t.lower() in low or _SEPARATORS.sub("", t.lower()) in flat)]
+
+
+def lesson_withheld(lesson: dict[str, Any], terms: Iterable[str]) -> list[str]:
+    """Withheld terms a lesson's text or source names."""
+    return names_term(_joined(lesson, LESSON_FIELDS), terms)
+
+
+def lessons_url(precedent_url: str) -> str:
+    """The lessons route beside the precedent-match route."""
+    return precedent_url.rsplit("/", 1)[0] + "/lessons"

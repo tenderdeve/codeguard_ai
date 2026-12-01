@@ -502,10 +502,6 @@ def tool_match_historical_exploits(args: dict[str, Any]) -> str:
     return out
 
 
-def _lessons_url() -> str:
-    return PRECEDENT_SERVICE_URL.rsplit("/", 1)[0] + "/lessons"
-
-
 def _format_lessons(lessons: list[dict[str, Any]]) -> str:
     blocks = []
     for i, lesson in enumerate(lessons, 1):
@@ -526,18 +522,16 @@ def tool_recall_lessons(args: dict[str, Any]) -> str:
     focus = (args.get("focus") or "").strip()
     if not focus:
         raise ToolError("Pass `focus`: the property you are checking on the anchored function.")
-    try:
-        top_k = max(1, min(int(args.get("top_k") or 3), LESSONS_TOP_K_MAX))
-    except (TypeError, ValueError):
-        top_k = 3
+    top_k = args.get("top_k")
+    top_k = min(top_k, LESSONS_TOP_K_MAX) if isinstance(top_k, int) and top_k > 0 else 3
     blocked = sorted(set(_csv_env("AUDIT_PRECEDENT_EXCLUDE")) | set(_csv_env("AUDIT_LESSON_BLOCK")))
     try:
-        body = _post_service(_lessons_url(), {"query": f"{function}: {focus}", "top_k": LESSONS_TOP_K_MAX})
+        body = _post_service(precedent_filter.lessons_url(PRECEDENT_SERVICE_URL), {"query": f"{function}: {focus}", "top_k": LESSONS_TOP_K_MAX})
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(f"[audit-mcp] lessons unavailable ({type(exc).__name__})", flush=True)
         return "Lessons corpus unavailable. Proceed with code review; lessons are advisory."
     lessons = body.get("lessons") or []
-    kept = [lesson for lesson in lessons if not precedent_filter.withheld_by(lesson, blocked)]
+    kept = [lesson for lesson in lessons if not precedent_filter.lesson_withheld(lesson, blocked)]
     shown = kept[:top_k]
     print(
         f"[audit-mcp] lessons shown {len(shown)} withheld {len(lessons) - len(kept)}; "

@@ -18,11 +18,10 @@ from core.integrations.lessons.c4_reports import Report
 from mcp_bridge import precedent_filter
 
 WORDING_FIELDS = ("title", "pattern", "preconditions", "check")
-LESSON_TEXT_FIELDS = (*WORDING_FIELDS, "source_id")
 CONTEST_HOSTS = {"code-423n4", "sherlock-audit", "cantina-xyz"}
 _SUFFIX = re.compile(r"(finance|fi|protocol|network|labs|dao|org|xyz|io)$")
 _DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-")
-_SEPARATORS = re.compile(r"[\s_.\-/]")
+names_term = precedent_filter.names_term
 
 
 def _key(term: str) -> str:
@@ -69,29 +68,17 @@ def load_incidents(incidents_dir: Path) -> list[dict]:
     return [tomllib.loads(p.read_text()) for p in sorted(incidents_dir.glob("*.toml"))]
 
 
-def names_term(text: str, terms: list[str]) -> list[str]:
-    """Ingest terms ``text`` contains, ignoring case and separators."""
-    low = text.lower()
-    flat = _SEPARATORS.sub("", low)
-    return [t for t in terms if t in low or t in flat]
-
-
 def report_blocked(report: Report, body: str, terms: list[str]) -> list[str]:
     return names_term("\n".join([report.contest, report.url, report.sponsor, report.title, body]), terms)
 
 
-def lesson_text(lesson: dict, fields: tuple[str, ...] = LESSON_TEXT_FIELDS) -> str:
-    parts: list[str] = []
-    for key in fields:
-        value = lesson.get(key)
-        parts += [str(v) for v in value] if isinstance(value, list) else [str(value or "")]
-    return "\n".join(parts)
-
-
 def lesson_blocked(lesson: dict, terms: list[str]) -> list[str]:
-    return names_term(lesson_text(lesson), terms)
+    return precedent_filter.lesson_withheld(lesson, terms)
 
 
 def names_source(lesson: dict, report: Report) -> list[str]:
     """Project, repo or contract names of the source report that the lesson repeats."""
-    return precedent_filter.mentions(lesson_text(lesson, WORDING_FIELDS), report.header_terms)
+    wording = "\n".join(
+        "\n".join(v) if isinstance(v, list) else str(v) for v in (lesson.get(k, "") for k in WORDING_FIELDS)
+    )
+    return precedent_filter.mentions(wording, report.header_terms)
