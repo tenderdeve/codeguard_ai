@@ -203,8 +203,8 @@ the claim's label, e.g. "<seat>-F2"):
 Every objection also quotes, in double quotes, the words of the target claim it breaks.
 
 Break the CHECKED-SOUND lines of {attack.$seat} (its "{attack.$seat}-notes" post and any
-addendum). Take every "{attack.$seat}-S<n>" line on a function that moves value or
-writes a tracked total: at least 3, or all of them if fewer. For each, state the
+addendum). Of its "{attack.$seat}-S<n>" lines on a function that moves value or
+writes a tracked total, take the 2 you judge weakest (or all if fewer). For each, state the
 invariant the line claims, then try a caller, amount, state or call order from outside
 the function it guards. Broken: kind "object", `to`: ["{attack.$seat}"], `target` the
 S label, `rank` the severity of the defect. Holds: kind "support", `to`:
