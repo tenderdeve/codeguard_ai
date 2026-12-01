@@ -3,13 +3,15 @@
 
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
     hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [--effort LEVEL] [...]
-    hive_rs.py <incident.toml> [--judged ...] --dry-run   # hive validate + dry-run, no agents
+    hive_rs.py <incident.toml> --solo [--grade-partial]
+    hive_rs.py <incident.toml> [--judged ... | --solo] --dry-run   # hive validate + dry-run, no agents
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
-The playbook is hive_pack/audit.toml (arm A), or hive_pack/audit-judged.toml with
---judged, run as committed; --effort LEVEL runs a copy of the judged playbook (and
-its cards) in the run directory whose reviewer seats ask Claude Code for that
-reasoning effort (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
+The playbook is hive_pack/audit.toml (arm A), hive_pack/audit-judged.toml with
+--judged, or hive_pack/audit-solo.toml (one opus seat) with --solo, run as
+committed; --effort LEVEL runs a copy of the judged playbook (and its cards) in
+the run directory whose reviewer seats ask Claude Code for that reasoning effort
+(`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
 the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
@@ -54,7 +56,8 @@ import funnel  # noqa: E402
 import run as hb  # noqa: E402
 
 PACK = HERE / "hive_pack"
-PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml"}
+PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml",
+             "solo": PACK / "audit-solo.toml"}
 PLAYBOOK = PLAYBOOKS["base"]
 FLAGS = ("skeptic", "coverage")
 JUDGED_FLAGS = ("falsify", "appeal", "judge")
@@ -126,7 +129,15 @@ def run_vars(incident: dict, bridge_url: str, bearer: str,
     }
 
 
-def brief_text(incident: dict) -> str:
+def solo_vars(incident: dict, bridge_url: str, bearer: str) -> dict:
+    return {"bridge_url": bridge_url, "bridge_bearer": bearer,
+            "task": hb.task_text(incident, single=True)}
+
+
+def brief_text(incident: dict, name: str = "base") -> str:
+    if name == "solo":
+        return (f"Audit {incident['task']['protocol']}: one auditor covers the whole audit "
+                "checklist, challenges its own notes, then proofs, then report.")
     slices = "\n".join(f"- {f['id']}: {f['name']}" for f in hb.facets())
     return (
         f"Audit {incident['task']['protocol']}: four reviewers each own one "
@@ -305,7 +316,7 @@ def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
 
 
 def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
-                playbook: Path = PLAYBOOK) -> list[tuple[str, bool, str]]:
+                playbook: Path = PLAYBOOK, name: str = "base") -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
     the binary, its pin and the null meta it sends."""
     incidents = hb.all_incidents()
@@ -313,7 +324,8 @@ def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: lis
         if value:
             rendered = rendered.replace(value, REDACTED)
     texts = {
-        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident), frozenset()),
+        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident, name),
+                               frozenset()),
         "rendered prompts": (rendered, frozenset()),
         "cards": (cards_text(), card_allowlist(incidents)),
     }
@@ -571,21 +583,28 @@ def effort_playbook(playbook: Path, effort: str, into: Path) -> Path:
     return out
 
 
-def dry_run(incident: dict, enabled: set[str], judged: bool = False,
+def arm_vars(name: str, incident: dict, bridge_url: str, bearer: str,
+             enabled: set[str]) -> dict:
+    if name == "solo":
+        return solo_vars(incident, bridge_url, bearer)
+    return run_vars(incident, bridge_url, bearer, enabled, name == "judged")
+
+
+def dry_run(incident: dict, enabled: set[str], name: str = "base",
             effort: str | None = None) -> int:
-    playbook = PLAYBOOKS["judged" if judged else "base"]
+    playbook = PLAYBOOKS[name]
     with tempfile.TemporaryDirectory() as tmp:
         if effort:
             playbook = effort_playbook(playbook, effort, Path(tmp) / "pack")
         var_file = Path(tmp) / "vars.json"
-        write_private(var_file, json.dumps(run_vars(incident, "http://127.0.0.1:1/mcp",
-                                                    REDACTED, enabled, judged)))
+        write_private(var_file, json.dumps(arm_vars(name, incident, "http://127.0.0.1:1/mcp",
+                                                    REDACTED, enabled)))
         hive = str(hive_bin())
         code = subprocess.run([hive, "validate", str(playbook), "--var-file", str(var_file)],
                               check=False).returncode
         return code or subprocess.run(
             [hive, "dry-run", str(playbook), "--var-file", str(var_file),
-             "--brief", brief_text(incident)], check=False).returncode
+             "--brief", brief_text(incident, name)], check=False).returncode
 
 
 def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path, name: str,
@@ -610,11 +629,11 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             write_private(var_file, json.dumps(values))
             redacted = json.dumps({**values, "bridge_bearer": REDACTED}, indent=2)
             (run_dir / "vars.redacted.json").write_text(redacted)
-            code, rendered = dry_run_text(var_file, brief_text(incident), playbook=playbook)
+            code, rendered = dry_run_text(var_file, brief_text(incident, name), playbook=playbook)
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer], playbook)
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name)
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
@@ -636,7 +655,7 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
                 "incident": incident["id"],
                 "target": str(target),
                 "model": "opus",
-                "facet_model": "sonnet",
+                "facet_model": None if name == "solo" else "sonnet",
                 "skeptic": "claude" if "skeptic" in enabled else None,
                 "coverage": "coverage" in enabled,
                 "cards": True,
@@ -699,16 +718,15 @@ def new_run_dir(incident: dict, suffix: str) -> Path:
 
 
 def main_run(args) -> int:
-    judged = args.judged
-    name = "judged" if judged else "base"
+    name = "judged" if args.judged else "solo" if args.solo else "base"
     playbook = PLAYBOOKS[name]
     incident = tomllib.loads(args.incident.read_text())
     enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
     if args.dry_run:
-        return dry_run(incident, enabled, judged, args.effort)
+        return dry_run(incident, enabled, name, args.effort)
     export(args.incident)
     target = hb.export_dest(incident)
-    run_dir = new_run_dir(incident, "-judged" if judged else "")
+    run_dir = new_run_dir(incident, "" if name == "base" else f"-{name}")
     shutil.copy(args.incident, run_dir / "incident.toml")
     if args.effort:
         playbook = effort_playbook(playbook, args.effort, run_dir / "pack")
@@ -716,10 +734,10 @@ def main_run(args) -> int:
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
         prepare=lambda: {"reviewer_effort": args.effort} if args.effort else {},
-        values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, judged),
+        values_for=lambda url, bearer: arm_vars(name, incident, url, bearer, enabled),
         command=lambda var_file: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
-            "--var-file", str(var_file), "--brief", brief_text(incident)],
+            "--var-file", str(var_file), "--brief", brief_text(incident, name)],
     )
 
 
@@ -905,6 +923,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: authors appeal lowered or rejected claims to the judge seat")
     p.add_argument("--judge", action="store_true",
                    help="judged: the judge seat rules on every disputed claim before the report")
+    p.add_argument("--solo", action="store_true",
+                   help="run hive_pack/audit-solo.toml (one opus seat holding every role)")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
@@ -919,6 +939,9 @@ def main(argv: list[str] | None = None) -> int:
     misused = [f"--{f}" for f in (*JUDGED_FLAGS, "effort") if getattr(args, f)]
     if misused and not args.judged:
         p.error(f"{', '.join(misused)} need --judged (the judged playbook)")
+    clashes = [f"--{f}" for f in ("judged", *FLAGS) if getattr(args, f)]
+    if args.solo and clashes:
+        p.error(f"--solo runs one seat and takes no {', '.join(clashes)}")
     return main_run(args)
 
 
