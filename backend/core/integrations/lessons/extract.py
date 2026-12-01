@@ -18,14 +18,8 @@ from core.integrations.lessons.c4_reports import Finding, Report
 MODEL = "sonnet"
 MAX_FINDING_CHARS = 12_000
 CALL_TIMEOUT_SECS = 300
-_BILLING_ENV = {
-    "ANTHROPIC_API_KEY",
-    "ANTHROPIC_AUTH_TOKEN",
-    "ANTHROPIC_BASE_URL",
-    "CLAUDE_CODE_USE_BEDROCK",
-    "CLAUDE_CODE_USE_VERTEX",
-}
-_BILLING_ENV_PREFIXES = ("AWS_", "GOOGLE_")
+_BILLING_ENV = {"CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"}
+_BILLING_ENV_PREFIXES = ("ANTHROPIC_", "AWS_", "GOOGLE_")
 
 SYSTEM_PROMPT = """You turn one smart-contract audit finding into a reusable audit lesson.
 The lesson must apply to any codebase with the same flaw. Never name the audited
