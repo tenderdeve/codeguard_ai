@@ -733,7 +733,7 @@ def main_run(args) -> int:
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
         prepare=lambda: {k: v for k, v in (("reviewer_effort", args.effort),
-                                           ("reviewer_model", args.reviewer_model)) if v},
+                                           ("facet_model", args.reviewer_model)) if v},
         values_for=lambda url, bearer: run_vars(incident, url, bearer, enabled, judged),
         command=lambda var_file: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
