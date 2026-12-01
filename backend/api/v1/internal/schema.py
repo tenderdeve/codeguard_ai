@@ -43,8 +43,7 @@ class LessonMatchRequest(BaseModel):
     """Request body for the internal audit-lessons endpoint (``recall_lessons``)."""
 
     query: str
-    top_k: int = Field(default=3, ge=1, le=20)
-    min_score: float | None = None
+    top_k: int = Field(default=3, ge=1, le=5)
 
 
 class MemoryAutoUpdatePayload(BaseModel):

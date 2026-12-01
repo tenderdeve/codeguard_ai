@@ -66,5 +66,5 @@ async def match_lessons(
     _: Annotated[None, Depends(verify_claim_secret)],
 ) -> dict:
     """Return audit lessons resembling the property a seat is checking."""
-    lessons = await retrieve_lessons(payload.query, top_k=payload.top_k, min_score=payload.min_score)
+    lessons = await retrieve_lessons(payload.query, top_k=payload.top_k)
     return {"lessons": lessons}
