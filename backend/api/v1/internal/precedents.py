@@ -20,6 +20,7 @@ from fastapi import APIRouter, Depends
 from api.v1.internal.routes import verify_claim_secret
 from api.v1.internal.schema import LessonMatchRequest, PrecedentMatchRequest
 from core.integrations.exploit_sources.precedent_retrieval import (
+    lessons_terms_sha256,
     retrieve_lessons,
     retrieve_precedents_for_code,
     retrieve_precedents_for_hypothesis,
@@ -65,6 +66,7 @@ async def match_lessons(
     payload: LessonMatchRequest,
     _: Annotated[None, Depends(verify_claim_secret)],
 ) -> dict:
-    """Return audit lessons resembling the property a seat is checking."""
+    """Return audit lessons resembling the property a seat is checking, and the
+    incident term set the corpus was built against."""
     lessons = await retrieve_lessons(payload.query, top_k=payload.top_k)
-    return {"lessons": lessons}
+    return {"lessons": lessons, "terms_sha256": await lessons_terms_sha256()}
