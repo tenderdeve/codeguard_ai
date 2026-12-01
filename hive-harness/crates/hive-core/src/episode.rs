@@ -1131,7 +1131,6 @@ impl Episode<'_> {
         text: impl Fn(usize) -> String,
     ) -> Vec<String> {
         let item = self.slot(name).seat.item.is_some();
-        let mut rerun = false;
         loop {
             let mut replies = Vec::with_capacity(count);
             let mut lost = false;
@@ -1146,11 +1145,11 @@ impl Episode<'_> {
             if !(item && lost) {
                 return replies;
             }
-            if rerun || !self.rerun(phase, name).await {
-                self.item_lost(phase, name);
+            let rerun_before = lock(&self.items).get(name).is_some_and(|s| s.reruns > 0);
+            if rerun_before || !self.rerun(phase, name).await {
+                self.item_lost(phase, name).await;
                 return replies;
             }
-            rerun = true;
         }
     }
 
@@ -1188,7 +1187,14 @@ impl Episode<'_> {
         }
     }
 
-    fn item_lost(&self, phase: &str, name: &str) {
+    /// Marks `name`'s item lost and closes its seat, so later turns skip it.
+    async fn item_lost(&self, phase: &str, name: &str) {
+        let slot = self.slot(name);
+        if let Some(seat) = slot.conn.lock().await.take() {
+            seat.cancel().await;
+            seat.close().await;
+        }
+        lock(&slot.stats).alive = false;
         lock(&self.items).entry(name.to_string()).or_default().lost = true;
         self.tel
             .event(phase, Some(name), "item_lost", self.item_fields(name));

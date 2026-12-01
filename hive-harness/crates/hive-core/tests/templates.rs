@@ -334,3 +334,61 @@ fn rows_from_run_time_vars_are_launch_secrets() {
     .unwrap();
     assert!(unbound.launch_secrets().is_empty());
 }
+
+#[tokio::test]
+async fn a_lost_item_stays_lost_in_later_phases() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = format!(
+        "{}\n[[phases]]\nkind = \"round\"\nid = \"again\"\nroles = [\"worker\"]\nprompt = \"again\"\n",
+        fanout(&rows(2)).replace(
+            "[prompts]\n",
+            "[prompts]\nagain = \"Again on {item.path}.\"\n"
+        )
+    );
+    let mut pb = inline(&text, dir.path());
+    let hang = json!({"op": "hang", "on_cancel": true});
+    let scripts = BTreeMap::from([
+        (
+            "u1",
+            json!([
+                rule("Work", hang.clone()),
+                rule("Again", hang.clone()),
+                rule("Time is up", echo("wrapped")),
+            ]),
+        ),
+        (
+            "u2",
+            json!([rule("Work", post("notes")), rule("Again", post("more"))]),
+        ),
+    ]);
+    fake_seats(&mut pb, dir.path(), &scripts);
+    let opts = options(dir.path());
+    let run_dir = opts.run_dir.clone();
+    let summary = hive_core::run(&pb, opts, CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        summary.stop_reason,
+        StopReason::Completed,
+        "{:?}",
+        summary.error
+    );
+
+    let events = events(&run_dir);
+    let of = |event: &str, phase: &str| -> usize {
+        find(&events, event)
+            .iter()
+            .filter(|e| e["seat"] == "u1" && e["phase"] == phase)
+            .count()
+    };
+    assert_eq!(of("seat_rerun", "work"), 1);
+    assert_eq!(of("item_lost", "work"), 1);
+    assert_eq!(of("seat_rerun", "again"), 0);
+    assert_eq!(of("turn_skipped", "again"), 1);
+    let run = run_json(&run_dir);
+    assert_eq!(run["items"]["u1"]["status"], "lost");
+    assert_eq!(run["items"]["u1"]["reruns"], 1);
+    assert_eq!(run["seats"]["u1"]["alive"], false);
+    assert_eq!(run["items"]["u2"]["status"], "covered");
+    assert!(all_dead(&seat_pids(&events)), "seat processes left behind");
+}
