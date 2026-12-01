@@ -182,7 +182,13 @@ items without quoting anything. These knobs let a playbook counter it:
   non-space characters to have a `file:line` on its own line of text or the line
   before, and to appear (whitespace-squashed, multi-line allowed) within
   `quote_window` lines of it. An unanchored quote fails; shorter quotes are neither
-  checked nor cited. `Makefile:2`-style names count when that file exists;
+  checked nor cited. A path that does not exist as cited (`Vault.sol:12`,
+  `contracts/Vault.sol:12`) resolves to the one workspace file whose path ends with
+  it component-wise and is cited under that full path; several matches fail with
+  "matches N files; cite the full path". That search skips `.git`, `target` and
+  symlinks, enters `node_modules` only for a path naming it or starting with `@`,
+  lists at most 20 000 files and is built once per run. Paths may contain `@` and
+  `+`. `Makefile:2`-style names count when that file exists;
   `example.com:8080` is a host. Under `quote_exists` only checked-and-found
   citations count as cites (and so as new evidence for pile-on). `location` needs at
   least one `file:line`. `quote_required` (needs `quote_exists`) passes evidence only
