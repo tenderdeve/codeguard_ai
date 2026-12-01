@@ -29,7 +29,7 @@ use regex::Regex;
 /// What counts as evidence on its face: a quote (backticks or double
 /// quotes), a `file:line` reference, or a room seq (`#12`, `seq 12`).
 pub const EVIDENCE: &str =
-    r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
+    r#"`[^`]+`|"[^"]+"|“[^”]+”|[\w./@+-]+\.[A-Za-z0-9]+:\d+|#\d+|(?i:\bseq\s*=?\s*\d+)"#;
 
 pub const VERIFIERS: &[&str] = &["form", "quote_exists", "location", "quote_required"];
 pub const DEFAULT_WINDOW: usize = 3;
@@ -49,7 +49,7 @@ fn evidence_re() -> &'static Regex {
 
 fn location_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
-    RE.get_or_init(|| Regex::new(r"([\w./-]+\.[A-Za-z0-9]+):(\d+)").expect("static pattern"))
+    RE.get_or_init(|| Regex::new(r"([\w./@+-]+\.[A-Za-z0-9]+):(\d+)").expect("static pattern"))
 }
 
 fn quote_re() -> &'static Regex {
@@ -70,7 +70,7 @@ fn squash(text: &str) -> String {
 /// length), so words inside them are not read as labels or ranks.
 pub fn mask_citations(text: &str) -> String {
     static TOKEN: OnceLock<Regex> = OnceLock::new();
-    let token = TOKEN.get_or_init(|| Regex::new(r"[\w./-]+:\d+").expect("static pattern"));
+    let token = TOKEN.get_or_init(|| Regex::new(r"[\w./@+-]+:\d+").expect("static pattern"));
     let mut bytes = text.as_bytes().to_vec();
     for m in quote_spans().find_iter(text).chain(token.find_iter(text)) {
         for b in &mut bytes[m.start()..m.end()] {
@@ -136,7 +136,7 @@ impl Default for Verifiers {
 fn ref_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
-        Regex::new(r"(?:^|[^\w./:@-])((?:\.{0,2}/)?[\w.-]+(?:/[\w.-]+)*):(\d+)\b")
+        Regex::new(r"(?:^|[^\w./:@+-])((?:\.{0,2}/)?[\w.@+-]+(?:/[\w.@+-]+)*):(\d+)\b")
             .expect("static pattern")
     })
 }
@@ -582,6 +582,50 @@ mod tests {
         let prose = v.check("ratio step:3 in prose, see docs/design.md:10");
         assert!(prose.ok, "an extensionless word that is no file: {prose:?}");
         assert_eq!(prose.cites, ["docs/design.md:10"]);
+    }
+
+    #[test]
+    fn paths_with_at_and_plus_are_references() {
+        let (_d, v) = workspace();
+        let ws = v.workspace.clone().unwrap();
+        let oz = ws.join("node_modules/@openzeppelin/contracts/token/ERC20");
+        std::fs::create_dir_all(&oz).unwrap();
+        std::fs::write(
+            oz.join("ERC20.sol"),
+            "pragma x;\nfunction transfer(address to)\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(ws.join("lib/c++")).unwrap();
+        std::fs::write(ws.join("lib/c++/a+b.cpp"), "int main() { return 42; }\n").unwrap();
+        let oz_ref = "node_modules/@openzeppelin/contracts/token/ERC20/ERC20.sol";
+        let verdict = v.check(&format!("{oz_ref}:2 `function transfer(address to)`"));
+        assert!(verdict.ok, "{verdict:?}");
+        assert!(
+            verdict.cites.contains(&format!("{oz_ref}:2")),
+            "{verdict:?}"
+        );
+        let plus = v.check("lib/c++/a+b.cpp:1 `int main() { return 42; }`");
+        assert!(plus.ok, "{plus:?}");
+        assert!(plus.cites.contains(&"lib/c++/a+b.cpp:1".to_string()));
+        assert_eq!(
+            cites(&format!("{oz_ref}:2")),
+            [format!("{oz_ref}:2")],
+            "the unchecked cite keeps the whole path"
+        );
+    }
+
+    #[test]
+    fn emails_and_decorators_in_prose_are_not_references() {
+        let (_d, v) = workspace();
+        let verdict = v.check(
+            "mail dev@example.com:25 or ops@corp.io:587, see @Override:3 and @dev:1; \
+             docs/design.md:10 `the retry cap is 30 seconds`",
+        );
+        assert!(verdict.ok, "{verdict:?}");
+        assert_eq!(
+            verdict.cites,
+            ["\"the retry cap is 30 seconds\"", "docs/design.md:10"]
+        );
     }
 
     #[test]
