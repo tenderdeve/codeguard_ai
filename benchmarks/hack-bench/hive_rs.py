@@ -110,6 +110,11 @@ def with_arbiter(enabled: set[str] | frozenset[str]) -> set[str]:
     return set(enabled) | ({"arbiter"} if {"appeal", "judge"} & set(enabled) else set())
 
 
+def attack_map(ids: list[str]) -> dict[str, str]:
+    """Each seat's assigned target for breaking CHECKED-SOUND lines: the next seat in order."""
+    return {seat: ids[(k + 1) % len(ids)] for k, seat in enumerate(ids)}
+
+
 def run_vars(incident: dict, bridge_url: str, bearer: str,
              enabled: set[str] | frozenset[str] = frozenset(), judged: bool = False) -> dict:
     """Everything the playbook takes at run time, as the var file holds it."""
@@ -122,6 +127,7 @@ def run_vars(incident: dict, bridge_url: str, bearer: str,
         "refute": hb.refute_text(incident, ROOM_NOTES),
         "facet": {f["id"]: hb.facet_text(incident, f) for f in facets},
         "peers": {i: ", ".join(o for o in ids if o != i) for i in ids},
+        **({"attack": attack_map(ids)} if judged else {}),
         **{flag: "on" if flag in enabled else "off" for flag in playbook_flags(judged)},
     }
 
@@ -375,6 +381,61 @@ def model_ids(acp_log: Path) -> list[str]:
 
 
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
+SOUND_LABEL = re.compile(r"\b([a-z]+)-S\d+\b")
+QUOTED = re.compile(r"[\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]")
+
+
+def owner(label: str) -> str | None:
+    m = SOUND_LABEL.fullmatch(label or "")
+    return m.group(1) if m else None
+
+
+def claim_post(label: str | None) -> str | None:
+    """The post a claim's text is in: its own post, or its owner's notes for an S label."""
+    return f"{owner(label)}-notes" if owner(label) else label
+
+
+def squash(text: str) -> str:
+    return " ".join(text.split())
+
+
+def quotes_target(objection: dict, posts: list[str]) -> bool:
+    spans = [squash(q) for q in QUOTED.findall(objection.get("body") or "")]
+    return any(len(q.split()) >= 5 and any(q in p for p in posts) for q in spans)
+
+
+def sound_summary(ledger: list[dict], room: list[dict]) -> dict:
+    """How the CHECKED-SOUND lines were challenged: cells posted, attempts on them in
+    cross-review, concessions, and those that reached the ledger as findings."""
+    notes = [r for r in room if r.get("kind") == "post" and r.get("target") == f"{r.get('seat')}-notes"]
+    cells = {m.group(0) for r in notes for m in SOUND_LABEL.finditer(r.get("body") or "")
+             if m.group(1) == r["seat"]}
+    attempts = [r for r in room if r.get("phase") == "cross" and r.get("kind") in ("object", "support")
+                and owner(r.get("target")) not in (None, r.get("seat"))]
+    assigned = attack_map([f["id"] for f in hb.facets()])
+    by_seq = {r.get("seq"): r for r in room}
+    conceded = {
+        label for r in room if r.get("kind") == "answer" and r.get("concede")
+        for label in [r.get("target"), *(by_seq.get(q, {}).get("target") for q in r.get("re") or [])]
+        if owner(label) == r.get("seat")}
+    posts: dict[str, list[str]] = {}
+    for r in room:
+        if r.get("kind") == "post" and r.get("target"):
+            posts.setdefault(r["target"], []).append(squash(r.get("body") or ""))
+    objections = [r for r in room if r.get("kind") == "object"]
+    return {
+        "cells": len(cells),
+        "attempted": len({r["target"] for r in attempts}),
+        "objected": len({r["target"] for r in attempts if r["kind"] == "object"}),
+        "by_assigned": len({r["target"] for r in attempts
+                            if assigned.get(r["seat"]) == owner(r["target"])}),
+        "seats_challenging": len({r["seat"] for r in attempts}),
+        "conceded": len(conceded),
+        "to_findings": sum(1 for e in ledger if e.get("status") == "finding"
+                           and any(SOUND_LABEL.search(str(s)) for s in e.get("source") or [])),
+        "objections_quote_target": sum(quotes_target(r, posts.get(claim_post(r.get("target")), []))
+                                       for r in objections),
+    }
 
 
 def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
@@ -430,14 +491,15 @@ def judging_summary(ledger: list[dict], room: list[dict]) -> dict:
         "ranks_outside_order": sum(
             1 for r in room
             if r.get("rank") is not None and str(r["rank"]).strip().lower() not in RANK_ORDER),
+        "sound": sound_summary(ledger, room),
     }
     summary["line"] = judging_line(summary)
     return summary
 
 
 def judging_line(s: dict) -> str:
-    o, c, a, r, f, e = (s[k] for k in ("objections", "concessions", "appeals", "rulings",
-                                       "falsify", "evidence"))
+    o, c, a, r, f, e, n = (s[k] for k in ("objections", "concessions", "appeals", "rulings",
+                                          "falsify", "evidence", "sound"))
     rate = f"{e['pass_rate']:.0%}" if e["pass_rate"] is not None else "n/a"
     return (
         f"objections {o['total']} ({o['evidence_ok']} evidenced, {o['pile_on']} pile-on); "
@@ -447,7 +509,10 @@ def judging_line(s: dict) -> str:
         f"broken {f['broken']} unclear {f['unclear']}; evidence ok {e['ok']} of "
         f"{e['checked']} ({rate}); quote_exists failed {e['quote_exists_failures']}; "
         f"no checked quote {e['no_checked_quote']}; "
-        f"ranks outside order {s['ranks_outside_order']}"
+        f"ranks outside order {s['ranks_outside_order']}; "
+        f"sound {n['cells']} cells, {n['attempted']} attempted ({n['by_assigned']} by assigned, "
+        f"{n['objected']} objected) by {n['seats_challenging']} seats, {n['conceded']} conceded, "
+        f"{n['to_findings']} to findings; objections quoting target {n['objections_quote_target']}"
     )
 
 

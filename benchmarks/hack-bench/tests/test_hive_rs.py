@@ -974,7 +974,14 @@ def test_judged_run_vars_derive_the_arbiter_flag():
     assert flags(("appeal",)) == {"appeal", "arbiter"}
     assert flags(("judge", "skeptic")) == {"judge", "arbiter", "skeptic"}
     base = hive_rs.run_vars(incident(), "http://x/mcp", "tok", {"skeptic"})
-    assert not set(base) & {*JUDGING_KINDS, "arbiter"}
+    assert not set(base) & {*JUDGING_KINDS, "arbiter", "attack"}
+
+
+def test_judged_seats_each_attack_the_next_seat_in_order():
+    values = hive_rs.run_vars(incident(), "http://x/mcp", "tok", set(), judged=True)
+    assert FACET_IDS == ["ordering", "integrations", "math", "users"]
+    assert values["attack"] == {"ordering": "integrations", "integrations": "math",
+                                "math": "users", "users": "ordering"}
 
 
 @pytest.mark.parametrize("flag", ["--falsify", "--appeal", "--judge"])
@@ -1047,6 +1054,16 @@ def judged_room() -> list[dict]:
          "concession": {"to": [4, 5], "evidenced": False}, "at": 5.0, "to": ["ordering"]},
         {"seq": 7, "seat": "math", "kind": "answer", "body": "ok", "re": [3], "concede": True,
          "concession": {"to": [3], "evidenced": True}, "at": 6.0, "to": ["users"]},
+        {"seq": 8, "seat": "users", "kind": "post", "target": "users-notes", "at": 7.0, "to": [],
+         "body": "## CHECKED-SOUND\nusers-S1 withdraw checks the\ncap before the transfer\n"
+                 "users-S2 fee rounds up\nmath-S9 not this seat's"},
+        {"seq": 9, "seat": "math", "kind": "object", "phase": "cross", "target": "users-S1",
+         "body": 'breaks "withdraw checks the cap before the transfer"', "at": 8.0,
+         "to": ["users"]},
+        {"seq": 10, "seat": "ordering", "kind": "support", "phase": "cross", "target": "users-S2",
+         "body": "HELD: src/A.sol:9", "at": 9.0, "to": ["users"]},
+        {"seq": 11, "seat": "users", "kind": "answer", "body": "yes", "re": [9], "concede": True,
+         "at": 10.0, "to": ["math"]},
     ]
 
 
@@ -1083,6 +1100,8 @@ def judged_ledger() -> list[dict]:
              {"event": "falsify", "by": "users", "phase": "falsify", "outcome": "unclear",
               "evidence": "", "evidence_ok": False, "notes": []},
              {"event": "falsified", "by": "harness", "phase": "falsify", "outcome": "unclear"}]},
+        {"id": "C5", "title": "v", "author": "users", "status": "finding", "severity": "High",
+         "source": ["users-S1", "users-notes"], "marks": [], "history": []},
     ]
 
 
@@ -1097,12 +1116,15 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     judged_rust_run(run_dir / "hive")
     meta = hive_rs.map_run(run_dir, {"harness": {}, "playbook": {"name": "judged"}})
     j = meta["judging"]
-    assert j["objections"] == {"total": 3, "evidence_ok": 1, "pile_on": 1}
+    assert j["objections"] == {"total": 4, "evidence_ok": 1, "pile_on": 1}
     assert j["appeals"] == {"filed": 1, "rulings": 1, "applied": 1}
     assert j["falsify"] == {"held": 1, "broken": 1, "unclear": 1}
     assert j["evidence"] == {"checked": 9, "ok": 3, "quote_exists_failures": 2,
                              "no_checked_quote": 1, "pass_rate": 0.33}
     assert j["ranks_outside_order"] == 1 and j["rank_restored"] == 1
+    assert j["sound"] == {"cells": 2, "attempted": 2, "objected": 1, "by_assigned": 1,
+                          "seats_challenging": 2, "conceded": 1, "to_findings": 1,
+                          "objections_quote_target": 1}
 
     target = tmp_path / "target"
     target.mkdir()
@@ -1111,8 +1133,9 @@ def test_map_run_summarises_judging_from_ledger_history_and_room(tmp_path):
     (run_dir / "run.json").write_text(json.dumps(meta))
     run.cmd_collect(SimpleNamespace(run_dir=run_dir))
     score = (run_dir / "SCORE.md").read_text()
-    assert "\njudging: objections 3" in score
+    assert "\njudging: objections 4" in score
     assert "quote_exists failed 2; no checked quote 1;" in score
+    assert "sound 2 cells, 2 attempted (1 by assigned, 1 objected) by 2 seats" in score
 
 
 def test_arm_a_run_gets_no_judging_summary_even_with_history(tmp_path):
