@@ -148,7 +148,11 @@ and the same turns once more, after a `seat_rerun` event; lost again, its item
 is `lost` (event `item_lost` with `from`, `index`, `key`). `run.json` holds
 `items`, per template seat its `from`, `index`, `key`, `reruns` and `status`:
 `covered` (it posted to the room), `empty` (it took turns and posted nothing),
-`lost`, or `pending` (no turn yet).
+`lost`, or `pending` (no turn yet). A seat gets one rerun per run, not per
+phase: a lost item's seat is closed and later phases skip it. The rerun starts a
+fresh session that does not remember earlier phases. Item state is not
+checkpointed, so a resume starts every item over with no reruns used. A
+template seat's card is a template, so `{{x}}` in it becomes `{x}`.
 
 Examples: `examples/review.toml` (independent review, challenge, discussion, judge),
 `examples/review-judged.toml` (the same with `[rules]`, appeal, falsify and an
