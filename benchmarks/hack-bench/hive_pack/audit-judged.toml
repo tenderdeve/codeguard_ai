@@ -12,7 +12,7 @@ the CHECKED-SOUND claims kept in the ledger (falsify), and the judge rules on ev
 disputed claim before the report (judge).
 
 Run-time values come from a private var file written by hive_rs.py --judged:
-bridge_url, bridge_bearer, refute, the tables facet and peers (keyed by seat), and
+bridge_url, bridge_bearer, refute, the tables facet, peers and attack (keyed by seat), and
 the flags skeptic, coverage, falsify, appeal, judge and arbiter (off by default;
 arbiter is on when appeal or judge is)."""
 brief = "Audit the incident: four reviewers each own one slice of the audit checklist, then cross-review, then proofs, then report."
@@ -200,13 +200,24 @@ the claim's label, e.g. "<seat>-F2"):
     deserves by the severity card;
   - kind "support" if it holds: add your own evidence, and say if you would rank it
     higher or lower and why.
-Also check their CHECKED-SOUND claims that touch your slice ("<seat>-S<n>" labels):
-object to any that rest on "by design", "standard", "admin only" or "unlikely",
-with the claim's label as `target` and the severity of the defect as `rank`. One
-objection per claim is enough: repeating another seat's objection without a new
-cited line does not count. If reading their notes gives you a new finding (two notes
-combining into one bug counts), post it as kind "post" with the next free
-"{name}-F<n>" label as `target` and its severity as `rank`. Then reply "done"."""
+Every objection also quotes, in double quotes, the words of the target claim it breaks.
+
+Break the CHECKED-SOUND lines of {attack.$seat} (its "{attack.$seat}-notes" post and any
+addendum). Take every "{attack.$seat}-S<n>" line on a function that moves value or
+writes a tracked total: at least 3, or all of them if fewer. For each, state the
+invariant the line claims, then try a caller, amount, state or call order from outside
+the function it guards. Broken: kind "object", `to`: ["{attack.$seat}"], `target` the
+S label, `rank` the severity of the defect. Holds: kind "support", `to`:
+["{attack.$seat}"], `target` the S label, body starting "HELD:" with the cited line
+that stopped you. A sound line resting on a trusted role, bounded loss, recoverability
+or design intent argues rank, not soundness: object to it.
+Other seats' CHECKED-SOUND claims that touch your slice: object to any that rest on
+"by design", "standard", "admin only" or "unlikely", with the claim's label as `target`
+and the severity of the defect as `rank`. One objection per claim is enough: repeating
+another seat's objection without a new cited line does not count. If reading their
+notes gives you a new finding (two notes combining into one bug counts), post it as
+kind "post" with the next free "{name}-F<n>" label as `target` and its severity as
+`rank`. Then reply "done"."""
 
 skeptic = """
 You are seat "{name}", the skeptic. Call room_read with since=0 (page by page
@@ -265,7 +276,9 @@ Open objections against you (answer each, kind "answer", `re` = its seq): seq {p
 Concede (`concede`: true) only when the objection's cited line is really in the code
 and really breaks your claim; otherwise defend it with your own cited line. A
 concession to an objection whose citation does not check out does not lower your
-claim.
+claim. A concession names the step of your claim the objection broke. A trusted role,
+bounded loss or recoverability can change a claim's rank, never whether the defect
+exists; an objection arguing a path your claim did not make is answered, not conceded.
 """
 
 prover = """
