@@ -60,7 +60,7 @@ def test_lesson_lookup_needs_a_focus(monkeypatch):
 
 
 @pytest.mark.usefixtures("repo")
-def test_lessons_are_queried_on_the_lessons_route_and_capped(monkeypatch):
+def test_lessons_are_queried_on_the_lessons_route_and_capped(monkeypatch, capsys):
     sent = _serve(monkeypatch, [{**GENERIC, "pattern": "x" * 900, "source_id": f"c4:{i}"} for i in range(9)])
     out = server.tool_recall_lessons({"anchor": "src/Pair.sol:swap", "focus": "share price", "top_k": 50})
     url, body = sent[0]
@@ -68,6 +68,10 @@ def test_lessons_are_queried_on_the_lessons_route_and_capped(monkeypatch):
     assert body["query"] == "swap: share price"
     assert len(out) <= server.LESSONS_MAX_OUTPUT_CHARS and out.endswith("[truncated]")
     assert out.count("Pattern:") <= server.LESSONS_TOP_K_MAX
+    assert body["top_k"] == server.LESSONS_TOP_K_MAX
+    capsys.readouterr()
+    server.tool_recall_lessons({"anchor": "Pair.swap", "focus": "share price", "top_k": "many"})
+    assert "lessons shown 3 withheld 0" in capsys.readouterr().out
 
 
 @pytest.mark.usefixtures("repo")

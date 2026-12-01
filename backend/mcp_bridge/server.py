@@ -510,9 +510,9 @@ def _format_lessons(lessons: list[dict[str, Any]]) -> str:
     blocks = []
     for i, lesson in enumerate(lessons, 1):
         blocks.append(
-            f"{i}. {lesson.get('title') or 'Untitled'} [{lesson.get('source_id') or '?'}]\n"
-            f"   Pattern: {lesson.get('pattern') or ''}\n"
-            f"   Check: {lesson.get('check') or ''}"
+            f"{i}. {lesson['title']} [{lesson['source_id']}]\n"
+            f"   Pattern: {lesson['pattern']}\n"
+            f"   Check: {lesson['check']}"
         )
     out = "\n".join(blocks)
     if len(out) > LESSONS_MAX_OUTPUT_CHARS:
@@ -526,12 +526,13 @@ def tool_recall_lessons(args: dict[str, Any]) -> str:
     focus = (args.get("focus") or "").strip()
     if not focus:
         raise ToolError("Pass `focus`: the property you are checking on the anchored function.")
-    top_k = max(1, min(int(args.get("top_k") or 3), LESSONS_TOP_K_MAX))
+    try:
+        top_k = max(1, min(int(args.get("top_k") or 3), LESSONS_TOP_K_MAX))
+    except (TypeError, ValueError):
+        top_k = 3
     blocked = sorted(set(_csv_env("AUDIT_PRECEDENT_EXCLUDE")) | set(_csv_env("AUDIT_LESSON_BLOCK")))
     try:
-        body = _post_service(
-            _lessons_url(), {"query": f"{function}: {focus}", "top_k": top_k + LESSONS_TOP_K_MAX}
-        )
+        body = _post_service(_lessons_url(), {"query": f"{function}: {focus}", "top_k": LESSONS_TOP_K_MAX})
     except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
         print(f"[audit-mcp] lessons unavailable ({type(exc).__name__})", flush=True)
         return "Lessons corpus unavailable. Proceed with code review; lessons are advisory."
@@ -540,7 +541,7 @@ def tool_recall_lessons(args: dict[str, Any]) -> str:
     shown = kept[:top_k]
     print(
         f"[audit-mcp] lessons shown {len(shown)} withheld {len(lessons) - len(kept)}; "
-        f"returned: {', '.join(str(x.get('source_id') or '?') for x in shown) or 'none'}",
+        f"returned: {', '.join(x['source_id'] for x in shown) or 'none'}",
         flush=True,
     )
     if not shown:
@@ -1195,7 +1196,7 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["anchor", "focus"],
             "properties": {
                 "anchor": {"type": "string", "description": "REQUIRED. The function you read, as Contract.function or path:function. Calls without a function that exists in the audited code are refused."},
-                "focus": {"type": "string", "description": "REQUIRED. The property you are checking, e.g. 'share price cannot be inflated by a direct transfer before the first deposit'."},
+                "focus": {"type": "string", "description": "REQUIRED. The property you are checking, e.g. 'a refund is paid at most once per order'."},
                 "top_k": {"type": "integer", "description": f"Max lessons (default 3, max {LESSONS_TOP_K_MAX})."},
             },
         },
