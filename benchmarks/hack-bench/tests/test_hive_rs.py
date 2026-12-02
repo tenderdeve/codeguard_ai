@@ -538,21 +538,21 @@ hb.cmd_collect = lambda args: (tmp / "collected").write_text(str(args.run_dir)) 
 if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
-                       dry_run=False, grade_partial={partial!r}, judged=False,
+                       dry_run=False, grade_partial={partial!r}, judged=False, solo={solo!r},
                        falsify=False, appeal=False, judge=False, effort=None)
 sys.exit(hive_rs.main_run(args))
 """
 
 
 def start_driver(tmp_path: Path, mode: str, partial: bool = False,
-                 replay: list[str] | None = None) -> subprocess.Popen:
+                 replay: list[str] | None = None, solo: bool = False) -> subprocess.Popen:
     (tmp_path / "target").mkdir(exist_ok=True)
     stub = tmp_path / "hive"
     stub.write_text(STUB_HIVE.format(python=sys.executable, sha="a" * 40))
     stub.chmod(0o755)
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.format(here=str(HERE), tmp=str(tmp_path), incident=str(MORPHO),
-                                    partial=partial, replay=replay))
+                                    partial=partial, replay=replay, solo=solo))
     env = {**os.environ, "HIVE_BIN": str(stub), "STUB_MODE": mode, "HIVE_REV": "",
            "AUDIT_MCP_BEARER": "long-lived-desk-bearer", "PRECEDENT_SERVICE_SECRET": "psecret",
            "ANTHROPIC_API_KEY": "sk-test", "GH_TOKEN": "ghp-test"}
@@ -1221,3 +1221,103 @@ def test_facets_and_checklist_give_nothing_away():
         assert hive_rs.giveaways(incident, checklist) == []
         for facet in hive_rs.hb.facets():
             assert hive_rs.giveaways(incident, facet["focus"]) == [], facet["id"]
+
+
+# ---- solo arm -------------------------------------------------------------
+
+SOLO = hive_rs.PLAYBOOKS["solo"]
+SOLO_PHASES = [("prompt", "audit"), ("prompt", "coverage"), ("prompt", "challenge"),
+               ("report", "report")]
+
+
+def solo_var_file(tmp_path: Path) -> Path:
+    path = tmp_path / "vars-solo.json"
+    values = hive_rs.solo_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER)
+    hive_rs.write_private(path, json.dumps({**values, "task": "TASK-SENTINEL"}))
+    return path
+
+
+def test_solo_playbook_validates_and_dry_runs(tmp_path):
+    path = solo_var_file(tmp_path)
+    done = subprocess.run([hive(), "validate", str(SOLO), "--var-file", str(path)],
+                          capture_output=True, text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    assert "(1 seats, 4 phases)" in done.stdout
+    done = subprocess.run([hive(), "dry-run", str(SOLO), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident(), "solo")], capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    out = done.stdout
+    seats = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
+    assert [ln.split()[:2] for ln in seats if ln.strip()] == [["solo", "role=solo"]]
+    assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == SOLO_PHASES
+    assert out.count("TASK-SENTINEL") == 1 and SENTINEL_BEARER not in out
+    for name in template_vars(SOLO) - RUNTIME_VARS:
+        assert f"<{name}" not in out, name
+    assert out.count(hive_rs.NULL_META) == 1
+
+
+def test_solo_vars_and_brief_carry_no_team_wording():
+    values = hive_rs.solo_vars(incident(), "http://x/mcp", "tok")
+    assert set(values) == {"bridge_url", "bridge_bearer", "task"}
+    assert values["task"] == run.task_text(incident(), single=True)
+    for text in (values["task"], hive_rs.brief_text(incident(), "solo")):
+        assert "reviewers" not in text and "spawn_task" not in text
+
+
+@pytest.mark.parametrize("flags", [["--judged"], ["--skeptic"], ["--coverage"],
+                                   ["--effort", "high"], ["--judge"]])
+def test_solo_refuses_team_flags(flags):
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), "--solo", *flags, "--dry-run"])
+
+
+def test_solo_run_maps_one_seat_without_judging(tmp_path):
+    run_dir = tmp_path / "r"
+    hive_dir = run_dir / "hive"
+    hive_dir.mkdir(parents=True)
+    (hive_dir / "run.json").write_text(json.dumps({
+        "stop_reason": "completed", "duration_secs": 1800.0, "total_cost_usd": 9.5,
+        "seats": {"solo": {"role": "solo", "model": "opus", "turns": 4, "cost_usd": 9.5}},
+        "files": {"report": "report.md"}}))
+    (hive_dir / "report.md").write_text("## H-01 x\nSeverity: High\n")
+    meta = hive_rs.map_run(run_dir, {"playbook": {"name": "solo"}})
+    assert list(meta["per_seat"]) == ["solo"]
+    assert meta["total_cost_usd"] == 9.5 and meta["duration_minutes"] == 30.0
+    assert (run_dir / "final-message.md").read_text() == "## H-01 x\nSeverity: High\n"
+    assert "judging" not in meta
+
+
+def test_solo_run_launches_the_solo_playbook(tmp_path):
+    proc = start_driver(tmp_path, "complete", solo=True)
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-solo")
+    seen = json.loads((run_dir / "hive" / "seen.json").read_text())
+    assert seen["argv"][:2] == ["run", str(SOLO)]
+    assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["playbook"]["name"] == "solo" and meta["facet_model"] is None
+
+
+def test_solo_playbook_and_brief_are_clean_for_every_incident():
+    incidents = run.all_incidents()
+    for inc in incidents:
+        text = SOLO.read_text() + "\n" + hive_rs.brief_text(inc, "solo")
+        assert hive_rs.held_out_leaks(incidents, text, "solo playbook") == [], inc["id"]
+        assert hive_rs.giveaways(inc, text) == [], inc["id"]
+
+
+@pytest.mark.parametrize("name", ["silo-vaults-2025", "morpho-bpa-2026", "superrare-2025"])
+def test_solo_rendered_prompts_are_clean(tmp_path, name):
+    hive()
+    inc = incident(name)
+    path = tmp_path / "vars.json"
+    hive_rs.write_private(path, json.dumps(hive_rs.solo_vars(
+        inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER)))
+    code, out = hive_rs.dry_run_text(path, hive_rs.brief_text(inc, "solo"), playbook=SOLO)
+    assert code == 0, out
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
+                                                         SOLO, "solo")}
+    assert all(checks.values()), checks
