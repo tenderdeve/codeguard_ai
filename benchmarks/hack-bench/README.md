@@ -236,6 +236,24 @@ What can be compared with what:
 | arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
 | arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
 
+### Solo arm: `--solo`
+
+```bash
+python3 hive_rs.py incidents/<id>.toml --solo --dry-run
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
+  python3 hive_rs.py incidents/<id>.toml --solo [--grade-partial]
+```
+
+`hive_pack/audit-solo.toml` is one opus seat with the same bridge tools, cards
+(`solo.md` first, then the reviewer, slice, prover, lead and severity cards), preflight,
+pins and graded report path as the team, capped at `maxBudgetUsd = 12`. It gets the
+one-auditor brief (`run.py` task text without delegation) and plays four turns in one
+session: audit, coverage, self-challenge (the refuter's argue-its-side and ranking
+rules), then proofs and the report. There is no ledger or accounting check. Runs land
+in `runs/<id>/<stamp>-hivers-solo/`; `run.json` records `duration_minutes` and
+`total_cost_usd` as for the team, so solo and team runs compare on findings, time and
+cost. `--solo` refuses `--judged`, `--skeptic`, `--coverage` and the judged flags.
+
 ### Replay from a phase
 
 ```bash
