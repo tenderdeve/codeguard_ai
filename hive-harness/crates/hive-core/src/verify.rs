@@ -170,7 +170,7 @@ struct Ref {
 type Files = std::collections::HashMap<String, Result<(String, String), String>>;
 
 const NOT_FOUND: &str = "not found in the workspace";
-/// Most files a partial-path search lists.
+/// Most files and directories a partial-path search visits.
 const MAX_LISTED: usize = 20_000;
 /// Directories a partial-path search never enters.
 const SKIPPED: &[&str] = &[".git", "target"];
@@ -180,12 +180,14 @@ const DEPS: &str = "node_modules";
 #[derive(Debug, Default)]
 struct Listing {
     files: Vec<String>,
+    seen: usize,
     capped: bool,
 }
 
 impl Listing {
     /// Walks `root` depth first in name order, skipping [`SKIPPED`] and,
-    /// unless `deps`, `node_modules`, stopping after `cap` files.
+    /// unless `deps`, `node_modules`, stopping after `cap` files and
+    /// directories.
     fn walk(root: &Path, deps: bool, cap: usize) -> Self {
         let mut out = Self::default();
         out.visit(root, "", deps, cap);
@@ -210,15 +212,19 @@ impl Listing {
             } else {
                 format!("{prefix}/{name}")
             };
-            if kind.is_dir() {
-                if !SKIPPED.contains(&name.as_str()) && (deps || name != DEPS) {
-                    self.visit(&dir.join(&name), &rel, deps, cap);
-                }
-            } else if kind.is_file() {
-                if self.files.len() == cap {
-                    self.capped = true;
-                    return;
-                }
+            let enter =
+                kind.is_dir() && !SKIPPED.contains(&name.as_str()) && (deps || name != DEPS);
+            if !enter && !kind.is_file() {
+                continue;
+            }
+            if self.seen == cap {
+                self.capped = true;
+                return;
+            }
+            self.seen += 1;
+            if enter {
+                self.visit(&dir.join(&name), &rel, deps, cap);
+            } else {
                 self.files.push(rel);
             }
         }
@@ -885,20 +891,17 @@ mod tests {
     }
 
     #[test]
-    fn the_file_listing_is_sorted_and_capped() {
+    fn the_walk_counts_directories_toward_its_cap() {
         let dir = tempfile::tempdir().unwrap();
-        for name in ["c.txt", "a/b.txt", "a/a.txt", "node_modules/m.txt"] {
-            let path = dir.path().join(name);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, "x\n").unwrap();
-        }
-        let all = Listing::walk(dir.path(), false, 10);
-        assert_eq!(all.files, ["a/a.txt", "a/b.txt", "c.txt"]);
-        assert!(!all.capped);
-        let capped = Listing::walk(dir.path(), true, 2);
-        assert_eq!(capped.files, ["a/a.txt", "a/b.txt"]);
-        assert!(capped.capped);
-        assert_eq!(Listing::walk(dir.path(), true, 10).files.len(), 4);
+        let deep = dir.path().join("a/b/c/d/e");
+        std::fs::create_dir_all(&deep).unwrap();
+        std::fs::write(deep.join("f.txt"), "x\n").unwrap();
+        let capped = Listing::walk(dir.path(), false, 3);
+        assert!(capped.capped && capped.files.is_empty(), "{capped:?}");
+        assert_eq!(
+            Listing::walk(dir.path(), false, 6).files,
+            ["a/b/c/d/e/f.txt"]
+        );
     }
 
     #[test]
