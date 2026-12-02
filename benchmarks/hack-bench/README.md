@@ -248,6 +248,50 @@ and graded report path (audit, coverage, self-challenge, proofs + report; `maxBu
 20 as a runaway guard, `run.json.budget_hit` when it trips). `--solo` refuses `--judged`,
 `--skeptic`, `--coverage` and the judged flags.
 
+`--strategy sweep|threat|actor|flow` (solo only, default `sweep`) appends an opening from
+`hive_pack/strategies.toml` to the audit brief: a threat model, the actors the code's
+access checks name, or the asset flows, each under its own heading, before steps 1-3.
+`sweep` adds nothing. The run lands in `<stamp>-hivers-solo-<strategy>/` (`sweep` keeps
+`-hivers-solo`) with `run.json.playbook.strategy`; preflight scans the rendered prompt.
+
+### Union recall: `union.py`
+
+```bash
+python3 union.py incidents/<id>.toml runs/<id>/<run> ... [--prior runs/<id>/<run> ...] \
+  [--json out.json] [--aggregate]
+```
+
+Regrades each run's report against the given incident TOML (offline, no agents) and
+prints per run the vectors detected, hit and noticed, unmatched Critical/High findings,
+the strategy and whether the audit-turn reply opened with its heading; then the union
+over the runs, recall@k (mean union over every k-subset, k = 1, 3, N), vectors newly
+raised (no `--prior` run detected them) and the ceiling over runs and priors. Held-out
+incidents are refused; `--aggregate` prints counts only.
+
+Strategy runs of one incident are sequential (one export, one bridge); different
+incidents can run side by side on their own ports:
+
+```bash
+for s in threat actor flow; do
+  HIVE_REV=... python3 hive_rs.py incidents/silo-vaults-2025.toml --solo --strategy $s --port 8921
+done &
+for s in threat actor flow; do
+  HIVE_REV=... python3 hive_rs.py incidents/morpho-bpa-2026.toml --solo --strategy $s --port 8922
+done
+```
+
+Bands, fixed before the strategy runs (silo + morpho, 11 vectors; N=5 per incident = 2
+sweep runs + threat + actor + flow; R3 = union of 3 sweep runs):
+
+| verdict | condition |
+|---|---|
+| PASS (all) | union@5 detected >= 6/11; union@5 >= R3 + 2; >= 2 vectors no prior sweep run detected; unmatched C/H <= 1.0/run |
+| KILL (any) | union@5 <= R3; 0 newly raised; unmatched C/H > 2.0/run |
+| INCONCLUSIVE | otherwise |
+
+Only on PASS: crestal validation with `--aggregate`, union of 3 sweep + 3 strategy runs
+detected >= 6/7 and above the 3-sweep union, unmatched C/H <= 1.0/run.
+
 ### Replay from a phase
 
 ```bash
