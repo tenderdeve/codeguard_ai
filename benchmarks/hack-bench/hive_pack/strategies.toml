@@ -1,0 +1,31 @@
+# Solo audit-turn openings (hive_rs.py --solo --strategy NAME): `text` follows the brief.
+
+[sweep]
+marker = ""
+text = ""
+
+[threat]
+marker = "THREAT MODEL"
+text = """
+Before step 1, build a threat model and open your reply with it under the heading
+THREAT MODEL: the assets the protocol holds or accounts for, the trust boundaries
+between its parties and contracts, the external and public entry points that cross
+those boundaries, and for each asset what an attacker would try to gain or make
+another party lose. Then do steps 1-3 as written, working the checklist in the order
+the threat model ranks those goals."""
+
+[actor]
+marker = "ACTORS"
+text = """
+Before step 1, list the actors and open your reply with the list under the heading
+ACTORS: every role the code itself names in its access checks, plus any address. For
+each actor, write what it can make the system do that harms another party. Then do
+steps 1-3 as written, checking each actor's reach against the checklist classes."""
+
+[flow]
+marker = "ASSET FLOWS"
+text = """
+Before step 1, map the asset flows and open your reply with the map under the heading
+ASSET FLOWS: trace how value enters the system, how it is accounted, how it is
+priced, how it moves between contracts and how it leaves. Then do steps 1-3 as
+written, checking the accounting at each step of every flow."""
