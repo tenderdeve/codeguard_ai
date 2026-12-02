@@ -539,20 +539,23 @@ if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False, solo={solo!r},
-                       falsify=False, appeal=False, judge=False, effort=None)
+                       falsify=False, appeal=False, judge=False, effort=None,
+                       strategy={strategy!r})
 sys.exit(hive_rs.main_run(args))
 """
 
 
 def start_driver(tmp_path: Path, mode: str, partial: bool = False,
-                 replay: list[str] | None = None, solo: bool = False) -> subprocess.Popen:
+                 replay: list[str] | None = None, solo: bool = False,
+                 strategy: str | None = None) -> subprocess.Popen:
     (tmp_path / "target").mkdir(exist_ok=True)
     stub = tmp_path / "hive"
     stub.write_text(STUB_HIVE.format(python=sys.executable, sha="a" * 40))
     stub.chmod(0o755)
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.format(here=str(HERE), tmp=str(tmp_path), incident=str(MORPHO),
-                                    partial=partial, replay=replay, solo=solo))
+                                    partial=partial, replay=replay, solo=solo,
+                                    strategy=strategy))
     env = {**os.environ, "HIVE_BIN": str(stub), "STUB_MODE": mode, "HIVE_REV": "",
            "AUDIT_MCP_BEARER": "long-lived-desk-bearer", "PRECEDENT_SERVICE_SECRET": "psecret",
            "ANTHROPIC_API_KEY": "sk-test", "GH_TOKEN": "ghp-test"}
@@ -1281,7 +1284,36 @@ def test_solo_run_launches_the_solo_playbook(tmp_path):
     assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["playbook"]["name"] == "solo" and meta["facet_model"] is None
+    assert meta["playbook"]["strategy"] == "sweep"
     assert "judging" not in meta and meta["budget_hit"] is False
+
+
+def test_solo_strategy_rides_in_the_task_and_names_the_run(tmp_path):
+    proc = start_driver(tmp_path, "complete", solo=True, strategy="threat")
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-solo-threat")
+    seen = json.loads((run_dir / "hive" / "seen.json").read_text())
+    assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
+    assert seen["vars"]["task"].endswith(hive_rs.strategy_text("threat"))
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["playbook"]["strategy"] == "threat"
+
+
+def test_sweep_task_is_the_plain_solo_brief():
+    assert hive_rs.strategy_text("sweep") == ""
+    values = hive_rs.solo_vars(incident(), "http://x/mcp", "tok", "sweep")
+    assert values == hive_rs.solo_vars(incident(), "http://x/mcp", "tok")
+    for name, entry in hive_rs.strategies().items():
+        if name != "sweep":
+            assert entry["marker"] in entry["text"], name
+
+
+def test_strategy_needs_solo_and_a_known_name():
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), "--strategy", "threat", "--dry-run"])
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), "--solo", "--strategy", "nope", "--dry-run"])
 
 
 def test_solo_ranking_rules_match_the_refuter_brief():
@@ -1301,13 +1333,14 @@ def test_budget_error_is_recorded(tmp_path):
     assert hive_rs.map_run(run_dir, {})["budget_hit"] is True
 
 
+@pytest.mark.parametrize("strategy", sorted(hive_rs.strategies()))
 @pytest.mark.parametrize("name", ["silo-vaults-2025", "morpho-bpa-2026", "superrare-2025"])
-def test_solo_rendered_prompts_are_clean(tmp_path, name):
+def test_solo_rendered_prompts_are_clean(tmp_path, name, strategy):
     hive()
     inc = incident(name)
     path = tmp_path / "vars.json"
     hive_rs.write_private(path, json.dumps(hive_rs.solo_vars(
-        inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER)))
+        inc, "http://127.0.0.1:1/mcp", SENTINEL_BEARER, strategy)))
     code, out = hive_rs.dry_run_text(path, hive_rs.brief_text(inc, "solo"), playbook=SOLO)
     assert code == 0, out
     checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
