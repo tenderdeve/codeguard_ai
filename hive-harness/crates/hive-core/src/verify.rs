@@ -356,10 +356,7 @@ impl Verifiers {
     }
 
     fn is_file(&self, rel: &str) -> bool {
-        match self.locate(rel) {
-            Ok((_, full)) => full.is_file(),
-            Err(miss) => matches!(miss, Miss::Ambiguous(_)),
-        }
+        self.locate(rel).is_ok_and(|(_, full)| full.is_file())
     }
 
     /// `rel` as cited, or, under `quote_exists` when no such path exists,
@@ -888,6 +885,27 @@ mod tests {
         let verdict = v.check("secret.txt:1 `top secret value`");
         assert!(!verdict.ok);
         assert!(verdict.notes[0].contains("not found"), "{verdict:?}");
+    }
+
+    #[test]
+    fn an_ambiguous_extensionless_name_is_prose() {
+        let (_d, v) = workspace();
+        let ws = v.workspace.clone().unwrap();
+        for dir in ["a", "b"] {
+            std::fs::create_dir_all(ws.join(dir)).unwrap();
+            std::fs::write(ws.join(dir).join("README"), "one\ntwo\nthree\n").unwrap();
+        }
+        let verdict = v.check("per README:3, docs/design.md:10 `the retry cap is 30 seconds`");
+        assert!(verdict.ok, "{verdict:?}");
+        assert_eq!(
+            verdict.cites,
+            ["\"the retry cap is 30 seconds\"", "docs/design.md:10"]
+        );
+        assert!(
+            v.check("a/README:3 `three` is cited")
+                .cites
+                .contains(&"a/README:3".to_string())
+        );
     }
 
     #[test]
