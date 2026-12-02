@@ -187,8 +187,9 @@ items without quoting anything. These knobs let a playbook counter it:
   it component-wise and is cited under that full path; several matches fail with
   "matches N files; cite the full path". That search skips `.git`, `target` and
   symlinks, enters `node_modules` only for a path naming it or starting with `@`,
-  lists at most 20 000 files and is built once per run. Paths may contain `@` and
-  `+`. `Makefile:2`-style names count when that file exists;
+  visits at most 20 000 files and directories (past that, no partial path resolves)
+  and is built once per run. Paths may contain `@` and `+`. `Makefile:2`-style
+  names count when they resolve to one file;
   `example.com:8080` is a host. Under `quote_exists` only checked-and-found
   citations count as cites (and so as new evidence for pile-on). `location` needs at
   least one `file:line`. `quote_required` (needs `quote_exists`) passes evidence only

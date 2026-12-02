@@ -14,11 +14,12 @@
 //!   whose path ends with it component-wise (`Vault.sol`,
 //!   `contracts/Vault.sol`); several matches or none fail. The search skips
 //!   `.git`, `target` and symlinks, enters `node_modules` only for a path
-//!   that names it or starts with `@`, and lists at most 20 000 files.
+//!   that names it or starts with `@`, and visits at most 20 000 files and
+//!   directories; past that cap no partial path resolves.
 //!
 //! `form` always runs, so `quote_exists` alone still needs some evidence.
-//! A name without an extension (`Makefile:2`) is a reference only when that
-//! file exists in the workspace; `example.com:8080` is a host, not a file.
+//! A name without an extension (`Makefile:2`) is a reference only when it
+//! resolves to one file in the workspace; `example.com:8080` is a host, not a file.
 //! - `location`: the text cites at least one `file:line`.
 //! - `quote_required` (with `quote_exists`): the text carries at least one
 //!   quote that `quote_exists` checked and found; a bare `file:line` or room
