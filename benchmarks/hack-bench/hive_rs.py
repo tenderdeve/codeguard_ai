@@ -386,6 +386,18 @@ def model_ids(acp_log: Path) -> list[str]:
     return sorted(found)
 
 
+def budget_hit(acp_log: Path) -> bool:
+    """Whether a prompt ended with Claude Code's budget error (maxBudgetUsd)."""
+    for line in acp_log.read_text(errors="replace").splitlines():
+        try:
+            error = json.loads(line).get("error")
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if isinstance(error, dict) and "budget" in json.dumps(error).lower():
+            return True
+    return False
+
+
 RANK_ORDER = ("critical", "high", "medium", "low", "informational")
 
 
@@ -470,12 +482,14 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     rs = json.loads((hive_dir / "run.json").read_text()) if (hive_dir / "run.json").exists() else {}
     calls: dict[str, int] = {}
     models: dict[str, list[str]] = {}
+    budget = False
     for log in sorted(hive_dir.glob("acp-*.jsonl")):
         seat = log.stem.removeprefix("acp-")
         shutil.copy(log, run_dir / f"transcript-{seat}.jsonl")
         for k, v in tool_calls(log).items():
             calls[k] = calls.get(k, 0) + v
         models[seat] = model_ids(log)
+        budget = budget or budget_hit(log)
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
     room = hive_dir / "room.jsonl"
     rows: list[dict] = []
@@ -520,6 +534,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
         interaction=(rs.get("room") or {}).get("interaction"),
         tool_calls=calls,
         models=models,
+        budget_hit=budget,
         finished_at=rs.get("ended_at"),
     )
     if playbook.get("name") == "judged":
