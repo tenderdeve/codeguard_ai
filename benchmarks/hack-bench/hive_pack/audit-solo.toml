@@ -101,8 +101,10 @@ Now prove and report. For every candidate on your list, follow the audit brief:
 call match_historical_exploits, write a Foundry test under
 test/auditagent/proof-of-code/ with create_proof_of_code_and_test, and call
 verify_finding for anything that would rank Critical or High. Then write the report
-in the format the audit brief gives and finish with generate_report. Reply with the
-full report text."""
+in the format the audit brief gives and finish with generate_report. Head each
+finding with an id made of its severity letter and a count within that severity
+(C Critical, H High, M Medium, L Low, I Informational: "### H-1: <title>",
+"### M-2: <title>"). Reply with the full report text."""
 
 [[phases]]
 kind = "prompt"

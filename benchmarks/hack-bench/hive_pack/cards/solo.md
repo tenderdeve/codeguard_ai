@@ -9,6 +9,7 @@ use your own earlier notes instead. Which card governs which turn:
 - Proof and report turn: the prover card's method, then the report format in the audit
   brief.
 
-There is no LEDGER ACCOUNTING section: report findings under your own labels.
+There is no LEDGER ACCOUNTING section: head findings with the severity ids the
+report turn gives.
 
 <!-- Own: solo arm of the hive-rs bench; maps the existing team cards onto one seat. -->
