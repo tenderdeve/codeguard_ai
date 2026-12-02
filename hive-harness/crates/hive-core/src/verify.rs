@@ -391,12 +391,12 @@ impl Verifiers {
             .filter(|f| **f == suffix || f.ends_with(&tail))
             .collect();
         match hits[..] {
-            [one] => Ok((one.clone(), self.resolve(one).map_err(Miss::Other)?)),
-            [] if listing.capped => Err(Miss::Other(format!(
-                "{NOT_FOUND} (searched the first {MAX_LISTED} files)"
+            [_, _, ..] => Err(Miss::Ambiguous(hits.len())),
+            _ if listing.capped => Err(Miss::Other(format!(
+                "{NOT_FOUND} (searched the first {MAX_LISTED} files; cite the full path)"
             ))),
+            [one] => Ok((one.clone(), self.resolve(one).map_err(Miss::Other)?)),
             [] => Err(Miss::Other(NOT_FOUND.into())),
-            _ => Err(Miss::Ambiguous(hits.len())),
         }
     }
 
@@ -888,6 +888,29 @@ mod tests {
         let verdict = v.check("secret.txt:1 `top secret value`");
         assert!(!verdict.ok);
         assert!(verdict.notes[0].contains("not found"), "{verdict:?}");
+    }
+
+    #[test]
+    fn a_capped_search_resolves_nothing() {
+        let (_d, v) = vault_workspace();
+        let ws = v.workspace.clone().unwrap();
+        std::fs::write(ws.join("zz.txt"), "x\n").unwrap();
+        let listing = Listing::walk(&ws, false, 5);
+        assert!(listing.capped);
+        assert!(listing.files.iter().any(|f| f.ends_with("SiloVault.sol")));
+        v.index.0[0].set(listing).unwrap();
+        let verdict = v.check("SiloVault.sol:2 `function withdraw(uint256 assets) external`");
+        assert!(!verdict.ok);
+        assert!(
+            verdict.notes[0].contains("(searched the first 20000 files; cite the full path)"),
+            "{verdict:?}"
+        );
+        assert!(
+            v.check(
+                "silo-vaults/contracts/SiloVault.sol:2 `function withdraw(uint256 assets) external`"
+            )
+            .ok
+        );
     }
 
     #[test]
