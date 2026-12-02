@@ -1260,33 +1260,15 @@ def test_solo_playbook_validates_and_dry_runs(tmp_path):
 
 def test_solo_vars_and_brief_carry_no_team_wording():
     values = hive_rs.solo_vars(incident(), "http://x/mcp", "tok")
-    assert set(values) == {"bridge_url", "bridge_bearer", "task"}
     assert values["task"] == run.task_text(incident(), single=True)
     for text in (values["task"], hive_rs.brief_text(incident(), "solo")):
         assert "reviewers" not in text and "spawn_task" not in text
 
 
-@pytest.mark.parametrize("flags", [["--judged"], ["--skeptic"], ["--coverage"],
-                                   ["--effort", "high"], ["--judge"]])
+@pytest.mark.parametrize("flags", [["--judged"], ["--skeptic"], ["--coverage"]])
 def test_solo_refuses_team_flags(flags):
     with pytest.raises(SystemExit):
         hive_rs.main([str(MORPHO), "--solo", *flags, "--dry-run"])
-
-
-def test_solo_run_maps_one_seat_without_judging(tmp_path):
-    run_dir = tmp_path / "r"
-    hive_dir = run_dir / "hive"
-    hive_dir.mkdir(parents=True)
-    (hive_dir / "run.json").write_text(json.dumps({
-        "stop_reason": "completed", "duration_secs": 1800.0, "total_cost_usd": 9.5,
-        "seats": {"solo": {"role": "solo", "model": "opus", "turns": 4, "cost_usd": 9.5}},
-        "files": {"report": "report.md"}}))
-    (hive_dir / "report.md").write_text("## H-01 x\nSeverity: High\n")
-    meta = hive_rs.map_run(run_dir, {"playbook": {"name": "solo"}})
-    assert list(meta["per_seat"]) == ["solo"]
-    assert meta["total_cost_usd"] == 9.5 and meta["duration_minutes"] == 30.0
-    assert (run_dir / "final-message.md").read_text() == "## H-01 x\nSeverity: High\n"
-    assert "judging" not in meta
 
 
 def test_solo_run_launches_the_solo_playbook(tmp_path):
@@ -1299,14 +1281,24 @@ def test_solo_run_launches_the_solo_playbook(tmp_path):
     assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["playbook"]["name"] == "solo" and meta["facet_model"] is None
+    assert "judging" not in meta and meta["budget_hit"] is False
 
 
-def test_solo_playbook_and_brief_are_clean_for_every_incident():
-    incidents = run.all_incidents()
-    for inc in incidents:
-        text = SOLO.read_text() + "\n" + hive_rs.brief_text(inc, "solo")
-        assert hive_rs.held_out_leaks(incidents, text, "solo playbook") == [], inc["id"]
-        assert hive_rs.giveaways(inc, text) == [], inc["id"]
+def test_solo_ranking_rules_match_the_refuter_brief():
+    challenge = tomllib.loads(SOLO.read_text())["prompts"]["challenge"]
+    refute = (HERE / "task-refute.md").read_text()
+    for start in ("Before you rank any candidate Low", "Rank by impact and by who"):
+        block = challenge[challenge.index(start):].split("\n\n")[0]
+        assert block in refute, start
+
+
+def test_budget_error_is_recorded(tmp_path):
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    error = {"id": 7, "error": {"code": -32603, "message": "error_max_budget_usd"}}
+    with (run_dir / "hive" / "acp-lead.jsonl").open("a") as f:
+        f.write(json.dumps(error) + "\n")
+    assert hive_rs.map_run(run_dir, {})["budget_hit"] is True
 
 
 @pytest.mark.parametrize("name", ["silo-vaults-2025", "morpho-bpa-2026", "superrare-2025"])

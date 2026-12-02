@@ -240,19 +240,13 @@ What can be compared with what:
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --solo --dry-run
-HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
-  python3 hive_rs.py incidents/<id>.toml --solo [--grade-partial]
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --solo
 ```
 
-`hive_pack/audit-solo.toml` is one opus seat with the same bridge tools, cards
-(`solo.md` first, then the reviewer, slice, prover, lead and severity cards), preflight,
-pins and graded report path as the team, capped at `maxBudgetUsd = 12`. It gets the
-one-auditor brief (`run.py` task text without delegation) and plays four turns in one
-session: audit, coverage, self-challenge (the refuter's argue-its-side and ranking
-rules), then proofs and the report. There is no ledger or accounting check. Runs land
-in `runs/<id>/<stamp>-hivers-solo/`; `run.json` records `duration_minutes` and
-`total_cost_usd` as for the team, so solo and team runs compare on findings, time and
-cost. `--solo` refuses `--judged`, `--skeptic`, `--coverage` and the judged flags.
+`hive_pack/audit-solo.toml`: one opus seat with the team's bridge tools, cards, preflight
+and graded report path (audit, coverage, self-challenge, proofs + report; `maxBudgetUsd`
+20 as a runaway guard, `run.json.budget_hit` when it trips). `--solo` refuses `--judged`,
+`--skeptic`, `--coverage` and the judged flags.
 
 ### Replay from a phase
 
