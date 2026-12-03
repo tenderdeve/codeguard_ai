@@ -17,20 +17,22 @@ cell: function_matrix gives modifiers, guards, writes and calls per function as 
 starting point, read_file and trace_calls confirm them. A guard counts only on the
 path the row takes; a check in a different function does not fill the cell.
 
-Rows come from the inventory in your turn. Add a row the inventory missed only with a
-path:line citation for it.
+Rows come from the inventory in your turn. Write each row as its own bullet line that
+starts with the row's inventory key, `Contract.function(signature)` for the guard and
+exit matrices, then its cells separated by `|`. Add a row the inventory missed only
+with a path:line citation for it.
 
 ## Guard matrix (prefix GX)
 
 One row per inventory function. Columns:
 
-1. Caller restriction: who may call it, and the line that enforces it.
+1. Caller restriction: who may call it, and the line that enforces it. A function
+   meant to be open to every caller is `present: anyone`, not a gap.
 2. Value bounds: every value the caller supplies that becomes stored state is
    checked against a range or a relation to other state.
 3. Delay: a timelock, a two-step accept or a waiting period before the change binds.
+   `N/A` for a row with no caller restriction.
 4. Event: the change emits an event naming what changed.
-5. Response window: the users the change affects can act before it binds them, rather
-   than the change binding them in the call that makes it.
 
 ## Exit matrix (prefix EX)
 
