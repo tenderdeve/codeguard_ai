@@ -43,7 +43,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from mcp_bridge import call_trace, precedent_filter
+from mcp_bridge import call_trace, function_matrix, precedent_filter
 
 # Matches the version OpenCompany's client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
@@ -1027,6 +1027,21 @@ def tool_trace_calls(args: dict[str, Any]) -> str:
         raise ToolError(str(exc)) from exc
 
 
+def tool_function_matrix(args: dict[str, Any]) -> str:
+    """Side-by-side guards, state writes and calls of every state-changing function."""
+    rel = (args.get("path") or "").strip()
+    if not rel:
+        raise ToolError("path is required, e.g. src/Vault.sol.")
+    target = _resolve_readable(rel)
+    if not target.is_file():
+        raise ToolError(f"Not a file: {rel}. Call list_contracts to see what's available.")
+    rel = target.relative_to(_repo_root()).as_posix()
+    try:
+        return function_matrix.matrix(_solidity_sources, rel, MAX_OUTPUT_CHARS)
+    except LookupError as exc:
+        raise ToolError(str(exc)) from exc
+
+
 def tool_audit_checklist(_args: dict[str, Any]) -> str:
     """Return the vulnerability-class checklist and proof policy for this audit."""
     return audit_checklist_text()
@@ -1103,6 +1118,23 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["path", "function"],
         },
         "handler": tool_trace_calls,
+    },
+    {
+        "name": "function_matrix",
+        "description": (
+            "Table of every external/public state-changing function of the contracts in "
+            "one file, inherited ones included: modifiers, guards, state writes with their "
+            "operator, internal and external calls. Best effort; confirm each row with "
+            "read_file."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Repo-relative file that declares the contract"},
+            },
+            "required": ["path"],
+        },
+        "handler": tool_function_matrix,
     },
     {
         "name": "match_historical_exploits",
