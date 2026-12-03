@@ -3,15 +3,17 @@
 
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
     hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [--effort LEVEL] [...]
-    hive_rs.py <incident.toml> --solo [--grade-partial]
+    hive_rs.py <incident.toml> --solo [--matrix | --matrix-only] [--grade-partial]
     hive_rs.py <incident.toml> [--judged ... | --solo] --dry-run   # hive validate + dry-run, no agents
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), hive_pack/audit-judged.toml with
 --judged, or hive_pack/audit-solo.toml (one opus seat) with --solo, run as
-committed; --effort LEVEL runs a copy of the judged playbook (and its cards) in
-the run directory whose reviewer seats ask Claude Code for that reasoning effort
-(`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
+committed. --matrix adds three matrix workers (guard, exit, actor) before the solo
+auditor, a gap ledger and an accounting check on the report; --matrix-only runs
+the matrix workers alone and is not graded (funnel only). --effort LEVEL runs a
+copy of the judged playbook (and its cards) in the run directory whose reviewer
+seats ask Claude Code for that reasoning effort (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
 the harness in a 0600 var file in the run directory, deleted when the run ends. The harness writes its own run into
 <run-dir>/hive/; this script maps it to what `run.py collect` grades.
@@ -54,6 +56,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import funnel  # noqa: E402
 import run as hb  # noqa: E402
+from mcp_bridge import function_matrix, server
 
 PACK = HERE / "hive_pack"
 PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml",
@@ -74,6 +77,13 @@ REPLAY_OUT = "replay-out"
 PROOFS = Path("test") / "auditagent" / "proof-of-code"
 STOP_GRACE = 120
 SECRET_SUFFIXES = ("_API_KEY", "_SECRET", "_TOKEN", "_BEARER")
+INVENTORY_FILE = "inventory.txt"
+INVENTORY_CHARS = 12000
+INVENTORY_MORE = "... more rows: call function_matrix on each in-scope file"
+NOT_SCOPE_DIRS = {"test", "tests", "mock", "mocks", "script", "scripts", "interface",
+                  "interfaces", "lib", "node_modules"}
+PULLS_IN = {"transferFrom", "safeTransferFrom"}
+MATRIX_SEATS = {"guard": "GX", "exit": "EX", "actor": "AX"}
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
     "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
@@ -129,12 +139,108 @@ def run_vars(incident: dict, bridge_url: str, bearer: str,
     }
 
 
-def solo_vars(incident: dict, bridge_url: str, bearer: str) -> dict:
-    return {"bridge_url": bridge_url, "bridge_bearer": bearer,
-            "task": hb.task_text(incident, single=True)}
+def solo_vars(incident: dict, bridge_url: str, bearer: str, matrix: str | None = None,
+              inventory_text: str = "", rows: int = 0) -> dict:
+    """The solo var file; `matrix` "full" or "only" adds the matrix flags and the
+    row inventory."""
+    values = {"bridge_url": bridge_url, "bridge_bearer": bearer,
+              "task": hb.task_text(incident, single=True)}
+    if matrix:
+        values.update(
+            matrices="on",
+            matrix="on" if matrix == "full" else "off",
+            matrix_only="on" if matrix == "only" else "off",
+            scope=(f"Protocol: {incident['task']['protocol']}. Scope: "
+                   f"{incident['task']['scope']}. Out of scope: "
+                   f"{incident['task']['out_of_scope']}."),
+            inventory=inventory_text,
+            inventory_rows=str(rows),
+        )
+    return values
 
 
-def brief_text(incident: dict, name: str = "base") -> str:
+def scope_files(incident: dict, sources: list[tuple[str, str]]) -> list[str]:
+    """Solidity files under the directories the brief's scope names, minus those its
+    out-of-scope line names and test, mock, script, interface and library dirs."""
+    task = incident["task"]
+    dirs = re.compile(r"[\w.-]+(?:/[\w.-]+)*/")
+    inside = dirs.findall(task["scope"])
+    outside = dirs.findall(task["out_of_scope"])
+    return [
+        rel for rel, _ in sources
+        if any(rel.startswith(d) for d in inside)
+        and not any(rel.startswith(d) for d in outside)
+        and not NOT_SCOPE_DIRS & set(rel.split("/")[:-1])
+    ]
+
+
+def scope_rows(incident: dict, target: Path) -> list[tuple[str, function_matrix.Row]]:
+    """(contract, row) for every state-changing function of the in-scope contracts
+    of `target`, read through the bridge's withheld-path rules."""
+    saved = {k: os.environ.get(k) for k in ("AUDIT_MCP_ROOT", "AUDIT_MCP_EXCLUDE")}
+    os.environ["AUDIT_MCP_ROOT"] = str(target)
+    os.environ["AUDIT_MCP_EXCLUDE"] = ",".join(incident.get("blind", {}).get("path_exclude", []))
+    try:
+        sources = server._solidity_sources() if target.is_dir() else []
+        out = []
+        for rel in scope_files(incident, sources):
+            try:
+                found = function_matrix.rows(lambda: sources, rel)
+            except LookupError:
+                continue
+            out += [(contract, row) for contract, rows in found.items() for row in rows]
+        return out
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+def inventory(incident: dict, target: Path) -> tuple[str, int]:
+    """(text, row count): one line per in-scope state-changing function, then the
+    in-edge seeds (payable, or pulling tokens in) and the actor seeds (modifiers and
+    caller checks), capped at INVENTORY_CHARS."""
+    rows = scope_rows(incident, target)
+    lines, in_edges, actors = [], [], {}
+    for contract, row in rows:
+        fn = row.fn
+        where = f"{contract}.{function_matrix.label(fn)}"
+        mods = [re.sub(r"\s+", "", m + a) for m, a in fn.modifiers]
+        lines.append(f"{where} | {', '.join(mods) or '-'} | {fn.rel}:{fn.line}")
+        pulls = sorted(PULLS_IN & row.reached - {fn.name})
+        if fn.mutability == "payable" or pulls:
+            how = ["payable"] * (fn.mutability == "payable") + [f"calls {p}" for p in pulls]
+            in_edges.append(f"{where} | {fn.rel}:{fn.line} | {', '.join(how)}")
+        for m in mods:
+            actors.setdefault(f"modifier {m}", None)
+        for g in row.guards:
+            if "msg.sender" in g:
+                actors.setdefault(f"caller check `{g}`", None)
+    seeds = ["IN-EDGE SEEDS (payable, or pulling tokens in):", *(in_edges or ["none"]),
+             "ACTOR SEEDS (modifiers and caller checks):", *(list(actors) or ["none"])]
+    head = f"ROWS ({len(lines)}): Contract.function(signature) | modifiers | file:line"
+    room = INVENTORY_CHARS - len("\n".join([head, *seeds, INVENTORY_MORE])) - 1
+    shown = []
+    for line in lines:
+        room -= len(line) + 1
+        if room < 0:
+            shown.append(INVENTORY_MORE)
+            break
+        shown.append(line)
+    return "\n".join([head, *shown, *seeds]), len(lines)
+
+
+def brief_text(incident: dict, name: str = "base", matrix: str | None = None) -> str:
+    if name == "solo" and matrix == "only":
+        return (f"Audit {incident['task']['protocol']}: three matrix workers fill a guard, "
+                "an exit and an actor matrix from the code; no report.")
+    if name == "solo" and matrix:
+        return (f"Audit {incident['task']['protocol']}: three matrix workers fill a guard, "
+                "an exit and an actor matrix from the code, then one auditor covers the whole "
+                "audit checklist, works every matrix gap, challenges its own notes, then "
+                "proofs, then report.")
     if name == "solo":
         return (f"Audit {incident['task']['protocol']}: one auditor covers the whole audit "
                 "checklist, challenges its own notes, then proofs, then report.")
@@ -316,7 +422,8 @@ def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
 
 
 def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
-                playbook: Path = PLAYBOOK, name: str = "base") -> list[tuple[str, bool, str]]:
+                playbook: Path = PLAYBOOK, name: str = "base",
+                matrix: str | None = None) -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
     the binary, its pin and the null meta it sends."""
     incidents = hb.all_incidents()
@@ -324,7 +431,7 @@ def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: lis
         if value:
             rendered = rendered.replace(value, REDACTED)
     texts = {
-        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident, name),
+        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident, name, matrix),
                                frozenset()),
         "rendered prompts": (rendered, frozenset()),
         "cards": (cards_text(), card_allowlist(incidents)),
@@ -599,27 +706,38 @@ def effort_playbook(playbook: Path, effort: str, into: Path) -> Path:
 
 
 def arm_vars(name: str, incident: dict, bridge_url: str, bearer: str,
-             enabled: set[str]) -> dict:
+             enabled: set[str], matrix: str | None = None,
+             inv: tuple[str, int] = ("", 0)) -> dict:
     if name == "solo":
-        return solo_vars(incident, bridge_url, bearer)
+        return solo_vars(incident, bridge_url, bearer, matrix, *inv)
     return run_vars(incident, bridge_url, bearer, enabled, name == "judged")
 
 
+def matrix_mode(values: dict) -> str | None:
+    """"only", "full" or None, from a var file's flags."""
+    if values.get("matrix_only") == "on":
+        return "only"
+    return "full" if values.get("matrix") == "on" else None
+
+
 def dry_run(incident: dict, enabled: set[str], name: str = "base",
-            effort: str | None = None) -> int:
+            effort: str | None = None, matrix: str | None = None) -> int:
     playbook = PLAYBOOKS[name]
+    inv = inventory(incident, hb.export_dest(incident)) if matrix else ("", 0)
+    if matrix:
+        print(f"inventory: {inv[1]} rows, {len(inv[0])} chars", flush=True)
     with tempfile.TemporaryDirectory() as tmp:
         if effort:
             playbook = effort_playbook(playbook, effort, Path(tmp) / "pack")
         var_file = Path(tmp) / "vars.json"
         write_private(var_file, json.dumps(arm_vars(name, incident, "http://127.0.0.1:1/mcp",
-                                                    REDACTED, enabled)))
+                                                    REDACTED, enabled, matrix, inv)))
         hive = str(hive_bin())
         code = subprocess.run([hive, "validate", str(playbook), "--var-file", str(var_file)],
                               check=False).returncode
         return code or subprocess.run(
             [hive, "dry-run", str(playbook), "--var-file", str(var_file),
-             "--brief", brief_text(incident, name)], check=False).returncode
+             "--brief", brief_text(incident, name, matrix)], check=False).returncode
 
 
 def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path, name: str,
@@ -644,11 +762,13 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             write_private(var_file, json.dumps(values))
             redacted = json.dumps({**values, "bridge_bearer": REDACTED}, indent=2)
             (run_dir / "vars.redacted.json").write_text(redacted)
-            code, rendered = dry_run_text(var_file, brief_text(incident, name), playbook=playbook)
+            matrix = matrix_mode(values)
+            code, rendered = dry_run_text(var_file, brief_text(incident, name, matrix),
+                                          playbook=playbook)
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name)
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name, matrix)
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
@@ -737,22 +857,32 @@ def main_run(args) -> int:
     playbook = PLAYBOOKS[name]
     incident = tomllib.loads(args.incident.read_text())
     enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
+    matrix = "only" if args.matrix_only else "full" if args.matrix else None
     if args.dry_run:
-        return dry_run(incident, enabled, name, args.effort)
+        return dry_run(incident, enabled, name, args.effort, matrix)
     export(args.incident)
     target = hb.export_dest(incident)
-    run_dir = new_run_dir(incident, "" if name == "base" else f"-{name}")
+    suffix = "" if name == "base" else f"-{name}"
+    run_dir = new_run_dir(incident, suffix + ({"full": "-matrix", "only": "-matrices"}
+                                              .get(matrix, "")))
     shutil.copy(args.incident, run_dir / "incident.toml")
+    inv = inventory(incident, target) if matrix else ("", 0)
+    if matrix:
+        (run_dir / INVENTORY_FILE).write_text(inv[0] + "\n")
     if args.effort:
         playbook = effort_playbook(playbook, args.effort, run_dir / "pack")
     os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
     return launch(
         args, incident=incident, target=target, run_dir=run_dir, playbook=playbook, name=name,
-        prepare=lambda: {"reviewer_effort": args.effort} if args.effort else {},
-        values_for=lambda url, bearer: arm_vars(name, incident, url, bearer, enabled),
+        prepare=lambda: {
+            **({"reviewer_effort": args.effort} if args.effort else {}),
+            **({"matrix_mode": matrix, "inventory_rows": inv[1],
+                "inventory_chars": len(inv[0])} if matrix else {}),
+        },
+        values_for=lambda url, bearer: arm_vars(name, incident, url, bearer, enabled, matrix, inv),
         command=lambda var_file: [
             "run", str(playbook), "--workspace", str(target), "--run-dir", str(run_dir / "hive"),
-            "--var-file", str(var_file), "--brief", brief_text(incident, name)],
+            "--var-file", str(var_file), "--brief", brief_text(incident, name, matrix)],
     )
 
 
@@ -940,6 +1070,11 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: the judge seat rules on every disputed claim before the report")
     p.add_argument("--solo", action="store_true",
                    help="run hive_pack/audit-solo.toml (one opus seat holding every role)")
+    p.add_argument("--matrix", action="store_true",
+                   help="solo: three matrix workers (guard, exit, actor) before the auditor, "
+                        "with a gap ledger the report must account for")
+    p.add_argument("--matrix-only", action="store_true",
+                   help="solo: run the three matrix workers alone; not graded, funnel only")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
@@ -957,6 +1092,10 @@ def main(argv: list[str] | None = None) -> int:
     clashes = [f"--{f}" for f in ("judged", *FLAGS) if getattr(args, f)]
     if args.solo and clashes:
         p.error(f"--solo runs one seat and takes no {', '.join(clashes)}")
+    if (args.matrix or args.matrix_only) and not args.solo:
+        p.error("--matrix and --matrix-only need --solo")
+    if args.matrix and args.matrix_only:
+        p.error("give --matrix or --matrix-only, not both")
     return main_run(args)
 
 
