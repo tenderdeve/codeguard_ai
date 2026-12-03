@@ -56,7 +56,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import funnel  # noqa: E402
 import run as hb  # noqa: E402
-from mcp_bridge import function_matrix, server
+from mcp_bridge import function_matrix, server  # noqa: E402
 
 PACK = HERE / "hive_pack"
 PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml",
@@ -86,7 +86,13 @@ PULLS_IN = {"transferFrom", "safeTransferFrom"}
 MATRIX_SEATS = {"guard": "GX", "exit": "EX", "actor": "AX"}
 GAP_ID = re.compile(r"(?:GX|EX|AX)-\d+")
 GAP_LINE = re.compile(rf"^\s*[-*]\s*({GAP_ID.pattern})\s*\|", re.MULTILINE)
-MATRIX_PROMPTS = ("matrix", "matrix_sweep", "gaps", "audit_matrix", "report_ledger", "fix")
+MATRIX_PROMPTS = ("matrix", "matrix_sweep", "gaps", "report_ledger", "fix")
+MATRIX_AUDIT = """
+
+The matrix workers posted their matrices and numbered gaps (GX-, EX-, AX-) to the
+room. Call room_read with since=0 (page by page until it says END) and work every gap
+this turn into FOUND, LEADS or CHECKED-SOUND, each line naming the gap id and the
+path:line you read."""
 MIN_FILLED = 0.9
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
@@ -159,6 +165,7 @@ def solo_vars(incident: dict, bridge_url: str, bearer: str, matrix: str | None =
                    f"{incident['task']['out_of_scope']}."),
             inventory=inventory_text,
             inventory_rows=str(rows),
+            matrix_audit=MATRIX_AUDIT if matrix == "full" else "",
         )
     return values
 
@@ -429,7 +436,7 @@ def matrix_wording(playbook: Path = PLAYBOOKS["solo"], pack: Path = PACK) -> str
     """What the matrix seats and the gap accounting are told, as we author it."""
     pb = tomllib.loads(playbook.read_text())
     seat_vars = [v for seat in pb.get("seats") or [] for v in (seat.get("vars") or {}).values()]
-    return "\n".join([*(pb["prompts"][k] for k in MATRIX_PROMPTS), *seat_vars,
+    return "\n".join([*(pb["prompts"][k] for k in MATRIX_PROMPTS), *seat_vars, MATRIX_AUDIT,
                       card_text(pack / "cards" / "matrix.md")])
 
 
@@ -616,8 +623,8 @@ def judging_line(s: dict) -> str:
 
 
 def inventory_parts(text: str) -> dict[str, list[str]]:
-    """Row keys per matrix from an inventory: `Contract.function` for the guard and
-    exit matrices, the seed label for the actor matrix."""
+    """Row keys per matrix from an inventory: `Contract.function(signature)` for the
+    guard and exit matrices, the seed label for the actor matrix."""
     parts: dict[str, list[str]] = {"guard": [], "exit": [], "actor": []}
     part = None
     for line in text.splitlines():
@@ -628,16 +635,17 @@ def inventory_parts(text: str) -> dict[str, list[str]]:
                                if line.startswith("modifier ")
                                else line.removeprefix("caller check ").strip("`"))
         elif part and line not in ("none", INVENTORY_MORE):
-            parts[part].append(line.split("(", 1)[0])
+            parts[part].append(line.split(" | ", 1)[0])
     return parts
 
 
 def accounting(report: str, ids: list[str]) -> dict[str, int]:
-    """How the report's LEDGER ACCOUNTING section accounts for each gap id."""
-    section = report.rsplit("LEDGER ACCOUNTING", 1)[1] if "LEDGER ACCOUNTING" in report else ""
+    """How the report accounts for each gap id: the last line naming it after the
+    first LEDGER ACCOUNTING heading."""
+    section = report.split("LEDGER ACCOUNTING", 1)[1] if "LEDGER ACCOUNTING" in report else ""
     out = {"finding": 0, "tier": 0, "rejected": 0, "missing": 0}
     for gap in ids:
-        line = next((ln for ln in section.splitlines()
+        line = next((ln for ln in reversed(section.splitlines())
                      if re.search(rf"(?<![\w-]){re.escape(gap)}(?![\w-])", ln)), "")
         verdict = line.split("->", 1)[1] if "->" in line else ""
         if "REJECTED" in verdict:
@@ -649,6 +657,14 @@ def accounting(report: str, ids: list[str]) -> dict[str, int]:
         else:
             out["missing"] += 1
     return out
+
+
+def row_posted(key: str, body: str, seat: str) -> bool:
+    """Whether `body` has a row for `key`: a bullet line starting with it for the
+    guard and exit matrices, a mention for the actor matrix."""
+    if seat == "actor":
+        return key in body
+    return re.search(rf"^\s*[-*]\s*{re.escape(key)}(?!\w)", body, re.MULTILINE) is not None
 
 
 def matrix_summary(run_dir: Path, room: list[dict], calls: dict[str, int],
@@ -669,7 +685,7 @@ def matrix_summary(run_dir: Path, room: list[dict], calls: dict[str, int],
         cells = "\n".join(ln for ln in body.splitlines() if not GAP_LINE.match(ln))
         out["matrices"][seat] = {
             "rows_expected": len(parts[seat]),
-            "rows_filled": sum(1 for key in parts[seat] if key in body),
+            "rows_filled": sum(1 for key in parts[seat] if row_posted(key, body, seat)),
             "absent_cells": len(re.findall(r"\bABSENT\b", cells)),
             "gaps_posted": len(gaps),
         }
@@ -691,7 +707,9 @@ def matrix_summary(run_dir: Path, room: list[dict], calls: dict[str, int],
     )
     problems = []
     guard = out["matrices"]["guard"]
-    if guard["rows_filled"] < MIN_FILLED * guard["rows_expected"]:
+    if guard["rows_expected"] == 0:
+        problems.append("inventory has no rows")
+    elif guard["rows_filled"] < MIN_FILLED * guard["rows_expected"]:
         problems.append(f"guard matrix filled {guard['rows_filled']} of "
                         f"{guard['rows_expected']} inventory rows")
     if ledger is not None and len(ledgered) < MIN_FILLED * len(posted):
