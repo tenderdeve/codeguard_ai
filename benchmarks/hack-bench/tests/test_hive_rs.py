@@ -1257,7 +1257,8 @@ def test_solo_playbook_validates_and_dry_runs(tmp_path):
         ["solo", "role=solo"]]
     assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == SOLO_PHASES
     assert out.count("TASK-SENTINEL") == 1 and SENTINEL_BEARER not in out
-    for name in template_vars(SOLO) - RUNTIME_VARS:
+    empty = {k for k, v in tomllib.loads(SOLO.read_text())["vars"].items() if v == ""}
+    for name in template_vars(SOLO) - RUNTIME_VARS - empty:
         assert f"<{name}" not in out, name
     assert out.count(hive_rs.NULL_META) == 1
 
@@ -1364,7 +1365,10 @@ def test_matrix_off_keeps_the_solo_var_file_and_prompts():
     values = hive_rs.solo_vars(incident(), "http://x/mcp", "tok")
     assert set(values) == {"bridge_url", "bridge_bearer", "task"}
     prompts = tomllib.loads(SOLO.read_text())["prompts"]
-    assert prompts["audit_matrix"].startswith(prompts["audit"].rstrip('"'))
+    assert prompts["audit"].endswith("NOT REACHED.{matrix_audit}")
+    full = hive_rs.solo_vars(incident(), "http://x/mcp", "tok", "full", "", 0)
+    only = hive_rs.solo_vars(incident(), "http://x/mcp", "tok", "only", "", 0)
+    assert full["matrix_audit"] == hive_rs.MATRIX_AUDIT and only["matrix_audit"] == ""
     for name in ("audit", "coverage", "challenge", "report"):
         assert "GX" not in prompts[name] and "LEDGER ACCOUNTING" not in prompts[name]
 
@@ -1425,8 +1429,9 @@ def test_inventory_lists_in_scope_rows_and_seeds(tmp_path):
                      "Vault.tip() | src/Vault.sol:13 | payable"]
     assert lines[-2:] == ["modifier onlyOwner", "caller check `msg.sender == owner`"]
     assert hive_rs.inventory_parts(text) == {
-        "guard": ["Vault.enter", "Vault.tip", "Vault.setLimit", "Vault.claim"],
-        "exit": ["Vault.enter", "Vault.tip"],
+        "guard": ["Vault.enter(uint256)", "Vault.tip()", "Vault.setLimit(uint256)",
+                  "Vault.claim()"],
+        "exit": ["Vault.enter(uint256)", "Vault.tip()"],
         "actor": ["onlyOwner", "msg.sender == owner"],
     }
 
@@ -1489,12 +1494,14 @@ def matrix_run(run_dir: Path, report: str) -> list[dict]:
     (run_dir / hive_rs.INVENTORY_FILE).write_text(MATRIX_INVENTORY)
     room = [
         {"seat": "guard", "kind": "post",
-         "body": "Vault.enter | ABSENT | ABSENT\nVault.setLimit | present | ABSENT"},
+         "body": "- Vault.enter(uint256) | ABSENT | ABSENT\n"
+                 "- Vault.setLimit(uint256) | present | ABSENT\n"
+                 "Vault.claim() is mentioned but has no row"},
         {"seat": "guard", "kind": "post",
          "body": "## GAPS\n- GX-1 | src/Vault.sol:7 Vault.enter | Caller | anyone\n"
                  "- GX-2 | src/Vault.sol:7 Vault.enter | Bounds | anyone\n"
                  "- GX-3 | src/Vault.sol:14 Vault.setLimit | Delay | owner at once"},
-        {"seat": "exit", "kind": "post", "body": "Vault.enter | paused | ABSENT\n"
+        {"seat": "exit", "kind": "post", "body": "- Vault.enter(uint256) | paused | ABSENT\n"
                                                  "- EX-1 | src/Vault.sol:7 Vault.enter | Paused | stuck"},
         {"seat": "actor", "kind": "post", "body": "onlyOwner | ABSENT"},
         {"seat": "solo", "kind": "post", "body": "- GX-9 | not a matrix seat | x | y"},
@@ -1511,8 +1518,8 @@ def matrix_run(run_dir: Path, report: str) -> list[dict]:
 
 def test_matrix_summary_counts_rows_gaps_and_accounting(tmp_path):
     report = ("### H-1: x\n## Trust-model findings\n### L-1: y\nLEDGER ACCOUNTING\n"
-              "GX-1 -> H-1\nGX-2 -> REJECTED src/Vault.sol:8 `require(v > 0);`\n"
-              "GX-3 -> trust tier L-1\n")
+              "GX-1 -> missing first\nGX-2 -> REJECTED src/Vault.sol:8 `require(v > 0);`\n"
+              "GX-3 -> trust tier L-1\n\nLEDGER ACCOUNTING (corrected)\nGX-1 -> H-1\n")
     room = matrix_run(tmp_path, report)
     calls = {"mcp__codeguard__function_matrix": 4, "mcp__codeguard__read_file": 9}
     summary = hive_rs.matrix_summary(tmp_path, room, calls)
@@ -1530,7 +1537,7 @@ def test_matrix_summary_counts_rows_gaps_and_accounting(tmp_path):
 
 def test_matrix_summary_flags_a_short_ledger(tmp_path):
     room = matrix_run(tmp_path, "")
-    room[0]["body"] += "\nVault.claim | present | present"
+    room[0]["body"] += "\n- Vault.claim() | present | present"
     (tmp_path / "ledger.json").write_text(json.dumps([{"id": "GX-1"}]))
     summary = hive_rs.matrix_summary(tmp_path, room, {})
     assert summary["harness_failure"] == ["clerk ledgered 1 of 4 posted gaps"]
@@ -1578,6 +1585,7 @@ def test_matrices_only_run_is_not_graded(tmp_path):
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["graded"] is False and meta["not_graded"] == "matrix_only"
     assert meta["matrix_mode"] == "only" and meta["matrix"]["gaps_ledgered"] is None
+    assert meta["matrix"]["harness_failure"] == ["inventory has no rows"]
     assert (run_dir / "FUNNEL.md").exists() and not (tmp_path / "collected").exists()
 
 
