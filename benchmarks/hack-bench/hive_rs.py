@@ -84,6 +84,7 @@ NOT_SCOPE_DIRS = {"test", "tests", "mock", "mocks", "script", "scripts", "interf
                   "interfaces", "lib", "node_modules"}
 PULLS_IN = {"transferFrom", "safeTransferFrom"}
 MATRIX_SEATS = {"guard": "GX", "exit": "EX", "actor": "AX"}
+MATRIX_PROMPTS = ("matrix", "matrix_sweep", "gaps", "audit_matrix", "report_ledger", "fix")
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
     "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
@@ -421,15 +422,40 @@ def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
     return done.returncode, done.stdout + done.stderr
 
 
+def matrix_wording(playbook: Path = PLAYBOOKS["solo"], pack: Path = PACK) -> str:
+    """What the matrix seats and the gap accounting are told, as we author it."""
+    pb = tomllib.loads(playbook.read_text())
+    seat_vars = [v for seat in pb.get("seats") or [] for v in (seat.get("vars") or {}).values()]
+    return "\n".join([*(pb["prompts"][k] for k in MATRIX_PROMPTS), *seat_vars,
+                      card_text(pack / "cards" / "matrix.md")])
+
+
+def phrase_echoes(incidents: list[dict], text: str) -> list[str]:
+    """`incident vector-id` for every grader phrase of two or more words, of any
+    incident, that `text` repeats; the phrase itself is never named."""
+    text = " ".join(text.lower().split())
+    return sorted({
+        f"{i['id']} {v['id']}"
+        for i in incidents
+        for v in i["vectors"]
+        for phrase in v.get("mechanism_any", [])
+        if len(phrase.split()) >= 2 and " ".join(phrase.lower().split()) in text
+    })
+
+
 def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
-                playbook: Path = PLAYBOOK, name: str = "base",
-                matrix: str | None = None) -> list[tuple[str, bool, str]]:
+                playbook: Path = PLAYBOOK, name: str = "base", matrix: str | None = None,
+                derived: str = "") -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
-    the binary, its pin and the null meta it sends."""
+    the binary, its pin and the null meta it sends. Lines of `derived` (text read
+    off the target's code, not text we author) are left out of the rendered prompts
+    before they are scanned."""
     incidents = hb.all_incidents()
     for value in secret_values:
         if value:
             rendered = rendered.replace(value, REDACTED)
+    skip = {ln.strip() for ln in derived.splitlines() if ln.strip()}
+    rendered = "\n".join(ln for ln in rendered.splitlines() if ln.strip() not in skip)
     texts = {
         "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident, name, matrix),
                                frozenset()),
@@ -444,6 +470,10 @@ def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: lis
         named = giveaways(incident, text, allow)
         checks.append((f"{where} name no graded file/function/marker", not named,
                        ", ".join(named) or "clean"))
+    if name == "solo":
+        echoes = phrase_echoes(incidents, matrix_wording(playbook))
+        checks.append(("matrix wording repeats no multi-word grader phrase of any incident",
+                       not echoes, "; ".join(echoes) or "clean"))
     checks.append(("hive binary present", Path(harness["bin"]).exists(), harness["bin"]))
     checks.append(("seats get strict-mcp-config as JSON null", NULL_META in rendered,
                    "found in dry-run" if NULL_META in rendered else "missing from dry-run"))
@@ -768,7 +798,8 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name, matrix)
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name, matrix,
+                                  derived=values.get("inventory", ""))
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
