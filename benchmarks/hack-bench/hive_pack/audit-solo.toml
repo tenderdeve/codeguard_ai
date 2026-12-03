@@ -20,6 +20,8 @@ matrices = "off"
 matrix = "off"
 matrix_only = "off"
 scope = ""
+ledger = ""
+matrix_audit = ""
 inventory = ""
 inventory_rows = "0"
 
@@ -117,7 +119,8 @@ Row inventory, read from the code ({inventory_rows} rows: Contract.function(sign
 
 Fill every cell by the cell rule in your card: present with path:line and the quoted
 line, ABSENT, or N/A with its reason. Post with room_post (kind "post"):
-  - your matrix, one row per line, `target` "{name}-matrix" (several posts if long);
+  - your matrix, each row its own bullet line starting with its inventory key, then
+    its cells separated by |, `target` "{name}-matrix" (several posts if long);
   - then one post, `target` "{name}-gaps", headed "## GAPS", one line per ABSENT cell:
     - {gap_prefix}-<n> | path:line Contract.function | <column> | <who can do what because it is missing, and who loses>
     numbered from {gap_prefix}-1.
@@ -147,19 +150,7 @@ audit = """
 
 This turn: steps 1-3 and the coverage table only; no proofs and no report yet.
 Reply with your notes in four sections: FOUND, LEADS, CHECKED-SOUND (one line per
-check, in the line shape your card gives) and NOT REACHED."""
-
-audit_matrix = """
-{task}
-
-This turn: steps 1-3 and the coverage table only; no proofs and no report yet.
-Reply with your notes in four sections: FOUND, LEADS, CHECKED-SOUND (one line per
-check, in the line shape your card gives) and NOT REACHED.
-
-The matrix workers posted their matrices and numbered gaps (GX-, EX-, AX-) to the
-room. Call room_read with since=0 (page by page until it says END) and work every gap
-this turn into FOUND, LEADS or CHECKED-SOUND, each line naming the gap id and the
-path:line you read."""
+check, in the line shape your card gives) and NOT REACHED.{matrix_audit}"""
 
 coverage = """
 Finish your coverage. Look at the coverage table you built
@@ -248,17 +239,9 @@ reveal = "manual"
 [[phases]]
 kind = "prompt"
 id = "audit"
-when = "!matrices"
+when = "!matrix_only"
 seat = "solo"
 prompt = "audit"
-post = "post"
-
-[[phases]]
-kind = "prompt"
-id = "audit"
-when = "matrix"
-seat = "solo"
-prompt = "audit_matrix"
 post = "post"
 
 [[phases]]
@@ -289,14 +272,7 @@ required = ["id", "title", "file"]
 [[phases]]
 kind = "report"
 id = "report"
-when = "!matrices"
-seat = "solo"
-prompt = "report"
-
-[[phases]]
-kind = "report"
-id = "report"
-when = "matrix"
+when = "!matrix_only"
 seat = "solo"
 prompt = "report"
 ledger_prompt = "report_ledger"
