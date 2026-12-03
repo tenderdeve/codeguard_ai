@@ -539,20 +539,23 @@ if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False, solo={solo!r},
-                       falsify=False, appeal=False, judge=False, effort=None)
+                       falsify=False, appeal=False, judge=False, effort=None,
+                       matrix={matrix!r} == "full", matrix_only={matrix!r} == "only")
 sys.exit(hive_rs.main_run(args))
 """
 
 
 def start_driver(tmp_path: Path, mode: str, partial: bool = False,
-                 replay: list[str] | None = None, solo: bool = False) -> subprocess.Popen:
+                 replay: list[str] | None = None, solo: bool = False,
+                 matrix: str | None = None) -> subprocess.Popen:
     (tmp_path / "target").mkdir(exist_ok=True)
     stub = tmp_path / "hive"
     stub.write_text(STUB_HIVE.format(python=sys.executable, sha="a" * 40))
     stub.chmod(0o755)
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.format(here=str(HERE), tmp=str(tmp_path), incident=str(MORPHO),
-                                    partial=partial, replay=replay, solo=solo))
+                                    partial=partial, replay=replay, solo=solo,
+                                    matrix=matrix))
     env = {**os.environ, "HIVE_BIN": str(stub), "STUB_MODE": mode, "HIVE_REV": "",
            "AUDIT_MCP_BEARER": "long-lived-desk-bearer", "PRECEDENT_SERVICE_SECRET": "psecret",
            "ANTHROPIC_API_KEY": "sk-test", "GH_TOKEN": "ghp-test"}
@@ -1250,7 +1253,8 @@ def test_solo_playbook_validates_and_dry_runs(tmp_path):
     assert done.returncode == 0, done.stderr
     out = done.stdout
     seats = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
-    assert [ln.split()[:2] for ln in seats if ln.strip()] == [["solo", "role=solo"]]
+    assert [ln.split()[:2] for ln in seats if ln.strip() and "disabled" not in ln] == [
+        ["solo", "role=solo"]]
     assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == SOLO_PHASES
     assert out.count("TASK-SENTINEL") == 1 and SENTINEL_BEARER not in out
     for name in template_vars(SOLO) - RUNTIME_VARS:
@@ -1313,3 +1317,334 @@ def test_solo_rendered_prompts_are_clean(tmp_path, name):
     checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
                                                          SOLO, "solo")}
     assert all(checks.values()), checks
+
+
+# ---- matrices -------------------------------------------------------------
+
+MATRIX_PHASES = {
+    "full": [("blind", "matrices"), ("prompt", "audit"), ("prompt", "coverage"),
+             ("prompt", "challenge"), ("ledger", "gaps"), ("report", "report"),
+             ("check", "accounting")],
+    "only": [("blind", "matrices")],
+}
+MATRIX_SEAT_ROLES = {
+    "full": [["guard", "role=matrix"], ["exit", "role=matrix"], ["actor", "role=matrix"],
+             ["clerk", "role=clerk"], ["solo", "role=solo"]],
+    "only": [["guard", "role=matrix"], ["exit", "role=matrix"], ["actor", "role=matrix"]],
+}
+INVENTORY_SENTINEL = "Vault.enter(uint256) | - | src/Vault.sol:7"
+
+
+@pytest.mark.parametrize("mode", ["full", "only"])
+def test_matrix_playbook_validates_and_dry_runs(tmp_path, mode):
+    path = tmp_path / "vars.json"
+    values = hive_rs.solo_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER, mode,
+                               INVENTORY_SENTINEL, 1)
+    hive_rs.write_private(path, json.dumps(values))
+    done = subprocess.run([hive(), "validate", str(SOLO), "--var-file", str(path)],
+                          capture_output=True, text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    done = subprocess.run([hive(), "dry-run", str(SOLO), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident(), "solo", mode)], capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    out = done.stdout
+    seats = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
+    assert [ln.split()[:2] for ln in seats if ln.strip() and "disabled" not in ln] == \
+        MATRIX_SEAT_ROLES[mode]
+    assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == MATRIX_PHASES[mode]
+    assert out.count(INVENTORY_SENTINEL) == 3
+    for seat, prefix in hive_rs.MATRIX_SEATS.items():
+        assert f'You are seat "{seat}"' in out and f"numbered from {prefix}-1" in out
+    assert SENTINEL_BEARER not in out
+
+
+def test_matrix_off_keeps_the_solo_var_file_and_prompts():
+    values = hive_rs.solo_vars(incident(), "http://x/mcp", "tok")
+    assert set(values) == {"bridge_url", "bridge_bearer", "task"}
+    prompts = tomllib.loads(SOLO.read_text())["prompts"]
+    assert prompts["audit_matrix"].startswith(prompts["audit"].rstrip('"'))
+    for name in ("audit", "coverage", "challenge", "report"):
+        assert "GX" not in prompts[name] and "LEDGER ACCOUNTING" not in prompts[name]
+
+
+@pytest.mark.parametrize("flags", [["--matrix"], ["--matrix-only"], ["--judged", "--matrix"],
+                                   ["--solo", "--matrix", "--matrix-only"]])
+def test_matrix_flags_need_solo_and_exclude_each_other(flags):
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), *flags, "--dry-run"])
+
+
+VAULT = """pragma solidity ^0.8.0;
+contract Vault {
+    address public owner;
+    uint256 public limit;
+    IERC20 public token;
+    modifier onlyOwner() { _; }
+    function enter(uint256 v) external {
+        _pull(v);
+    }
+    function _pull(uint256 v) internal {
+        token.transferFrom(msg.sender, address(this), v);
+    }
+    function tip() external payable {}
+    function setLimit(uint256 n) external onlyOwner {
+        limit = n;
+    }
+    function claim() external {
+        require(msg.sender == owner);
+        limit = 0;
+    }
+}
+"""
+SCOPE_INCIDENT = {"task": {"scope": "every contract under src/", "out_of_scope": "src/old/"},
+                  "blind": {"path_exclude": ["src/secret/"]}}
+
+
+def inventory_target(tmp_path: Path) -> Path:
+    target = tmp_path / "target"
+    for rel in ("src/Vault.sol", "src/old/Old.sol", "src/mocks/M.sol", "src/secret/S.sol",
+                "other/O.sol"):
+        (target / rel).parent.mkdir(parents=True, exist_ok=True)
+        (target / rel).write_text(VAULT.replace("Vault", Path(rel).stem))
+    return target
+
+
+def test_inventory_lists_in_scope_rows_and_seeds(tmp_path):
+    text, rows = hive_rs.inventory(SCOPE_INCIDENT, inventory_target(tmp_path))
+    assert rows == 4
+    lines = text.splitlines()
+    assert lines[0].startswith("ROWS (4):")
+    assert "Vault.enter(uint256) | - | src/Vault.sol:7" in lines
+    assert "Vault.setLimit(uint256) | onlyOwner | src/Vault.sol:14" in lines
+    assert not any(name in text for name in ("Old.", "M.", "S.", "O."))
+    edges = lines[lines.index("IN-EDGE SEEDS (payable, or pulling tokens in):") + 1:
+                  lines.index("ACTOR SEEDS (modifiers and caller checks):")]
+    assert edges == ["Vault.enter(uint256) | src/Vault.sol:7 | calls transferFrom",
+                     "Vault.tip() | src/Vault.sol:13 | payable"]
+    assert lines[-2:] == ["modifier onlyOwner", "caller check `msg.sender == owner`"]
+    assert hive_rs.inventory_parts(text) == {
+        "guard": ["Vault.enter", "Vault.tip", "Vault.setLimit", "Vault.claim"],
+        "exit": ["Vault.enter", "Vault.tip"],
+        "actor": ["onlyOwner", "msg.sender == owner"],
+    }
+
+
+def test_inventory_overflow_keeps_the_seeds(tmp_path, monkeypatch):
+    target = inventory_target(tmp_path)
+    full, _ = hive_rs.inventory(SCOPE_INCIDENT, target)
+    monkeypatch.setattr(hive_rs, "INVENTORY_CHARS", len(full) - 10)
+    text, rows = hive_rs.inventory(SCOPE_INCIDENT, target)
+    assert rows == 4 and len(text) <= len(full) - 10
+    assert hive_rs.INVENTORY_MORE in text and text.endswith("caller check `msg.sender == owner`")
+
+
+def test_rendered_scan_skips_lines_read_off_the_code():
+    silo = incident("silo-vaults-2025")
+    graded = silo["vectors"][0]["functions"][0]
+    line = f"Vault.{graded}(uint256) | - | src/Vault.sol:7"
+    rendered = f"{hive_rs.NULL_META}\n    {line}\n"
+    name = "rendered prompts name no graded file/function/marker"
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(silo, NO_PIN, rendered)}
+    assert checks[name] is False
+    checks = {n: ok for n, ok, _ in hive_rs.pack_checks(silo, NO_PIN, rendered, derived=line)}
+    assert checks[name] is True
+
+
+def test_matrix_wording_echo_names_ids_only():
+    wording = hive_rs.matrix_wording()
+    phrase = "fill one matrix, cell by cell"
+    assert phrase in wording
+    planted = {"id": "toy", "vectors": [{"id": "V-9", "mechanism_any": [phrase.upper(), "cell"]}]}
+    assert hive_rs.phrase_echoes([planted], wording) == ["toy V-9"]
+    assert hive_rs.phrase_echoes(run.all_incidents(), wording) == []
+    checks = hive_rs.pack_checks(incident(), NO_PIN, hive_rs.NULL_META, playbook=SOLO, name="solo")
+    (check,) = [c for c in checks if c[0].startswith("matrix wording")]
+    assert check[1] is True
+
+
+def test_gap_lines_are_their_own_chunks_and_never_grader_ids():
+    body = ("## GAPS\n- GX-1 | src/A.sol:4 A.set | Delay | owner sets it at once\n"
+            "- AX-2 | src/A.sol:9 A.run | Value taken | SEMI_TRUSTED keeper takes it\n")
+    chunks = hive_rs.funnel.chunks(body)
+    assert [c.split(" |")[0] for _, c in chunks[1:]] == ["- GX-1", "- AX-2"]
+    assert not hive_rs.funnel.grade.FINDING_ID.search(body)
+
+
+MATRIX_INVENTORY = """ROWS (3): Contract.function(signature) | modifiers | file:line
+Vault.enter(uint256) | - | src/Vault.sol:7
+Vault.setLimit(uint256) | onlyOwner | src/Vault.sol:14
+Vault.claim() | - | src/Vault.sol:17
+IN-EDGE SEEDS (payable, or pulling tokens in):
+Vault.enter(uint256) | src/Vault.sol:7 | calls transferFrom
+ACTOR SEEDS (modifiers and caller checks):
+modifier onlyOwner
+"""
+
+
+def matrix_run(run_dir: Path, report: str) -> list[dict]:
+    hive_dir = run_dir / "hive"
+    hive_dir.mkdir(parents=True)
+    (run_dir / hive_rs.INVENTORY_FILE).write_text(MATRIX_INVENTORY)
+    room = [
+        {"seat": "guard", "kind": "post",
+         "body": "Vault.enter | ABSENT | ABSENT\nVault.setLimit | present | ABSENT"},
+        {"seat": "guard", "kind": "post",
+         "body": "## GAPS\n- GX-1 | src/Vault.sol:7 Vault.enter | Caller | anyone\n"
+                 "- GX-2 | src/Vault.sol:7 Vault.enter | Bounds | anyone\n"
+                 "- GX-3 | src/Vault.sol:14 Vault.setLimit | Delay | owner at once"},
+        {"seat": "exit", "kind": "post", "body": "Vault.enter | paused | ABSENT\n"
+                                                 "- EX-1 | src/Vault.sol:7 Vault.enter | Paused | stuck"},
+        {"seat": "actor", "kind": "post", "body": "onlyOwner | ABSENT"},
+        {"seat": "solo", "kind": "post", "body": "- GX-9 | not a matrix seat | x | y"},
+    ]
+    ledger = [{"id": g, "title": "t", "file": "src/Vault.sol:7"}
+              for g in ("GX-1", "GX-2", "GX-3", "EX-1")]
+    (run_dir / "ledger.json").write_text(json.dumps(ledger))
+    (run_dir / "final-message.md").write_text(report)
+    (hive_dir / "events.jsonl").write_text(
+        json.dumps({"event": "check", "fields": {"gaps": ["GX-3 (missing)"]}}) + "\n"
+        + json.dumps({"event": "recheck", "fields": {"gaps": []}}) + "\n")
+    return room
+
+
+def test_matrix_summary_counts_rows_gaps_and_accounting(tmp_path):
+    report = ("### H-1: x\n## Trust-model findings\n### L-1: y\nLEDGER ACCOUNTING\n"
+              "GX-1 -> H-1\nGX-2 -> REJECTED src/Vault.sol:8 `require(v > 0);`\n"
+              "GX-3 -> trust tier L-1\n")
+    room = matrix_run(tmp_path, report)
+    calls = {"mcp__codeguard__function_matrix": 4, "mcp__codeguard__read_file": 9}
+    summary = hive_rs.matrix_summary(tmp_path, room, calls)
+    assert summary["matrices"] == {
+        "guard": {"rows_expected": 3, "rows_filled": 2, "absent_cells": 3, "gaps_posted": 3},
+        "exit": {"rows_expected": 1, "rows_filled": 1, "absent_cells": 1, "gaps_posted": 1},
+        "actor": {"rows_expected": 1, "rows_filled": 1, "absent_cells": 1, "gaps_posted": 0},
+    }
+    assert summary["gaps_posted"] == 4 and summary["gaps_ledgered"] == 4
+    assert summary["accounted"] == {"finding": 1, "tier": 1, "rejected": 1, "missing": 1}
+    assert summary["check_gaps_left"] == 0 and summary["function_matrix_calls"] == 4
+    assert summary["valid"] is False
+    assert summary["harness_failure"] == ["guard matrix filled 2 of 3 inventory rows"]
+
+
+def test_matrix_summary_flags_a_short_ledger(tmp_path):
+    room = matrix_run(tmp_path, "")
+    room[0]["body"] += "\nVault.claim | present | present"
+    (tmp_path / "ledger.json").write_text(json.dumps([{"id": "GX-1"}]))
+    summary = hive_rs.matrix_summary(tmp_path, room, {})
+    assert summary["harness_failure"] == ["clerk ledgered 1 of 4 posted gaps"]
+    assert summary["accounted"]["missing"] == 1
+
+
+TOY_INCIDENT = """
+id = "toy"
+name = "Toy vault"
+
+[[vectors]]
+id = "V-1"
+title = "entry has no bound"
+file = "ToyVault"
+functions = ["enter"]
+mechanism_any = ["no upper bound"]
+min_severity = "medium"
+"""
+
+
+def test_matrices_only_room_credits_the_matrix_seat(tmp_path):
+    hive_dir = tmp_path / "hive"
+    hive_dir.mkdir()
+    rows = [
+        {"seq": 1, "seat": "guard", "kind": "post",
+         "body": "## GAPS\n- GX-1 | ToyVault.sol:7 ToyVault.enter | Bounds | no upper bound on v"},
+        {"seq": 2, "seat": "conductor", "kind": "system", "body": "Blind round complete"},
+    ]
+    (hive_dir / "room.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    hive_rs.write_funnel(tmp_path, tomllib.loads(TOY_INCIDENT))
+    (vector,) = json.loads((tmp_path / "funnel.json").read_text())["vectors"]
+    assert vector["raised_by"] == "guard" and vector["first_stage"] == "blind"
+    assert vector["report"]["verdict"] == "MISS" and not vector["detected"]
+    assert "report" not in json.loads((tmp_path / "funnel.json").read_text())["stages"]
+
+
+def test_matrices_only_run_is_not_graded(tmp_path):
+    proc = start_driver(tmp_path, "complete", solo=True, matrix="only")
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-solo-matrices")
+    seen = json.loads((run_dir / "hive" / "seen.json").read_text())
+    assert seen["vars"]["matrix_only"] == "on" and seen["vars"]["matrices"] == "on"
+    assert seen["vars"]["matrix"] == "off" and seen["vars"]["inventory_rows"] == "0"
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["graded"] is False and meta["not_graded"] == "matrix_only"
+    assert meta["matrix_mode"] == "only" and meta["matrix"]["gaps_ledgered"] is None
+    assert (run_dir / "FUNNEL.md").exists() and not (tmp_path / "collected").exists()
+
+
+GAP_ACCOUNTING = """### H-1: a
+LEDGER ACCOUNTING
+GX-1 -> H-1
+EX-1 -> trust tier L-1
+AX-1 -> REJECTED src/A.sol:3 `uint256 public elapsed = block.timestamp - 100;`
+AX-2 -> REJECTED
+"""
+
+
+def test_gap_accounting_forms_against_the_real_check(tmp_path):
+    fake = Path(hive()).with_name("hive-fake-agent")
+    if not fake.exists():
+        pytest.skip(f"no {fake}: cargo build -p hive-fake-agent in the harness")
+    solo = tomllib.loads(SOLO.read_text())
+    ledger_phase = next(p for p in solo["phases"] if p["kind"] == "ledger")
+    check_phase = next(p for p in solo["phases"] if p["kind"] == "check")
+    ws = tmp_path / "ws" / "src"
+    ws.mkdir(parents=True)
+    (ws / "A.sol").write_text("pragma solidity ^0.8.0;\ncontract A {\n"
+                              "    uint256 public elapsed = block.timestamp - 100;\n}\n")
+    gaps = [{"id": g, "title": "t", "file": "src/A.sol:3"}
+            for g in ("GX-1", "EX-1", "AX-1", "AX-2", "GX-10")]
+    rules = tmp_path / "rules.json"
+    rules.write_text(json.dumps([
+        {"match": "GAPS-PROBE", "script": {"op": "echo", "text": json.dumps({"gaps": gaps})}},
+        {"match": "PROBE", "script": {"op": "echo", "text": GAP_ACCOUNTING}}]))
+
+    def table(d):
+        return "\n".join(f"{k} = {json.dumps(v)}" for k, v in d.items() if k not in ("when",))
+
+    playbook = tmp_path / "probe.toml"
+    playbook.write_text(f"""schema = "hive.playbook/1"
+name = "probe"
+brief = "probe"
+[defaults]
+command = [{json.dumps(str(fake))}]
+env = {{ HIVE_FAKE_SCRIPT = {json.dumps(str(rules))} }}
+[[seats]]
+name = "clerk"
+role = "clerk"
+[[seats]]
+name = "solo"
+role = "solo"
+[prompts]
+gaps = "GAPS-PROBE"
+report = "REPORT-PROBE"
+report_ledger = " {{ledger}}"
+fix = "FIX-PROBE {{gaps}}"
+[[phases]]
+{table(ledger_phase)}
+[[phases]]
+kind = "report"
+id = "report"
+seat = "solo"
+prompt = "report"
+ledger_prompt = "report_ledger"
+[[phases]]
+{table(check_phase)}
+""")
+    done = subprocess.run([hive(), "run", str(playbook), "--workspace", str(tmp_path / "ws"),
+                           "--run-dir", str(tmp_path / "run")], capture_output=True, text=True,
+                          check=False, timeout=120)
+    assert done.returncode == 0, done.stderr
+    events = [json.loads(line) for line in (tmp_path / "run" / "events.jsonl").read_text()
+              .splitlines()]
+    (left,) = [e["fields"]["gaps"] for e in events if e["event"] == "check"]
+    assert sorted(g.split()[0] for g in left) == ["AX-2", "GX-10"], left
