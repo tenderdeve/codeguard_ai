@@ -248,6 +248,26 @@ and graded report path (audit, coverage, self-challenge, proofs + report; `maxBu
 20 as a runaway guard, `run.json.budget_hit` when it trips). `--solo` refuses `--judged`,
 `--skeptic`, `--coverage` and the judged flags.
 
+```bash
+python3 hive_rs.py incidents/<id>.toml --solo --matrix --dry-run       # prints the inventory size
+python3 hive_rs.py incidents/<id>.toml --solo --matrix-only --dry-run
+```
+
+`--matrix` adds three matrix seats (guard, exit, actor; opus, `maxBudgetUsd` 6 each,
+`cards/matrix.md`) in a blind round before the solo audit. Each fills its matrix cell by
+cell against a row inventory read from the in-scope code with the bridge's
+`function_matrix` (saved as `<run>/inventory.txt`, capped at 12k chars), and posts
+every ABSENT cell as a numbered gap (`GX-n`, `EX-n`, `AX-n`). The solo audit turn works
+every gap; a sonnet clerk ledgers them; the report ends with `LEDGER ACCOUNTING` (one
+line per gap: a finding id, `trust tier <id>`, or `REJECTED` with a cited line) and the
+harness check phase sends one fix prompt for any gap left out. `run.json.matrix` records
+rows filled, ABSENT cells and gaps per matrix, gaps ledgered and how they were
+accounted for, and `valid: false` with the reason when the guard matrix fills under 90%
+of the inventory or the clerk ledgers under 90% of the posted gaps (a harness failure:
+fix and rerun, do not count the run). `--matrix-only` runs the three matrix seats alone:
+the run is not graded (`not_graded: matrix_only`) and gets `FUNNEL.md` / `funnel.json`
+from the room, crediting each mention to its matrix seat.
+
 ### Replay from a phase
 
 ```bash
