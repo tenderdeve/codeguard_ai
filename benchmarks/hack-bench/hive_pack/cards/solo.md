@@ -9,7 +9,8 @@ use your own earlier notes instead. Which card governs which turn:
 - Proof and report turn: the prover card's method, then the report format in the audit
   brief.
 
-There is no LEDGER ACCOUNTING section: head findings with the severity ids the
-report turn gives.
+Head findings with the severity ids the report turn gives. Add a LEDGER ACCOUNTING
+section and a Trust-model findings section only when the report turn hands you a gap
+ledger.
 
 <!-- Own: solo arm of the hive-rs bench; maps the existing team cards onto one seat. -->
