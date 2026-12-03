@@ -84,7 +84,10 @@ NOT_SCOPE_DIRS = {"test", "tests", "mock", "mocks", "script", "scripts", "interf
                   "interfaces", "lib", "node_modules"}
 PULLS_IN = {"transferFrom", "safeTransferFrom"}
 MATRIX_SEATS = {"guard": "GX", "exit": "EX", "actor": "AX"}
+GAP_ID = re.compile(r"(?:GX|EX|AX)-\d+")
+GAP_LINE = re.compile(rf"^\s*[-*]\s*({GAP_ID.pattern})\s*\|", re.MULTILINE)
 MATRIX_PROMPTS = ("matrix", "matrix_sweep", "gaps", "audit_matrix", "report_ledger", "fix")
+MIN_FILLED = 0.9
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
     "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
@@ -612,6 +615,92 @@ def judging_line(s: dict) -> str:
     )
 
 
+def inventory_parts(text: str) -> dict[str, list[str]]:
+    """Row keys per matrix from an inventory: `Contract.function` for the guard and
+    exit matrices, the seed label for the actor matrix."""
+    parts: dict[str, list[str]] = {"guard": [], "exit": [], "actor": []}
+    part = None
+    for line in text.splitlines():
+        if line.startswith(("ROWS (", "IN-EDGE SEEDS", "ACTOR SEEDS")):
+            part = {"R": "guard", "I": "exit", "A": "actor"}[line[0]]
+        elif part == "actor" and line != "none":
+            parts[part].append(line.removeprefix("modifier ").split("(", 1)[0]
+                               if line.startswith("modifier ")
+                               else line.removeprefix("caller check ").strip("`"))
+        elif part and line not in ("none", INVENTORY_MORE):
+            parts[part].append(line.split("(", 1)[0])
+    return parts
+
+
+def accounting(report: str, ids: list[str]) -> dict[str, int]:
+    """How the report's LEDGER ACCOUNTING section accounts for each gap id."""
+    section = report.rsplit("LEDGER ACCOUNTING", 1)[1] if "LEDGER ACCOUNTING" in report else ""
+    out = {"finding": 0, "tier": 0, "rejected": 0, "missing": 0}
+    for gap in ids:
+        line = next((ln for ln in section.splitlines()
+                     if re.search(rf"(?<![\w-]){re.escape(gap)}(?![\w-])", ln)), "")
+        verdict = line.split("->", 1)[1] if "->" in line else ""
+        if "REJECTED" in verdict:
+            out["rejected"] += 1
+        elif "trust tier" in verdict.lower():
+            out["tier"] += 1
+        elif re.search(r"\b[CHMLI]-\d+\b", verdict):
+            out["finding"] += 1
+        else:
+            out["missing"] += 1
+    return out
+
+
+def matrix_summary(run_dir: Path, room: list[dict], calls: dict[str, int],
+                   hive_dir: Path | None = None) -> dict:
+    """Rows filled and gaps posted per matrix, gaps ledgered and accounted for, and
+    whether the matrices ran well enough for the run to count."""
+    hive_dir = hive_dir or run_dir / "hive"
+    parts = inventory_parts((run_dir / INVENTORY_FILE).read_text())
+    posts = {seat: "\n".join(r.get("body") or "" for r in room
+                             if r.get("kind") == "post" and r.get("seat") == seat)
+             for seat in MATRIX_SEATS}
+    out: dict = {"matrices": {}}
+    posted: list[str] = []
+    for seat, prefix in MATRIX_SEATS.items():
+        body = posts[seat]
+        gaps = sorted({g for g in GAP_LINE.findall(body) if g.startswith(prefix)})
+        posted += gaps
+        cells = "\n".join(ln for ln in body.splitlines() if not GAP_LINE.match(ln))
+        out["matrices"][seat] = {
+            "rows_expected": len(parts[seat]),
+            "rows_filled": sum(1 for key in parts[seat] if key in body),
+            "absent_cells": len(re.findall(r"\bABSENT\b", cells)),
+            "gaps_posted": len(gaps),
+        }
+    ledger = funnel.load_ledger(run_dir)
+    ledgered = [str(e["id"]) for e in ledger or [] if GAP_ID.fullmatch(str(e.get("id")))]
+    report = run_dir / "final-message.md"
+    events = hive_dir / "events.jsonl"
+    checks = [json.loads(ln) for ln in events.read_text().splitlines() if ln.strip()] \
+        if events.exists() else []
+    checks = [e for e in checks if e.get("event") in ("check", "recheck")]
+    out.update(
+        gaps_posted=len(posted),
+        gaps_ledgered=len(ledgered) if ledger is not None else None,
+        accounted=accounting(report.read_text(), ledgered)
+        if ledger is not None and report.exists() else None,
+        check_gaps_left=len((checks[-1].get("fields") or {}).get("gaps") or [])
+        if checks else None,
+        function_matrix_calls=sum(n for k, n in calls.items() if k.endswith("function_matrix")),
+    )
+    problems = []
+    guard = out["matrices"]["guard"]
+    if guard["rows_filled"] < MIN_FILLED * guard["rows_expected"]:
+        problems.append(f"guard matrix filled {guard['rows_filled']} of "
+                        f"{guard['rows_expected']} inventory rows")
+    if ledger is not None and len(ledgered) < MIN_FILLED * len(posted):
+        problems.append(f"clerk ledgered {len(ledgered)} of {len(posted)} posted gaps")
+    out["harness_failure"] = problems
+    out["valid"] = not problems
+    return out
+
+
 def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     """Lay a Rust run directory (<run_dir>/hive) out the way `run.py collect` and
     grade.py read a Python hive run, and fold its run.json into `meta`."""
@@ -676,6 +765,8 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     )
     if playbook.get("name") == "judged":
         meta["judging"] = judging_summary(funnel.load_ledger(run_dir) or [], rows)
+    if (run_dir / INVENTORY_FILE).exists():
+        meta["matrix"] = matrix_summary(run_dir, rows, calls, hive_dir)
     return meta
 
 
@@ -863,6 +954,11 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
     meta = map_run(run_dir, meta)
     meta["exit_code"] = exit_code
     meta["interrupted"] = interrupted
+    if matrix == "only":
+        meta.update(graded=False, not_graded="matrix_only")
+        (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
+        write_funnel(run_dir, incident)
+        return 0 if meta["stop_reason"] == "completed" else 1
     meta["graded"] = meta["stop_reason"] == "completed" or args.grade_partial
     (run_dir / "run.json").write_text(json.dumps(meta, indent=2))
     if not meta["graded"]:
@@ -872,6 +968,13 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
         return 130 if interrupted else 1
     args.run_dir = run_dir
     return hb.cmd_collect(args)
+
+
+def write_funnel(run_dir: Path, incident: dict) -> None:
+    """FUNNEL.md and funnel.json from the room alone (no report)."""
+    built, stages = funnel.build(run_dir, incident, None)
+    (run_dir / "FUNNEL.md").write_text(funnel.render(incident["name"], run_dir, built, stages))
+    (run_dir / "funnel.json").write_text(json.dumps(funnel.to_json(built, stages), indent=2))
 
 
 def new_run_dir(incident: dict, suffix: str) -> Path:
