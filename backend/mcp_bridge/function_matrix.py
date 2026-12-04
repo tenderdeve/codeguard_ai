@@ -32,6 +32,11 @@ _EXTERNAL = re.compile(
     rf"(?:{_ROOT}|\))(?:\s*{_BRACKETS})*\s*\.\s*(\w+)\s*(?:\{{[^{{}}]*\}}\s*)?\("
 )
 _NOT_RECEIVERS = {"abi", "super", "this", "type", "msg", "block", "tx", "bytes", "string"}
+_ACCESS = re.compile(r"only|auth|role|owner|admin|guardian|govern", re.I)
+_MOVES_VALUE = {
+    "transfer", "transferFrom", "safeTransfer", "safeTransferFrom", "sendValue", "send",
+    "call", "mint", "burn", "_mint", "_burn",
+}
 
 
 @dataclass
@@ -230,6 +235,22 @@ def _build_row(index: Index, cs: _Contracts, fn: Def, state: set[str], skip: set
 
 def label(fn: Def) -> str:
     return f"{fn.name}({','.join(t for t, _ in fn.params)})"
+
+
+def features(row: Row) -> list[str]:
+    """Generic risk features of a row: writes state, moves value, calls out, gated, payable."""
+    fn = row.fn
+    gated = any(_ACCESS.search(m) for m, _ in fn.modifiers) or any(
+        "msg.sender" in g for g in row.guards
+    )
+    flags = {
+        "writes": bool(row.writes),
+        "transfers": bool(row.reached & _MOVES_VALUE),
+        "external": bool(row.external),
+        "access": gated,
+        "payable": fn.mutability == "payable",
+    }
+    return [name for name, on in flags.items() if on]
 
 
 def _row_text(contract: str, row: Row) -> list[str]:
