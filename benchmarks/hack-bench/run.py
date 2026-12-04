@@ -1071,6 +1071,7 @@ def start_bridge(incident: dict, target: Path, port: int, log: Path):
         or secrets.get("PRECEDENT_SERVICE_SECRET", ""),
         "AUDIT_MCP_EXCLUDE": ",".join(blind.get("path_exclude", [])),
         "AUDIT_PRECEDENT_EXCLUDE": ",".join(blind.get("precedent_exclude", [])),
+        "AUDIT_MCP_SCOPE": ",".join(incident["task"].get("scope_paths", [])),
     }
     proc = subprocess.Popen(
         [sys.executable, "-m", "mcp_bridge.server"],
