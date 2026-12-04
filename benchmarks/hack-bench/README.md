@@ -236,6 +236,18 @@ What can be compared with what:
 | arm A vs arm B, same harness rev and incident | yes, as two treatments | same seats, models, cards (plus `evidence.md` and `severity.md`), shared prompts pinned by the drift test; B's blind round opens only after every reviewer's turn ends (`manual`), A's when each has posted once (`auto`) |
 | arm B with different flag sets | yes, per flag | each of falsify/appeal/judge only adds its phase (and the judge seat) |
 
+### Solo arm: `--solo`
+
+```bash
+python3 hive_rs.py incidents/<id>.toml --solo --dry-run
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --solo
+```
+
+`hive_pack/audit-solo.toml`: one opus seat with the team's bridge tools, cards, preflight
+and graded report path (audit, coverage, self-challenge, proofs + report; `maxBudgetUsd`
+20 as a runaway guard, `run.json.budget_hit` when it trips). `--solo` refuses `--judged`,
+`--skeptic`, `--coverage` and the judged flags.
+
 ### Replay from a phase
 
 ```bash

@@ -1,0 +1,134 @@
+schema = "hive.playbook/1"
+name = "audit-solo"
+description = """
+One audit incident through the Rust hive harness with a single opus seat that holds
+every role: audit, coverage, self-challenge, then proofs and the report. Same bridge
+tools, cards and report path as the team playbooks, under a cost cap.
+
+Run-time values come from a private var file written by hive_rs.py:
+bridge_url, bridge_bearer and task (the one-auditor brief)."""
+brief = "Audit the incident alone: one auditor covers the whole audit checklist, challenges its own notes, then proves and reports."
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+wrap_up = """
+Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
+[defaults.meta.claudeCode.options]
+tools = []
+settingSources = []
+disallowedTools = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[roles.solo]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 2400
+
+[roles.solo.meta.claudeCode.options]
+maxBudgetUsd = 20.0
+
+[[seats]]
+name = "solo"
+role = "solo"
+card_files = [
+  "cards/solo.md",
+  "cards/reviewer.md",
+  "cards/reviewer-ordering.md",
+  "cards/reviewer-integrations.md",
+  "cards/reviewer-math.md",
+  "cards/reviewer-users.md",
+  "cards/prover.md",
+  "cards/lead.md",
+  "cards/severity.md",
+]
+
+[prompts]
+audit = """
+{task}
+
+This turn: steps 1-3 and the coverage table only; no proofs and no report yet.
+Reply with your notes in four sections: FOUND, LEADS, CHECKED-SOUND (one line per
+check, in the line shape your card gives) and NOT REACHED."""
+
+coverage = """
+Finish your coverage. Look at the coverage table you built
+(contract x class x named sub-case). For every cell you marked "not reached", or
+marked sound without naming the exact sub-case you ran, work it now against the
+code. Then reply with an ADDENDUM: new FOUND and LEADS, and
+corrected CHECKED-SOUND lines, each naming the sub-case run and the line read.
+Cells still not reached are listed as NOT REACHED, never as sound."""
+
+challenge = """
+Challenge your own notes before any proof.
+
+1. For every CHECKED-SOUND and N/A, re-run against the code each sub-case that
+   audit_checklist names for that class and that you skipped. Overturn any claim
+   that rests on "by design", "standard", "admin only" or "unlikely" when a user
+   can lose value or be blocked.
+2. Run the four gates from your lead card (execution, reachability, trigger,
+   impact) on every FOUND and LEAD.
+3. Chain steps across functions: use trace_calls to settle what runs first, and
+   combine notes that touch the same function or flow into one candidate.
+
+Before you rank any candidate Low, or drop it, argue its side: write the strongest
+case for the higher severity (who triggers it, who loses, how much). Keep the lower
+rating only if you can quote the line or give the numbers that break that case; if
+you cannot, rank it at the higher severity. A role being trusted does not break the
+case when a user or an outsider still loses value through it.
+
+Rank by impact and by who can trigger it, not by how unusual the setup is:
+  - Medium at least: anyone, or normal operation, can make a user lose value or
+    leave a user operation reverting or misrouted; a user receives less than the
+    current rate implies with no way to bound it; the protocol cannot complete one
+    of its own admin actions (remove, cap, pause, rotate) for a token or
+    integration it accepts.
+  - Low: no user loss and no blocked operation, or the only trigger is a trusted
+    role acting against the protocol.
+
+Reply with the candidate list: each candidate with its severity, file, function and
+trigger, then every CHECKED-SOUND you overturned or upheld, with the sub-case and
+the line."""
+
+report = """
+Now prove and report. For every candidate on your list, follow the audit brief:
+call match_historical_exploits, write a Foundry test under
+test/auditagent/proof-of-code/ with create_proof_of_code_and_test, and call
+verify_finding for anything that would rank Critical or High. Then write the report
+in the format the audit brief gives and finish with generate_report. Head each
+finding with an id made of its severity letter and a count within that severity
+(C Critical, H High, M Medium, L Low, I Informational: "### H-1: <title>",
+"### M-2: <title>"). Reply with the full report text."""
+
+[[phases]]
+kind = "prompt"
+id = "audit"
+seat = "solo"
+prompt = "audit"
+post = "post"
+
+[[phases]]
+kind = "prompt"
+id = "coverage"
+seat = "solo"
+prompt = "coverage"
+post = "post"
+
+[[phases]]
+kind = "prompt"
+id = "challenge"
+seat = "solo"
+prompt = "challenge"
+post = "post"
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "solo"
+prompt = "report"
