@@ -54,6 +54,7 @@ class Row:
     writes: dict[str, list[str]] = field(default_factory=dict)
     calls: list[str] = field(default_factory=list)
     external: list[str] = field(default_factory=list)
+    reached: set[str] = field(default_factory=set)
 
 
 def _split_top(text: str) -> list[str]:
@@ -200,9 +201,11 @@ def _build_row(index: Index, cs: _Contracts, fn: Def, state: set[str], skip: set
                     key = _access(m.group(root), m.group(chain))
                     if note not in writes[key]:
                         writes[key].append(note)
+        exprs = dict.fromkeys(CALL.findall(_inner(d)))
+        row.reached.update(e.split(".")[-1].strip() for e in exprs)
         if level >= 2:
             return
-        for expr in dict.fromkeys(CALL.findall(_inner(d))):
+        for expr in exprs:
             name = callee(expr)
             parent = expr.replace(" ", "").startswith("super.")
             for rel, line, body in index.definitions(name, d.rel, parent)[:3] if name else []:
