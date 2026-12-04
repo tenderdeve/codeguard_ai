@@ -1,0 +1,309 @@
+schema = "hive.playbook/1"
+name = "audit-fanout"
+description = """
+One audit incident split by function: every in-scope state-changing external function
+belongs to exactly one unit, one short-lived opus auditor per unit traces and reviews
+its functions, then one lead sweeps whatever no trace reached, chains the units'
+notes, accounts for every room claim in a ledger, challenges it, proves and reports.
+
+Run-time values come from a private var file written by hive_rs.py --fanout:
+bridge_url, bridge_bearer and task (the one-auditor brief). hive_rs.py runs a copy of
+this playbook with the units (rows of name, files and functions, packed from the
+bridge's list_functions) appended as [[vars.units]]."""
+brief = "Audit the incident split by function: one auditor per unit of in-scope functions, then one lead sweeps, ledgers, challenges, proves and reports."
+
+[rules]
+verifiers = ["form", "quote_exists", "quote_required"]
+quote_window = 3
+
+[defaults]
+agent = "claude"
+turn_timeout = 1800
+wrap_up_timeout = 900
+wrap_up = """
+Time is up for this turn. Stop starting new work. Using only what you already
+have, finish the deliverable this turn asked for now: post your result to the room,
+and if this turn asked for a report, call the report tool with what you have, marking
+anything unfinished as unproven. Then reply "done"."""
+
+[defaults.meta.claudeCode.options]
+tools = []
+settingSources = []
+disallowedTools = []
+extraArgs = { strict-mcp-config = "@null" }
+
+[roles.reviewer]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 1200
+
+[roles.reviewer.meta.claudeCode.options]
+maxBudgetUsd = 3.0
+disallowedTools = [
+  "mcp__codeguard__forge_build",
+  "mcp__codeguard__forge_test",
+  "mcp__codeguard__create_proof_of_code_and_test",
+  "mcp__codeguard__generate_report",
+  "mcp__codeguard__verify_finding",
+]
+
+[roles.solo]
+mcp = [{ type = "http", name = "codeguard", url = "{bridge_url}", headers = [{ name = "Authorization", value = "Bearer {bridge_bearer}" }] }]
+model = "opus"
+fallback_model = "sonnet"
+turn_timeout = 2400
+
+[roles.solo.meta.claudeCode.options]
+maxBudgetUsd = 20.0
+
+[[seats]]
+name = "unit"
+role = "reviewer"
+from = "units"
+key = "name"
+card_files = [
+  "cards/worker.md",
+  "cards/reviewer.md",
+  "cards/reviewer-ordering.md",
+  "cards/reviewer-integrations.md",
+  "cards/reviewer-math.md",
+  "cards/reviewer-users.md",
+  "cards/evidence.md",
+  "cards/severity.md",
+]
+
+[[seats]]
+name = "solo"
+role = "solo"
+card_files = [
+  "cards/fanout-lead.md",
+  "cards/reviewer.md",
+  "cards/reviewer-ordering.md",
+  "cards/reviewer-integrations.md",
+  "cards/reviewer-math.md",
+  "cards/reviewer-users.md",
+  "cards/prover.md",
+  "cards/lead.md",
+  "cards/evidence.md",
+  "cards/severity.md",
+]
+
+[prompts]
+unit = """
+{task}
+
+--- This turn ---
+You are seat "{name}", one of several auditors who each own one unit of the
+in-scope functions. You will not see the others' work; a lead reads all of it
+afterwards. This turn: no proofs and no report.
+
+Files of your unit:
+{item.files}
+
+Your functions, highest risk first:
+{item.functions}
+
+1. Call trace_calls on every listed function before anything else (path: the file
+   it names; function: its name).
+2. For each one, answer: what is wrong in this function, or because of it? Follow
+   callers and callees anywhere in the code, inside or outside your unit.
+3. Post your notes to the room with room_post, one claim per post:
+   - each FOUND and each LEAD as its own post (kind "post"), starting with "## FOUND"
+     or "## LEADS", with `target` set to its label "{name}-F1", "{name}-F2", ... and
+     `rank` set to its severity by the severity card, exactly one of the words
+     Critical, High, Medium, Low or Informational. One defect per post: a different
+     trigger, function or harm takes its own label. Cite every line you rely on as
+     the evidence card says: each quote right after its own path:line;
+   - then one post (kind "post", `target` "{name}-notes") with one line per listed
+     function: CHECKED-SOUND (what you tried and the line read) or NOT REACHED (why).
+Then reply "done"."""
+
+sweep = """
+{task}
+
+--- This turn ---
+You lead this audit. The in-scope functions were split into units, one auditor
+each ({roster.reviewer}); their notes are in the room. Call room_read with since=0
+(page by page until it says END) and read all of them. This turn: no proofs and no
+report.
+
+1. Call coverage_gaps. Trace every function it lists with trace_calls and work it
+   against the audit checklist as your cards say. Call coverage_gaps again and
+   repeat until it lists nothing.
+2. Work every NOT REACHED line in the units' notes the same way.
+3. Chain the notes: findings, leads and CHECKED-SOUND lines from different units
+   that touch one flow (one writes what another reads, one calls into another, one
+   sets up the state another relies on) may combine into a defect no unit saw. Use
+   trace_calls to settle what runs first.
+
+Post each new FOUND or LEAD, every combined candidate included, as its own room_post
+(kind "post", `target` "solo-F1", "solo-F2", ..., `rank` its severity by the
+severity card), naming the unit labels it builds on and citing each quote right
+after its own path:line. Then reply "done"."""
+
+ledger = """
+Build the claims ledger. Call room_read with since=0 (page by page until it says
+END): one entry per distinct defect. Merge two claims into one entry only when one
+code change fixes both AND the harm is the same; list every label merged into it
+under "source". A post that bundles defects (lettered or numbered sub-items, each
+with its own trigger or harm) becomes one entry per sub-item, each with "source"
+naming the post's label and the label suffixed by its letter: ["<label>",
+"<label>(a)"], ["<label>", "<label>(b)"], ...
+Each "<unit>-notes" post becomes one "sound" entry: its "source" is that label and
+its "claim" copies the post's CHECKED-SOUND and NOT REACHED lines as written.
+Every room post that opened a label must reach the ledger: as a "source" of an
+entry, or in "dropped" with a "reason" that cites path:line and quotes that line in
+backticks, showing why it is not a claim (a label or seq alone does not count).
+Give each entry a status:
+  - "finding": every FOUND or LEAD that still stands when you re-read its lines;
+  - "rejected": a claim a line in the code breaks; "reason" cites that path:line
+    and quotes the line in backticks;
+  - "sound": the notes entries above; give no severity (null).
+"severity" is the author's rank unless the severity card puts it elsewhere; then
+"rubric" names the card cell that decides it. "severity" is exactly one of the
+words Critical, High, Medium, Low or Informational (or null). "author" is exactly
+one seat name, the seat that first posted the claim: one of {roster.reviewer} or
+solo.
+Reply with ONLY a JSON object:
+{"findings": [{"id": "C1", "title": "<short>", "author": "<seat>", "seq": <first seq>,
+  "source": ["<label or #seq>", ...], "status": "finding|rejected|sound",
+  "claim": "<for sound: the lines as written>",
+  "severity": "<Critical|High|Medium|Low|Informational, or null for sound>",
+  "rubric": "<impact> impact x <likelihood> likelihood, or null",
+  "reason": "<for rejected: path:line `quoted line`: why>"}, ...],
+ "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+ledger_fix = """
+Your ledger does not account for these room claims: {gaps}.
+For each, either add it to the ledger, as a new entry (the next free C<n>) or by
+resending an existing entry with the label added to its "source", or drop it with a
+"reason" that cites path:line and quotes that line in backticks; a drop whose quote
+the harness does not find next to its path:line stays a gap. Split bundled posts as
+in the ledger rule.
+Reply with ONLY a JSON object holding just the new or changed entries, same fields
+as before, and the drops:
+{"findings": [...], "dropped": [{"source": "<label>", "reason": "path:line `quoted line`: why"}, ...]}"""
+
+challenge = """
+The claims ledger built from the room:
+{ledger}
+
+Its entries are your notes for this turn: every "finding" is a FOUND or LEAD, every
+"sound" entry holds CHECKED-SOUND and NOT REACHED lines.
+
+Challenge your own notes before any proof.
+
+1. For every CHECKED-SOUND and N/A, re-run against the code each sub-case that
+   audit_checklist names for that class and that you skipped. Overturn any claim
+   that rests on "by design", "standard", "admin only" or "unlikely" when a user
+   can lose value or be blocked.
+2. Run the four gates from your lead card (execution, reachability, trigger,
+   impact) on every FOUND and LEAD.
+3. Chain steps across functions: use trace_calls to settle what runs first, and
+   combine notes that touch the same function or flow into one candidate.
+
+Before you rank any candidate Low, or drop it, argue its side: write the strongest
+case for the higher severity (who triggers it, who loses, how much). Keep the lower
+rating only if you can quote the line or give the numbers that break that case; if
+you cannot, rank it at the higher severity. A role being trusted does not break the
+case when a user or an outsider still loses value through it.
+
+Rank by impact and by who can trigger it, not by how unusual the setup is:
+  - Medium at least: anyone, or normal operation, can make a user lose value or
+    leave a user operation reverting or misrouted; a user receives less than the
+    current rate implies with no way to bound it; the protocol cannot complete one
+    of its own admin actions (remove, cap, pause, rotate) for a token or
+    integration it accepts.
+  - Low: no user loss and no blocked operation, or the only trigger is a trusted
+    role acting against the protocol.
+
+Reply with the candidate list: each candidate with its severity, file, function and
+trigger, then every CHECKED-SOUND you overturned or upheld, with the sub-case and
+the line."""
+
+report = """
+Now prove and report. For every candidate on your list, follow the audit brief:
+call match_historical_exploits, write a Foundry test under
+test/auditagent/proof-of-code/ with create_proof_of_code_and_test, and call
+verify_finding for anything that would rank Critical or High. Then write the report
+in the format the audit brief gives and finish with generate_report. Head each
+finding with an id made of its severity letter and a count within that severity
+(C Critical, H High, M Medium, L Low, I Informational: "### H-1: <title>",
+"### M-2: <title>"). Reply with the full report text."""
+
+report_ledger = """
+
+
+Claims ledger (every line must be accounted for):
+{ledger}
+
+Every ledger id must appear in your report: a "finding" as its own finding at its
+ledger severity or above, a "sound" entry under "Areas reviewed", a "rejected" entry
+under "Rejected claims" unless you report it after all. Ranking a claim below its
+ledger severity, or rejecting it, needs a cited path:line with its exact line in
+backticks that breaks it.
+End your reply with a section "## Ledger accounting", one line per ledger id, one of:
+  C<n> -> H-1
+  C<n> -> SOUND
+  C<n> -> REJECTED: path/File.sol:N `the exact line at N`"""
+
+fix = """
+Your Ledger accounting section does not account for: {gaps}.
+For each, either report it as a finding, or keep the rejection with a cited
+path:line and its exact line in backticks that breaks it; the harness checks that
+the citation exists and the quote is there. A sound entry is `C<n> -> SOUND`. Then
+call generate_report again with the same filename so the report you ship matches
+the accounting. Reply with the corrected section, starting with its heading
+"## Ledger accounting"."""
+
+[[phases]]
+kind = "blind"
+id = "units"
+roles = ["reviewer"]
+prompt = "unit"
+reveal = "manual"
+width = 4
+
+[[phases]]
+kind = "prompt"
+id = "sweep"
+seat = "solo"
+prompt = "sweep"
+
+[[phases]]
+kind = "ledger"
+id = "ledger"
+seat = "solo"
+prompt = "ledger"
+key = "findings"
+required = ["title", "author"]
+rank_field = "severity"
+rank_order = ["Critical", "High", "Medium", "Low", "Informational"]
+author_field = "author"
+source_field = "source"
+status_field = "status"
+reject_values = ["rejected"]
+account_room = true
+fix_prompt = "ledger_fix"
+
+[[phases]]
+kind = "prompt"
+id = "challenge"
+seat = "solo"
+prompt = "challenge"
+post = "post"
+
+[[phases]]
+kind = "report"
+id = "report"
+seat = "solo"
+prompt = "report"
+ledger_prompt = "report_ledger"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "Ledger accounting"
+reject_marker = "REJECTED"
