@@ -72,6 +72,8 @@ text (MIT only); "ideas" means rewritten in our own words.
 | judge.md | Rule on checked lines, never on objection count; `pile_on` and `evidence_ok: false` objections count for nothing; conceded-without-evidence keeps its severity | F3, F4 | own; mirrors lead.md calibration and the harness's appeal/judge phases (judged arm only) |
 | severity.md | Impact x likelihood rubric; repeatable losses add up; a broken invariant or cap is rated by the loss it permits; user loss counts without attacker profit; trusted role lowers severity when honest, documented use avoids the harm; no cited impact and trigger caps at Medium; name the cell | F4 | own; generic severity categorization from public smart-contract contest judging criteria (impact x likelihood, loss vs freeze, trusted-role and external-condition assumptions), rewritten (judged and solo arms) |
 | solo.md | One seat holds every role: team wording maps to its own earlier notes; which card governs which turn | F2 | own (solo arm only, `audit-solo.toml`) |
+| worker.md | Unit auditor: trace every listed function first, one question per function, follow the code out of the unit, notes line per function | F1, F5 | own; ideas only from OWASP Smart Contract Security Verification Standard, Trail of Bits Building Secure Contracts, Immunefi Vulnerability Severity Classification System (fanout arm only, `audit-fanout.toml`) |
+| fanout-lead.md | Lead seat of the fanout arm: which card governs the sweep, ledger, challenge and report turns | F2, F5 | own (fanout arm only, `audit-fanout.toml`) |
 
 `evidence.md` and `judge.md` exist only here (no `hive/cards` counterpart) and are used
 only by `audit-judged.toml`: every judged seat that cites code (reviewers, prover,
