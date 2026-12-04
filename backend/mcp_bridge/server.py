@@ -35,13 +35,14 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import urllib.error
 import urllib.request
 import uuid
 from datetime import UTC
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 from mcp_bridge import call_trace, function_matrix, precedent_filter
 
@@ -265,14 +266,17 @@ def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
 # --------------------------------------------------------------------------
 
 
+_NOT_SOURCE_DIRS = {
+    "lib", "node_modules", "out", "cache", ".git", "test", "tests", "script",
+    "scripts", "abi", "artifacts", "deployments", "broadcast", "snapshots",
+    "txs", "tasks", "web3-functions", "mocks", "gitmodules",
+}
+
+
 def tool_list_contracts(args: dict[str, Any]) -> str:
     """List the Solidity source files in the audited repo (excluding deps/tests)."""
     root = _repo_root()
-    skip = {
-        "lib", "node_modules", "out", "cache", ".git", "test", "tests", "script",
-        "scripts", "abi", "artifacts", "deployments", "broadcast", "snapshots",
-        "txs", "tasks", "web3-functions", "mocks", "gitmodules",
-    }
+    skip = _NOT_SOURCE_DIRS
     under = (args.get("under") or "").strip().strip("/")
     if under and _is_excluded(f"{under}/x.sol"):
         raise ToolError(f"Refused: '{under}' is withheld from this audit.")
@@ -1022,9 +1026,92 @@ def tool_trace_calls(args: dict[str, Any]) -> str:
     depth = min(max(int(2 if depth is None else depth), 0), 3)
     rel = target.relative_to(_repo_root()).as_posix()
     try:
-        return call_trace.trace(_solidity_sources, rel, name, depth, MAX_OUTPUT_CHARS)
+        out = call_trace.trace(_solidity_sources, rel, name, depth, MAX_OUTPUT_CHARS)
     except LookupError as exc:
         raise ToolError(str(exc)) from exc
+    with _VISITED_LOCK:
+        _VISITED.add((rel, name))
+    return out
+
+
+def _in_scope(rel: str) -> bool:
+    """Whether `rel` is an audited source under ``AUDIT_MCP_SCOPE`` (dirs or files,
+    comma-separated; a leading ``!`` excludes; unset means the whole repo)."""
+    if set(rel.split("/")[:-1]) & _NOT_SOURCE_DIRS:
+        return False
+    scope = _csv_env("AUDIT_MCP_SCOPE")
+
+    def under(entry: str) -> bool:
+        entry = entry.strip("/")
+        return rel == entry or rel.startswith(entry + "/")
+
+    include = [e for e in scope if not e.startswith("!")]
+    excluded = any(under(e[1:]) for e in scope if e.startswith("!"))
+    return not excluded and (not include or any(under(e) for e in include))
+
+
+class Entry(NamedTuple):
+    label: str
+    name: str
+    rel: str
+    line: int
+    declared_in: str
+    features: list[str]
+
+
+_INVENTORY: dict[str, list[Entry]] = {}
+_VISITED: set[tuple[str, str]] = set()
+_VISITED_LOCK = threading.Lock()
+
+
+def _inventory() -> list[Entry]:
+    """Every external/public state-changing function of the contracts in scope."""
+    key = f"{_repo_root()}|{os.environ.get('AUDIT_MCP_EXCLUDE', '')}|{os.environ.get('AUDIT_MCP_SCOPE', '')}"
+    if key not in _INVENTORY:
+        found, seen = [], set()
+        for rel, _text in _solidity_sources():
+            if not _in_scope(rel):
+                continue
+            try:
+                contracts = function_matrix.rows(_solidity_sources, rel)
+            except LookupError:
+                continue
+            for contract, rows in contracts.items():
+                for row in rows:
+                    fn = row.fn
+                    owner = fn.contract if _in_scope(fn.rel) else contract
+                    label = f"{owner}.{function_matrix.label(fn)}"
+                    if (label, fn.rel, fn.line) not in seen:
+                        seen.add((label, fn.rel, fn.line))
+                        found.append(Entry(label, fn.name, fn.rel, fn.line, rel,
+                                           function_matrix.features(row)))
+        _INVENTORY[key] = found
+    return _INVENTORY[key]
+
+
+def tool_list_functions(_args: dict[str, Any]) -> str:
+    """Every in-scope external/public state-changing function, one line each."""
+    rows = _inventory()
+    lines = [f"- {e.label} {e.rel}:{e.line} [{','.join(e.features)}]" for e in rows]
+    head = (
+        f"{len(rows)} in-scope external/public state-changing functions "
+        "(Contract.function(types) file:line [features]):"
+    )
+    return "\n".join([head, *lines])
+
+
+def tool_coverage_gaps(_args: dict[str, Any]) -> str:
+    """In-scope functions no trace_calls has traced yet."""
+    rows = _inventory()
+    with _VISITED_LOCK:
+        visited = set(_VISITED)
+    gaps = [
+        f"- {e.label} {e.rel}:{e.line}"
+        for e in rows
+        if not {(e.rel, e.name), (e.declared_in, e.name)} & visited
+    ]
+    head = f"traced {len(rows) - len(gaps)} of {len(rows)} in-scope functions"
+    return "\n".join([head + (f"; {len(gaps)} not yet traced:" if gaps else "; none left."), *gaps])
 
 
 def tool_function_matrix(args: dict[str, Any]) -> str:
@@ -1135,6 +1222,27 @@ TOOLS: list[dict[str, Any]] = [
             "required": ["path"],
         },
         "handler": tool_function_matrix,
+    },
+    {
+        "name": "list_functions",
+        "description": (
+            "Every external/public state-changing function of the in-scope contracts, "
+            "inherited ones included, one line each: Contract.function(types), the "
+            "file:line that defines it and its features (writes, transfers, external, "
+            "access, payable). Best effort; confirm with read_file."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": tool_list_functions,
+    },
+    {
+        "name": "coverage_gaps",
+        "description": (
+            "The in-scope functions from list_functions that no trace_calls has traced "
+            "yet in this audit, with file:line. Tracing a function with trace_calls "
+            "(on its defining file or its contract's file) removes it."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+        "handler": tool_coverage_gaps,
     },
     {
         "name": "match_historical_exploits",
