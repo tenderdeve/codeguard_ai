@@ -534,25 +534,36 @@ def start_bridge(incident, target, port, log):
         env["AUDIT_MCP_EXCLUDE"] = ""
     return Bridge(), env
 hb.start_bridge = start_bridge
+hb.bridge_call = lambda tool, args: (False, {{"list_functions": {inventory!r},
+                                             "coverage_gaps": {gaps!r}}}[tool])
 hb.cmd_collect = lambda args: (tmp / "collected").write_text(str(args.run_dir)) and 0
 if {replay!r}:
     sys.exit(hive_rs.main({replay!r}))
 args = SimpleNamespace(incident=Path({incident!r}), port=1, skeptic=False, coverage=False,
                        dry_run=False, grade_partial={partial!r}, judged=False, solo={solo!r},
-                       falsify=False, appeal=False, judge=False, effort=None)
+                       fanout={fanout!r}, falsify=False, appeal=False, judge=False, effort=None)
 sys.exit(hive_rs.main_run(args))
 """
 
 
+FANOUT_INVENTORY = """3 in-scope external/public state-changing functions (...):
+- Pool.join(uint256) src/Pool.sol:12 [writes,transfers,external]
+- Pool.exit(uint256) src/Pool.sol:20 [writes]
+- Admin.set(uint256) src/Admin.sol:5 [writes,access]"""
+FANOUT_GAPS = "traced 2 of 3 in-scope functions; 1 not yet traced:\n- Admin.set(uint256) src/Admin.sol:5"
+
+
 def start_driver(tmp_path: Path, mode: str, partial: bool = False,
-                 replay: list[str] | None = None, solo: bool = False) -> subprocess.Popen:
+                 replay: list[str] | None = None, solo: bool = False,
+                 fanout: bool = False) -> subprocess.Popen:
     (tmp_path / "target").mkdir(exist_ok=True)
     stub = tmp_path / "hive"
     stub.write_text(STUB_HIVE.format(python=sys.executable, sha="a" * 40))
     stub.chmod(0o755)
     driver = tmp_path / "driver.py"
     driver.write_text(DRIVER.format(here=str(HERE), tmp=str(tmp_path), incident=str(MORPHO),
-                                    partial=partial, replay=replay, solo=solo))
+                                    partial=partial, replay=replay, solo=solo, fanout=fanout,
+                                    inventory=FANOUT_INVENTORY, gaps=FANOUT_GAPS))
     env = {**os.environ, "HIVE_BIN": str(stub), "STUB_MODE": mode, "HIVE_REV": "",
            "AUDIT_MCP_BEARER": "long-lived-desk-bearer", "PRECEDENT_SERVICE_SECRET": "psecret",
            "ANTHROPIC_API_KEY": "sk-test", "GH_TOKEN": "ghp-test"}
@@ -1313,3 +1324,195 @@ def test_solo_rendered_prompts_are_clean(tmp_path, name):
     checks = {n: ok for n, ok, _ in hive_rs.pack_checks(inc, NO_PIN, out, [SENTINEL_BEARER],
                                                          SOLO, "solo")}
     assert all(checks.values()), checks
+
+
+# ---- fanout arm -----------------------------------------------------------
+
+FANOUT = hive_rs.PLAYBOOKS["fanout"]
+FANOUT_PHASES = [("blind", "units"), ("prompt", "sweep"), ("ledger", "ledger"),
+                 ("prompt", "challenge"), ("report", "report"), ("check", "accounting")]
+
+
+def rows(spec: dict[str, list[int]]) -> list[dict]:
+    """Inventory rows: per contract (`dir/Name`), one row per score."""
+    return [{"label": f"{c.rsplit('/', 1)[1]}.f{i}()", "rel": f"{c}.sol", "line": i + 1,
+             "score": score}
+            for c, scores in spec.items() for i, score in enumerate(scores)]
+
+
+def test_inventory_rows_read_the_bridge_listing(tmp_path, monkeypatch):
+    from mcp_bridge import server
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "Pool.sol").write_text(
+        "pragma solidity ^0.8.0;\ncontract Pool {\n    uint256 t;\n"
+        "    function join(uint256 v) external payable { t += v; }\n}\n")
+    monkeypatch.setenv("AUDIT_MCP_ROOT", str(tmp_path))
+    monkeypatch.setenv("AUDIT_MCP_SCOPE", "src/")
+    server._SOURCES.clear()
+    server._INVENTORY.clear()
+    assert hive_rs.inventory_rows(server.tool_list_functions({})) == [
+        {"label": "Pool.join(uint256)", "rel": "src/Pool.sol", "line": 4, "score": 2}]
+
+
+def test_units_cap_and_assign_every_function_once():
+    spec = {f"src/C{k}": [k % 4] * 7 for k in range(10)}
+    units = hive_rs.pack_units(rows(spec))
+    flat = [f["label"] + f["rel"] for u in units for f in u]
+    assert len(units) <= hive_rs.MAX_UNITS and len(flat) == len(set(flat)) == 70
+    assert len(units) == 8 and max(map(len, units)) <= 9 + 2 * hive_rs.CUT_SLACK
+    assert hive_rs.pack_units([]) == []
+
+
+def test_units_keep_contracts_whole_and_risk_first():
+    units = hive_rs.pack_units(rows({"a/Big": [1, 3, 2, 0, 1, 2, 1, 0, 3], "a/Tiny": [4],
+                                     "b/Lone": [0, 0]}))
+    assert len(units) == 2
+    assert [f["score"] for f in units[0]] == sorted((f["score"] for f in units[0]), reverse=True)
+    homes = [{f["rel"] for f in u} for u in units]
+    assert {"a/Tiny.sol", "a/Big.sol"} <= homes[0]
+    assert "b/Lone.sol" in homes[1] and units[0][0]["label"] == "Tiny.f0()"
+
+
+def test_small_contracts_share_a_unit_with_siblings():
+    units = hive_rs.pack_units(rows({"a/X": [1, 1], "a/Y": [1], "a/Z": [1, 1, 1]}))
+    assert len(units) == 1 and len(units[0]) == 6
+
+
+def test_unit_vars_name_seats_and_list_functions_with_locations():
+    (unit,) = hive_rs.unit_vars(hive_rs.pack_units(rows({"src/Pool": [2, 1]})))
+    assert unit == {"name": "unit-1", "files": "src/Pool.sol",
+                    "functions": "- Pool.f0() (src/Pool.sol:1)\n- Pool.f1() (src/Pool.sol:2)"}
+
+
+def fanout_copy(tmp_path: Path, n: int = 3) -> Path:
+    units = [{"name": f"unit-{i}", "files": "FILES-SENTINEL",
+              "functions": f"- A.f{i}() (src/A.sol:{i})"} for i in range(1, n + 1)]
+    return hive_rs.fanout_playbook(units, tmp_path / "pack")
+
+
+def test_fanout_playbook_validates_and_dry_runs(tmp_path):
+    playbook = fanout_copy(tmp_path)
+    assert (playbook.parent / "cards" / "worker.md").exists()
+    path = solo_var_file(tmp_path)
+    done = subprocess.run([hive(), "validate", str(playbook), "--var-file", str(path)],
+                          capture_output=True, text=True, check=False)
+    errors, warnings = errors_and_warnings(done.stderr)
+    assert done.returncode == 0 and not errors and not warnings, done.stderr
+    assert "(4 seats, 3 from templates, 6 phases)" in done.stdout
+    done = subprocess.run([hive(), "dry-run", str(playbook), "--var-file", str(path), "--brief",
+                           hive_rs.brief_text(incident(), "fanout")], capture_output=True,
+                          text=True, check=False)
+    assert done.returncode == 0, done.stderr
+    out = done.stdout
+    seats = out.split("\nseats:\n", 1)[1].split("\nphases:\n", 1)[0].splitlines()
+    assert [ln.split()[:2] for ln in seats if ln.strip()] == [
+        ["unit-1", "role=reviewer"], ["unit-2", "role=reviewer"], ["unit-3", "role=reviewer"],
+        ["solo", "role=solo"]]
+    assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == FANOUT_PHASES
+    assert "- A.f2() (src/A.sol:2)" in out and "width=4" in out
+    assert out.count("TASK-SENTINEL") == 4 and SENTINEL_BEARER not in out
+    for name in template_vars(playbook) - RUNTIME_VARS - {"item", "roster"}:
+        assert f"<{name}" not in out, name
+    assert out.count(hive_rs.NULL_META) == 4
+
+
+def test_fanout_prompts_copy_the_solo_challenge_and_report():
+    solo = tomllib.loads(SOLO.read_text())["prompts"]
+    fanout = tomllib.loads(FANOUT.read_text())["prompts"]
+    assert solo["challenge"].strip() in fanout["challenge"]
+    assert fanout["report"] == solo["report"]
+
+
+def test_fanout_brief_carries_no_team_wording_or_giveaway():
+    text = FANOUT.read_text() + hive_rs.brief_text(incident(), "fanout")
+    assert "reviewers" not in hive_rs.brief_text(incident(), "fanout")
+    incidents = run.all_incidents()
+    assert hive_rs.held_out_leaks(incidents, text, "fanout") == []
+    for inc in incidents:
+        assert hive_rs.giveaways(inc, text) == [], inc["id"]
+
+
+def test_units_in_the_run_copy_are_left_to_the_rendered_scan(tmp_path):
+    silo = incident("silo-vaults-2025")
+    graded = silo["vectors"][0]["functions"][0]
+    units = [{"name": "unit-1", "files": "src/A.sol",
+              "functions": f"- A.{graded}() (src/A.sol:1)"}]
+    playbook = hive_rs.fanout_playbook(units, tmp_path / "pack")
+    rendered = f"{hive_rs.NULL_META}\n    - A.{graded}() (src/A.sol:1)\n"
+
+    def checks(derived: str) -> dict[str, bool]:
+        return {n: ok for n, ok, _ in hive_rs.pack_checks(silo, NO_PIN, rendered, [], playbook,
+                                                          "fanout", derived)}
+
+    assert checks("")["playbook and brief name no graded file/function/marker"] is True
+    assert checks("")["rendered prompts name no graded file/function/marker"] is False
+    assert checks(hive_rs.units_text(units))["rendered prompts name no graded file/function/marker"]
+
+
+@pytest.mark.parametrize("flags", [["--judged"], ["--skeptic"], ["--coverage"], ["--solo"]])
+def test_fanout_refuses_team_flags(flags):
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(MORPHO), "--fanout", *flags, "--dry-run"])
+
+
+def test_fanout_refuses_an_incident_without_scope_paths(tmp_path, capsys):
+    path = tmp_path / "x.toml"
+    path.write_text(re.sub(r"(?m)^scope_paths = .*\n", "", MORPHO.read_text()))
+    with pytest.raises(SystemExit):
+        hive_rs.main([str(path), "--fanout", "--dry-run"])
+    assert "scope_paths" in capsys.readouterr().err
+
+
+def test_fanout_run_packs_units_and_records_coverage(tmp_path):
+    proc = start_driver(tmp_path, "complete", fanout=True)
+    _, err = proc.communicate(timeout=60)
+    assert proc.returncode == 0, err
+    (run_dir,) = (tmp_path / "runs" / "morpho-bpa-2026").glob("*-hivers-fanout")
+    seen = json.loads((run_dir / "hive" / "seen.json").read_text())
+    playbook = run_dir / "pack" / "audit-fanout.toml"
+    assert seen["argv"][:2] == ["run", str(playbook)]
+    assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
+    units = tomllib.loads(playbook.read_text())["vars"]["units"]
+    assert [u["name"] for u in units] == ["unit-1"]
+    meta = json.loads((run_dir / "run.json").read_text())
+    assert meta["playbook"]["name"] == "fanout" and meta["facet_model"] is None
+    assert meta["units"] == units
+    assert meta["coverage"] == {"functions": 3, "traced": 2, "gaps": ["Admin.set(uint256) src/Admin.sol:5"],
+                                "by_seat": {}}
+
+
+def trace_frames(call: str, path: str, function: str, status: str = "completed") -> list[dict]:
+    meta = {"claudeCode": {"toolName": "mcp__codeguard__trace_calls"}}
+    return [{"params": {"update": {"sessionUpdate": "tool_call", "toolCallId": call,
+                                   "_meta": meta, "rawInput": {}}}},
+            {"params": {"update": {"sessionUpdate": "tool_call_update", "toolCallId": call,
+                                   "_meta": meta, "rawInput": {"path": path, "function": function}}}},
+            {"params": {"update": {"sessionUpdate": "tool_call_update", "toolCallId": call,
+                                   "_meta": meta, "status": status}}}]
+
+
+def test_map_run_counts_each_seats_traces_against_its_unit(tmp_path):
+    run_dir = tmp_path / "r"
+    fake_rust_run(run_dir / "hive")
+    frames = (trace_frames("a", "src/Pool.sol", "join") + trace_frames("b", "src/Pool.sol", "join")
+              + trace_frames("c", "src/Pool.sol", "gone", "failed")
+              + trace_frames("d", "src/Lib.sol", "helper"))
+    (run_dir / "hive" / "acp-unit-1.jsonl").write_text("\n".join(map(json.dumps, frames)) + "\n")
+    units = [{"name": "unit-1", "files": "src/Pool.sol",
+              "functions": "- Pool.join(uint256) (src/Pool.sol:4)\n- Pool.exit() (src/Pool.sol:9)"}]
+    meta = hive_rs.map_run(run_dir, {"playbook": {"name": "fanout"}, "units": units,
+                                     "coverage": {"functions": 2, "traced": 1, "gaps": []}})
+    by_seat = meta["coverage"].pop("by_seat")
+    assert by_seat["unit-1"] == {"traced": 2, "listed": 2, "listed_traced": 1}
+    assert by_seat["lead"] == {"traced": 0}
+    assert meta["coverage"] == {"functions": 2, "traced": 1, "gaps": []}
+
+
+def test_ledger_accounting_lines_do_not_open_findings():
+    import grade
+    report = ("### H-1: Shares mint before the total updates\nSeverity: High\nbody\n\n"
+              "### M-1: Cap check reads a stale total\nbody\n\n## Ledger accounting\n"
+              "C1 -> H-1\nC2 -> M-1\nC3 -> SOUND\n"
+              "C4 -> REJECTED: src/Pool.sol:12 `require(amount > 0);`\n")
+    labels = [b.label for b in grade.split_blocks(report) if not b.lead]
+    assert labels == ["H-1", "M-1"]

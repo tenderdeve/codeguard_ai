@@ -4,12 +4,15 @@
     hive_rs.py <incident.toml> [--port 8921] [--skeptic] [--coverage] [--grade-partial]
     hive_rs.py <incident.toml> --judged [--falsify] [--appeal] [--judge] [--effort LEVEL] [...]
     hive_rs.py <incident.toml> --solo [--grade-partial]
-    hive_rs.py <incident.toml> [--judged ... | --solo] --dry-run   # hive validate + dry-run, no agents
+    hive_rs.py <incident.toml> --fanout [--grade-partial]
+    hive_rs.py <incident.toml> [--judged ... | --solo | --fanout] --dry-run   # no agents
     hive_rs.py replay <run-dir> --from <phase> [--playbook p] [--grade-partial] [--dry-run]
 
 The playbook is hive_pack/audit.toml (arm A), hive_pack/audit-judged.toml with
---judged, or hive_pack/audit-solo.toml (one opus seat) with --solo, run as
-committed; --effort LEVEL runs a copy of the judged playbook (and its cards) in
+--judged, hive_pack/audit-solo.toml (one opus seat) with --solo, or
+hive_pack/audit-fanout.toml (one opus seat per unit of in-scope functions, then the
+solo lead) with --fanout, run as committed; the fanout dry run starts the bridge to
+build the units and runs preflight; --effort LEVEL runs a copy of the judged playbook (and its cards) in
 the run directory whose reviewer seats ask Claude Code for that reasoning effort
 (`_meta.claudeCode.options.effort`). Run-time values (bridge URL and a per-run bearer, the
 facet briefs and cross-review peers per seat, the refuter rules, the flags) go to
@@ -36,8 +39,11 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import hashlib
+import itertools
 import json
+import math
 import os
+import posixpath
 import re
 import secrets
 import shlex
@@ -47,6 +53,7 @@ import subprocess
 import sys
 import tempfile
 import tomllib
+from collections import Counter
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -57,7 +64,7 @@ import run as hb  # noqa: E402
 
 PACK = HERE / "hive_pack"
 PLAYBOOKS = {"base": PACK / "audit.toml", "judged": PACK / "audit-judged.toml",
-             "solo": PACK / "audit-solo.toml"}
+             "solo": PACK / "audit-solo.toml", "fanout": PACK / "audit-fanout.toml"}
 PLAYBOOK = PLAYBOOKS["base"]
 FLAGS = ("skeptic", "coverage")
 JUDGED_FLAGS = ("falsify", "appeal", "judge")
@@ -74,6 +81,12 @@ REPLAY_OUT = "replay-out"
 PROOFS = Path("test") / "auditagent" / "proof-of-code"
 STOP_GRACE = 120
 SECRET_SUFFIXES = ("_API_KEY", "_SECRET", "_TOKEN", "_BEARER")
+INVENTORY_LINE = re.compile(r"^- (\S+) (\S+):(\d+) \[([\w,]*)\]$", re.MULTILINE)
+COVERAGE_HEAD = re.compile(r"traced (\d+) of (\d+) in-scope functions")
+UNIT_SIZE = 6
+MAX_UNITS = 8
+CUT_SLACK = 2
+UNITS_TABLE = "\n[[vars.units]]\n"
 STANDARD_FUNCTIONS = frozenset({
     "deposit", "withdraw", "transfer", "transferFrom", "mint", "redeem", "approve",
     "balanceOf", "totalSupply", "totalAssets", "convertToShares", "convertToAssets",
@@ -134,7 +147,98 @@ def solo_vars(incident: dict, bridge_url: str, bearer: str) -> dict:
             "task": hb.task_text(incident, single=True)}
 
 
+def inventory_rows(text: str) -> list[dict]:
+    """The bridge's list_functions output as rows: label, file, line, risk score."""
+    return [{"label": m[1], "rel": m[2], "line": int(m[3]),
+             "score": len([f for f in m[4].split(",") if f])}
+            for m in INVENTORY_LINE.finditer(text)]
+
+
+def pack_units(rows: list[dict]) -> list[list[dict]]:
+    """Every row in exactly one of min(MAX_UNITS, ceil(n / UNIT_SIZE)) units of near
+    equal size. Directories and contracts go highest risk first and each contract's
+    functions in risk order, so a large contract splits in risk order and small ones
+    share a unit with their neighbours; a cut moves up to CUT_SLACK rows to fall
+    between contracts."""
+    if not rows:
+        return []
+    contracts: dict[str, list[dict]] = {}
+    for row in rows:
+        contracts.setdefault(row["label"].split(".", 1)[0], []).append(row)
+    dirs: dict[str, list[list[dict]]] = {}
+    for fns in contracts.values():
+        fns = sorted(fns, key=lambda f: -f["score"])
+        home = Counter(posixpath.dirname(f["rel"]) for f in fns).most_common(1)[0][0]
+        dirs.setdefault(home, []).append(fns)
+
+    def risk(fns: list[dict]) -> int:
+        return fns[0]["score"]
+
+    ordered = [fns for group in sorted(dirs.values(), key=lambda g: -max(map(risk, g)))
+               for fns in sorted(group, key=lambda f: -risk(f))]
+    flat = [f for fns in ordered for f in fns]
+    starts = set(itertools.accumulate(len(fns) for fns in ordered[:-1]))
+    count = min(MAX_UNITS, math.ceil(len(flat) / UNIT_SIZE))
+    cuts = [0]
+    for k in range(1, count):
+        ideal = round(k * len(flat) / count)
+        near = [b for b in starts if abs(b - ideal) <= CUT_SLACK and b > cuts[-1]]
+        cuts.append(min(near, key=lambda b: (abs(b - ideal), b)) if near else ideal)
+    cuts.append(len(flat))
+    return [sorted(flat[a:b], key=lambda f: -f["score"]) for a, b in itertools.pairwise(cuts)]
+
+
+def unit_vars(units: list[list[dict]]) -> list[dict]:
+    return [{"name": f"unit-{i}",
+             "files": "\n".join(sorted({f["rel"] for f in fns})),
+             "functions": "\n".join(f"- {f['label']} ({f['rel']}:{f['line']})" for f in fns)}
+            for i, fns in enumerate(units, 1)]
+
+
+def fanout_units(incident: dict) -> list[dict]:
+    """Units of the in-scope functions the running bridge lists."""
+    failed, text = hb.bridge_call("list_functions", {})
+    rows = [] if failed else inventory_rows(text)
+    if not rows:
+        raise SystemExit(f"{incident['id']}: no in-scope functions to fan out ({text[:200]})")
+    return unit_vars(pack_units(rows))
+
+
+def fanout_playbook(units: list[dict], into: Path, playbook: Path = PLAYBOOKS["fanout"]) -> Path:
+    """A copy of the fanout playbook in `into`, beside a copy of its cards, with the
+    units as its [vars] rows (var files carry no lists)."""
+    shutil.copytree(playbook.parent / "cards", into / "cards")
+    rows = "".join(UNITS_TABLE + "".join(f"{k} = {json.dumps(v)}\n" for k, v in u.items())
+                   for u in units)
+    out = into / playbook.name
+    out.write_text(playbook.read_text() + rows)
+    return out
+
+
+def units_text(units: list[dict]) -> str:
+    """What the units carry from the target's code, line by line."""
+    return "\n".join(f"{u['files']}\n{u['functions']}" for u in units)
+
+
+def bridge_coverage() -> dict:
+    """Functions in scope, traced, and the gaps, as the bridge counts them."""
+    try:
+        failed, text = hb.bridge_call("coverage_gaps", {})
+    except Exception as exc:  # noqa: BLE001
+        return {"error": str(exc)}
+    head = COVERAGE_HEAD.match(text)
+    if failed or not head:
+        return {"error": text[:200]}
+    return {"functions": int(head[2]), "traced": int(head[1]),
+            "gaps": [ln.removeprefix("- ") for ln in text.splitlines()[1:]]}
+
+
 def brief_text(incident: dict, name: str = "base") -> str:
+    if name == "fanout":
+        return (f"Audit {incident['task']['protocol']}: the in-scope functions are split "
+                "into units, one auditor per unit traces and reviews its functions, then one "
+                "lead sweeps what no trace reached, builds a ledger, challenges it, then "
+                "proofs, then report.")
     if name == "solo":
         return (f"Audit {incident['task']['protocol']}: one auditor covers the whole audit "
                 "checklist, challenges its own notes, then proofs, then report.")
@@ -316,15 +420,20 @@ def dry_run_text(var_file: Path, brief: str, binary: Path | None = None,
 
 
 def pack_checks(incident: dict, harness: dict, rendered: str, secret_values: list[str] = (),
-                playbook: Path = PLAYBOOK, name: str = "base") -> list[tuple[str, bool, str]]:
+                playbook: Path = PLAYBOOK, name: str = "base",
+                derived: str = "") -> list[tuple[str, bool, str]]:
     """Leak guards on the playbook, the brief, the cards and the rendered prompts;
-    the binary, its pin and the null meta it sends."""
+    the binary, its pin and the null meta it sends. Rendered lines equal to a line of
+    `derived` (read off the target's code, not authored) are not scanned."""
     incidents = hb.all_incidents()
     for value in secret_values:
         if value:
             rendered = rendered.replace(value, REDACTED)
+    skip = {ln.strip() for ln in derived.splitlines() if ln.strip()}
+    rendered = "\n".join(ln for ln in rendered.splitlines() if ln.strip() not in skip)
     texts = {
-        "playbook and brief": (playbook.read_text() + "\n" + brief_text(incident, name),
+        "playbook and brief": (playbook.read_text().split(UNITS_TABLE, 1)[0] + "\n"
+                               + brief_text(incident, name),
                                frozenset()),
         "rendered prompts": (rendered, frozenset()),
         "cards": (cards_text(), card_allowlist(incidents)),
@@ -475,6 +584,45 @@ def judging_line(s: dict) -> str:
     )
 
 
+def traced_functions(acp_log: Path) -> set[tuple[str, str]]:
+    """(path, function) of every trace_calls an ACP frame log shows, failed ones left out."""
+    inputs: dict[str, dict] = {}
+    failed: set[str] = set()
+    for line in acp_log.read_text(errors="replace").splitlines():
+        try:
+            update = json.loads(line).get("params", {}).get("update", {})
+        except (json.JSONDecodeError, AttributeError):
+            continue
+        if not isinstance(update, dict) or update.get("sessionUpdate") not in (
+                "tool_call", "tool_call_update"):
+            continue
+        tool = ((update.get("_meta") or {}).get("claudeCode") or {}).get("toolName") or ""
+        if not tool.endswith("trace_calls"):
+            continue
+        call = update.get("toolCallId", "")
+        raw = update.get("rawInput") or {}
+        if raw.get("path") and raw.get("function"):
+            inputs[call] = raw
+        if update.get("status") == "failed":
+            failed.add(call)
+    return {(r["path"], r["function"]) for c, r in inputs.items() if c not in failed}
+
+
+def coverage_by_seat(traced: dict[str, set[tuple[str, str]]], units: list[dict]) -> dict:
+    """Per seat, functions traced; per unit seat also its listed functions and how many
+    of them it traced (by name)."""
+    listed = {u["name"]: re.findall(r"^- [^.\s]+\.(\w+)\(", u["functions"], re.MULTILINE)
+              for u in units}
+    out = {}
+    for seat, calls in traced.items():
+        out[seat] = {"traced": len(calls)}
+        if seat in listed:
+            names = {fn for _, fn in calls}
+            out[seat].update(listed=len(listed[seat]),
+                             listed_traced=sum(fn in names for fn in listed[seat]))
+    return out
+
+
 def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     """Lay a Rust run directory (<run_dir>/hive) out the way `run.py collect` and
     grade.py read a Python hive run, and fold its run.json into `meta`."""
@@ -483,6 +631,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     calls: dict[str, int] = {}
     models: dict[str, list[str]] = {}
     budget = False
+    traced: dict[str, set[tuple[str, str]]] = {}
     for log in sorted(hive_dir.glob("acp-*.jsonl")):
         seat = log.stem.removeprefix("acp-")
         shutil.copy(log, run_dir / f"transcript-{seat}.jsonl")
@@ -490,6 +639,7 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
             calls[k] = calls.get(k, 0) + v
         models[seat] = model_ids(log)
         budget = budget or budget_hit(log)
+        traced[seat] = traced_functions(log)
     reviewers = {name for name, s in (rs.get("seats") or {}).items() if s.get("role") == "reviewer"}
     room = hive_dir / "room.jsonl"
     rows: list[dict] = []
@@ -539,6 +689,9 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     )
     if playbook.get("name") == "judged":
         meta["judging"] = judging_summary(funnel.load_ledger(run_dir) or [], rows)
+    if playbook.get("name") == "fanout":
+        meta["coverage"] = {**(meta.get("coverage") or {}),
+                            "by_seat": coverage_by_seat(traced, meta.get("units") or [])}
     return meta
 
 
@@ -623,11 +776,14 @@ def dry_run(incident: dict, enabled: set[str], name: str = "base",
 
 
 def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path, name: str,
-           values_for, command, prepare=dict, replayed: bool = False) -> int:
+           values_for, command, prepare=dict, finish=dict, derived=str,
+           replayed: bool = False, dry: bool = False) -> int:
     """Bridge, var file, preflight, the hive process, cleanup, then map and grade.
     `values_for(bridge_url, bearer)` builds the vars; `command(var_file)` the argv
     after the hive binary; `prepare()` runs once preflight passed and returns
-    run.json fields."""
+    run.json fields; `finish()` runs after hive exits, while the bridge is still up,
+    and returns run.json fields; `derived()` is text read off the target that the
+    rendered-prompt scan skips. `dry` stops after preflight."""
     harness = harness_info()
     var_file = run_dir / "vars.json"
     previous = {s: signal.signal(s, _stop) for s in (signal.SIGTERM, signal.SIGHUP)}
@@ -648,10 +804,15 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
             checks = hb.preflight(incident, target, desk=False)
             checks.append(("hive dry-run of the playbook with this run's vars", code == 0,
                            f"exit {code}"))
-            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name)
+            checks += pack_checks(incident, harness, rendered, [bearer], playbook, name,
+                                  derived())
+            if dry:
+                print(rendered.replace(bearer, REDACTED))
             if not hb.print_checks(checks):
                 print("preflight failed — not running", file=sys.stderr)
                 return 1
+            if dry:
+                return 0
             prepared = prepare()
             judged = name == "judged"
             enabled = {f for f in playbook_flags(judged) if values.get(f) == "on"}
@@ -670,7 +831,7 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
                 "incident": incident["id"],
                 "target": str(target),
                 "model": "opus",
-                "facet_model": None if name == "solo" else "sonnet",
+                "facet_model": None if name in ("solo", "fanout") else "sonnet",
                 "skeptic": "claude" if "skeptic" in enabled else None,
                 "coverage": "coverage" in enabled,
                 "cards": True,
@@ -691,6 +852,8 @@ def launch(args, *, incident: dict, target: Path, run_dir: Path, playbook: Path,
                 exit_code = settle(proc, forward=isinstance(stop, Stopped))
             elif proc is not None:
                 exit_code = proc.returncode
+        if proc is not None:
+            meta.update(finish())
     finally:
         for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             signal.signal(s, signal.SIG_IGN)
@@ -732,10 +895,49 @@ def new_run_dir(incident: dict, suffix: str) -> Path:
     return run_dir
 
 
+def main_fanout(args, incident: dict) -> int:
+    export(args.incident)
+    target = hb.export_dest(incident)
+    units: list[dict] = []
+
+    def go(run_dir: Path) -> int:
+        playbook = run_dir / "pack" / PLAYBOOKS["fanout"].name
+
+        def values_for(url: str, bearer: str) -> dict:
+            units[:] = fanout_units(incident)
+            fanout_playbook(units, playbook.parent)
+            return solo_vars(incident, url, bearer)
+
+        os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
+        return launch(
+            args, incident=incident, target=target, run_dir=run_dir, playbook=playbook,
+            name="fanout", values_for=values_for, dry=args.dry_run,
+            prepare=lambda: {"units": units},
+            finish=lambda: {"coverage": bridge_coverage()},
+            derived=lambda: units_text(units),
+            command=lambda var_file: [
+                "run", str(playbook), "--workspace", str(target), "--run-dir",
+                str(run_dir / "hive"), "--var-file", str(var_file),
+                "--brief", brief_text(incident, "fanout")],
+        )
+
+    if args.dry_run:
+        with tempfile.TemporaryDirectory() as tmp:
+            code = go(Path(tmp))
+        sizes = [u["functions"].count("\n") + 1 for u in units]
+        print(f"units: {sum(sizes)} functions in {len(sizes)} units {sizes}")
+        return code
+    run_dir = new_run_dir(incident, "-fanout")
+    shutil.copy(args.incident, run_dir / "incident.toml")
+    return go(run_dir)
+
+
 def main_run(args) -> int:
     name = "judged" if args.judged else "solo" if args.solo else "base"
     playbook = PLAYBOOKS[name]
     incident = tomllib.loads(args.incident.read_text())
+    if getattr(args, "fanout", False):
+        return main_fanout(args, incident)
     enabled = {f for f in FLAGS + JUDGED_FLAGS if getattr(args, f)}
     if args.dry_run:
         return dry_run(incident, enabled, name, args.effort)
@@ -940,6 +1142,9 @@ def main(argv: list[str] | None = None) -> int:
                    help="judged: the judge seat rules on every disputed claim before the report")
     p.add_argument("--solo", action="store_true",
                    help="run hive_pack/audit-solo.toml (one opus seat holding every role)")
+    p.add_argument("--fanout", action="store_true",
+                   help="run hive_pack/audit-fanout.toml (one opus seat per unit of in-scope "
+                        "functions, then one lead)")
     p.add_argument("--effort", choices=EFFORTS,
                    help="judged: reasoning effort for the reviewer seats (default: the model's)")
     p.add_argument("--facets", type=Path, help="facet briefs file (default facets.toml)")
@@ -957,6 +1162,10 @@ def main(argv: list[str] | None = None) -> int:
     clashes = [f"--{f}" for f in ("judged", *FLAGS) if getattr(args, f)]
     if args.solo and clashes:
         p.error(f"--solo runs one seat and takes no {', '.join(clashes)}")
+    if args.fanout and (clashes or args.solo):
+        p.error(f"--fanout takes no {', '.join(clashes or ['--solo'])}")
+    if args.fanout and not tomllib.loads(args.incident.read_text())["task"].get("scope_paths"):
+        p.error(f"--fanout needs [task] scope_paths in {args.incident}")
     return main_run(args)
 
 
