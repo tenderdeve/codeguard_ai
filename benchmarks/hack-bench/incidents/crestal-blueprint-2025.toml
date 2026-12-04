@@ -32,6 +32,7 @@ leak_markers = ["hack-bench", "crestal-network-judging", "sherlock-audit/2025-03
 protocol = "Crestal agent deployment"
 scope = "every non-interface Solidity contract under src/, except src/history/"
 out_of_scope = "src/history/ (superseded versions), tests, scripts, lib/ dependencies (follow them only where the logic needs them)"
+scope_paths = ["src/", "!src/history/"]
 
 [[vectors]]
 id = "H-1"

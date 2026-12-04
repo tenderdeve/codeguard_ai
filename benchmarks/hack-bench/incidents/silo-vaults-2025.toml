@@ -36,6 +36,7 @@ leak_markers = ["hack-bench", "silo-finance-findings", "code4rena.com/reports", 
 protocol = "Silo vaults"
 scope = "every non-interface Solidity contract under silo-vaults/contracts/"
 out_of_scope = "silo-core, silo-oracles, ve-silo, tests, deploy scripts (follow other packages only where the vault logic needs them)"
+scope_paths = ["silo-vaults/contracts/"]
 
 # --- Vectors: the 6 judged Mediums (titles verbatim from the report) ---------
 # Keywords name each bug's mechanism, not its vocabulary: the 2026-10-27 desk report

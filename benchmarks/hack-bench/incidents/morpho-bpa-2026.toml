@@ -29,6 +29,7 @@ leak_markers = ["hack-bench", "blackthorn", "sherlock-audit/2026-07-morpho", "20
 protocol = "Morpho Vault V2 public allocator"
 scope = "every non-interface Solidity contract under src/periphery/blue-public-allocator/, and the vault and adapter code it calls"
 out_of_scope = "tests, certora specs, lib/ dependencies (follow them only where the logic needs them)"
+scope_paths = ["src/periphery/blue-public-allocator/", "src/VaultV2.sol", "src/adapters/"]
 
 [[vectors]]
 id = "H-1"

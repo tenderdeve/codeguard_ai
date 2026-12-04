@@ -28,6 +28,7 @@ leak_markers = ["hack-bench", "SuperRare_exp", "2025-07-superrare", "soliditysca
 protocol = "RARE staking"
 scope = "every non-interface Solidity contract under src/"
 out_of_scope = "lib/ dependencies (follow them only where the logic needs them)"
+scope_paths = ["src/"]
 
 [[vectors]]
 id = "HACK"
