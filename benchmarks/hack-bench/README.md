@@ -265,7 +265,7 @@ once) traces and reviews its functions, then the solo seat (`maxBudgetUsd` 20) s
 `coverage_gaps`, ledgers every room claim (`account_room`), challenges, proves and
 reports with a `## Ledger accounting` section the check phase holds to the ledger.
 The dry run starts the bridge to build the units and runs the full preflight.
-`run.json` records `units` and `coverage`: `functions`, `traced` and `gaps` from the
+`run.json` records `units` and `function_coverage`: `functions`, `traced` and `gaps` from the
 bridge after the run, `by_seat` the traces in each seat's transcript (unit seats also
 `listed` and `listed_traced`). `--fanout` refuses incidents without `scope_paths`,
 `--solo`, `--judged`, `--skeptic` and `--coverage`.

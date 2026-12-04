@@ -696,8 +696,8 @@ def map_run(run_dir: Path, meta: dict, hive_dir: Path | None = None) -> dict:
     if playbook.get("name") == "judged":
         meta["judging"] = judging_summary(funnel.load_ledger(run_dir) or [], rows)
     if playbook.get("name") == "fanout":
-        meta["coverage"] = {**(meta.get("coverage") or {}),
-                            "by_seat": coverage_by_seat(traced, meta.get("units") or [])}
+        meta["function_coverage"] = {**(meta.get("function_coverage") or {}),
+                                     "by_seat": coverage_by_seat(traced, meta.get("units") or [])}
     return meta
 
 
@@ -919,7 +919,7 @@ def main_fanout(args, incident: dict) -> int:
             args, incident=incident, target=target, run_dir=run_dir, playbook=playbook,
             name="fanout", values_for=values_for, dry=args.dry_run,
             prepare=lambda: {"units": units},
-            finish=lambda: {"coverage": bridge_coverage()},
+            finish=lambda: {"function_coverage": bridge_coverage()},
             derived=lambda: units_text(units),
             command=lambda var_file: [
                 "run", str(playbook), "--workspace", str(target), "--run-dir",

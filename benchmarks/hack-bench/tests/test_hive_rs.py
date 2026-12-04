@@ -1488,8 +1488,9 @@ def test_fanout_run_packs_units_and_records_coverage(tmp_path):
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["playbook"]["name"] == "fanout" and meta["facet_model"] is None
     assert meta["units"] == units
-    assert meta["coverage"] == {"functions": 3, "traced": 2, "gaps": ["Admin.set(uint256) src/Admin.sol:5"],
-                                "by_seat": {}}
+    assert meta["function_coverage"] == {
+        "functions": 3, "traced": 2, "gaps": ["Admin.set(uint256) src/Admin.sol:5"], "by_seat": {}}
+    assert meta["coverage"] is False
 
 
 def trace_frames(call: str, path: str, function: str, status: str = "completed") -> list[dict]:
@@ -1512,11 +1513,11 @@ def test_map_run_counts_each_seats_traces_against_its_unit(tmp_path):
     units = [{"name": "unit-1", "files": "src/Pool.sol",
               "functions": "- Pool.join(uint256) (src/Pool.sol:4)\n- Pool.exit() (src/Pool.sol:9)"}]
     meta = hive_rs.map_run(run_dir, {"playbook": {"name": "fanout"}, "units": units,
-                                     "coverage": {"functions": 2, "traced": 1, "gaps": []}})
-    by_seat = meta["coverage"].pop("by_seat")
+                                     "function_coverage": {"functions": 2, "traced": 1, "gaps": []}})
+    by_seat = meta["function_coverage"].pop("by_seat")
     assert by_seat["unit-1"] == {"traced": 2, "listed": 2, "listed_traced": 1}
     assert by_seat["lead"] == {"traced": 0}
-    assert meta["coverage"] == {"functions": 2, "traced": 1, "gaps": []}
+    assert meta["function_coverage"] == {"functions": 2, "traced": 1, "gaps": []}
 
 
 def test_ledger_accounting_lines_do_not_open_findings():
