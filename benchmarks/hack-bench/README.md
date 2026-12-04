@@ -248,6 +248,28 @@ and graded report path (audit, coverage, self-challenge, proofs + report; `maxBu
 20 as a runaway guard, `run.json.budget_hit` when it trips). `--solo` refuses `--judged`,
 `--skeptic`, `--coverage` and the judged flags.
 
+### Fanout arm: `--fanout`
+
+```bash
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --fanout --dry-run
+HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --fanout
+```
+
+The bridge lists every external/public state-changing function under the incident's
+`[task] scope_paths` (`list_functions`; a `!` entry excludes). `hive_rs.py` orders them
+by generic features (writes state, moves value, external call, access gate, payable),
+packs them into min(8, ceil(n/6)) units, contracts kept together where a cut can fall
+between them, and runs a copy of `hive_pack/audit-fanout.toml` with the units as its
+`[vars]`: one opus seat per unit (`maxBudgetUsd` 3, 20-minute turns, at most four at
+once) traces and reviews its functions, then the solo seat (`maxBudgetUsd` 20) sweeps
+`coverage_gaps`, ledgers every room claim (`account_room`), challenges, proves and
+reports with a `## Ledger accounting` section the check phase holds to the ledger.
+The dry run starts the bridge to build the units and runs the full preflight.
+`run.json` records `units` and `coverage`: `functions`, `traced` and `gaps` from the
+bridge after the run, `by_seat` the traces in each seat's transcript (unit seats also
+`listed` and `listed_traced`). `--fanout` refuses incidents without `scope_paths`,
+`--solo`, `--judged`, `--skeptic` and `--coverage`.
+
 ### Replay from a phase
 
 ```bash
