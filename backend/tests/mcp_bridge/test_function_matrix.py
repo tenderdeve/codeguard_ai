@@ -1,4 +1,4 @@
-"""function_matrix: per-function comparison table in the audit MCP bridge."""
+"""function_matrix rows: state-changing functions of a contract, without compiling."""
 
 from __future__ import annotations
 
@@ -101,68 +101,59 @@ def repo(tmp_path, monkeypatch):
     return tmp_path
 
 
-def _matrix() -> str:
-    return server.tool_function_matrix({"path": "src/Pool.sol"})
-
-
-def _row(out: str, label: str) -> str:
-    return out.split(f"- {label}", 1)[1].split("\n- ", 1)[0]
+def _rows() -> dict[str, function_matrix.Row]:
+    found = function_matrix.rows(server._solidity_sources, "src/Pool.sol")
+    return {function_matrix.label(r.fn): r for r in found["Pool"]}
 
 
 def test_inherited_row_resolves_the_hook_override():
-    out = _matrix()
-    assert "best effort, regex; confirm with read_file" in out
-    assert "- enter(uint256) external | src/Base.sol:6 (inherited from Base)" in out
-    row = _row(out, "enter(uint256)")
-    assert "total += via _hook" in row
-    assert "calls: _sync, _hook" in row
+    row = _rows()["enter(uint256)"]
+    assert (row.fn.contract, row.fn.rel, row.fn.line) == ("Base", "src/Base.sol", 6)
+    assert row.writes["total"] == ["+= via _hook"]
+    assert row.calls == ["_sync", "_hook"]
 
 
-def test_rows_carry_guards_and_no_gap_section():
-    out = _matrix()
-    assert "GUARD GAPS" not in out and "lacks" not in out
-    assert "- setLimit(uint256) external | mods: onlyOwner | src/Pool.sol:" in out
-    assert "guards: revert if newLimit > 1e18" in _row(out, "setLimit(uint256)")
-    assert "guards: a > 0" in _row(out, "setA(uint256)")
+def test_rows_carry_modifiers_and_guards():
+    rows = _rows()
+    assert [m for m, _ in rows["setLimit(uint256)"].fn.modifiers] == ["onlyOwner"]
+    assert rows["setLimit(uint256)"].guards == ["revert if newLimit > 1e18"]
+    assert rows["setA(uint256)"].guards == ["a > 0"]
 
 
 def test_rows_are_one_per_state_changing_function():
-    rows = function_matrix.rows(server._solidity_sources, "src/Pool.sol")
-    assert list(rows) == ["Pool"]
-    labels = [function_matrix.label(r.fn) for r in rows["Pool"]]
+    found = function_matrix.rows(server._solidity_sources, "src/Pool.sol")
+    assert list(found) == ["Pool"]
+    labels = [function_matrix.label(r.fn) for r in found["Pool"]]
     assert len(labels) == len(set(labels)) == 15
     assert "enter(uint256)" in labels and "initialize(address)" not in labels
 
 
 def test_writes_are_keyed_by_field_path():
-    out = _matrix()
-    assert "writes: cfg.y =" in _row(out, "setY()")
+    assert "cfg.y" in _rows()["setY()"].writes
 
 
 def test_initializers_view_pure_and_comments_are_excluded():
-    out = _matrix()
-    for name in ("initialize(", "peek(", "calc(", "ghost"):
-        assert name not in out
+    names = {label.split("(")[0] for label in _rows()}
+    assert not names & {"initialize", "peek", "calc", "ghost"}
 
 
 def test_external_calls_skip_library_and_base_calls():
-    assert "external: (...).ping" in _row(_matrix(), "join(uint256)")
+    assert _rows()["join(uint256)"].external == ["(...).ping"]
 
 
 def test_overloads_are_separate_rows():
-    out = _matrix()
-    assert "- rotate(address) external" in out
-    assert "guards: n > 0" in _row(out, "rotate(address,uint256)")
+    rows = _rows()
+    assert "rotate(address)" in rows
+    assert rows["rotate(address,uint256)"].guards == ["n > 0"]
 
 
-def test_withheld_file_is_refused(monkeypatch):
+def test_withheld_file_has_no_rows(monkeypatch):
     monkeypatch.setenv("AUDIT_MCP_EXCLUDE", "src/")
-    with pytest.raises(server.ToolError, match="withheld"):
-        _matrix()
+    with pytest.raises(LookupError):
+        _rows()
 
 
-def test_truncation_hint(monkeypatch):
-    monkeypatch.setattr(server, "MAX_OUTPUT_CHARS", 200)
-    assert _matrix().endswith(
-        "[matrix truncated: call function_matrix on a file with one contract]"
-    )
+def test_features_name_generic_risk_only():
+    rows = _rows()
+    assert function_matrix.features(rows["setLimit(uint256)"]) == ["writes", "access"]
+    assert "external" in function_matrix.features(rows["join(uint256)"])

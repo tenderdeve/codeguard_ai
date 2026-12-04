@@ -1,4 +1,4 @@
-"""Side-by-side table of a contract's state-changing functions, without compiling."""
+"""Rows of a contract's state-changing functions, without compiling."""
 
 from __future__ import annotations
 
@@ -253,27 +253,6 @@ def features(row: Row) -> list[str]:
     return [name for name, on in flags.items() if on]
 
 
-def _row_text(contract: str, row: Row) -> list[str]:
-    fn = row.fn
-    mods = ", ".join(m + (_squash(a, 40) if a else "") for m, a in fn.modifiers)
-    inherited = f" (inherited from {fn.contract})" if fn.contract != contract else ""
-    lines = [
-        f"- {label(fn)} {fn.visibility}{' ' + fn.mutability if fn.mutability else ''}"
-        f"{' | mods: ' + mods if mods else ''} | {fn.rel}:{fn.line}{inherited}"
-    ]
-    if row.guards:
-        lines.append(f"    guards: {' | '.join(row.guards)}")
-    if row.writes:
-        lines.append(
-            "    writes: " + "; ".join(f"{k} {', '.join(n)}" for k, n in row.writes.items())
-        )
-    if row.calls:
-        lines.append(f"    calls: {', '.join(row.calls)}")
-    if row.external:
-        lines.append(f"    external: {', '.join(row.external)}")
-    return lines
-
-
 def rows(sources: Callable[[], list[tuple[str, str]]], path: str) -> dict[str, list[Row]]:
     """Per contract declared in `path`, a row for every external/public state-changing
     function, inherited ones included, initializers left out."""
@@ -300,17 +279,3 @@ def rows(sources: Callable[[], list[tuple[str, str]]], path: str) -> dict[str, l
                 ):
                     out[contract].append(_build_row(index, cs, fn, state, skip))
     return out
-
-
-def matrix(sources: Callable[[], list[tuple[str, str]]], path: str, limit: int) -> str:
-    """The rows of `path` as text, one block per contract."""
-    out = [f"// function matrix for {path}: best effort, regex; confirm with read_file"]
-    for contract, mine in rows(sources, path).items():
-        out.append(f"\n== {contract} ({len(mine)} state-changing external/public functions)")
-        for row in mine:
-            out += _row_text(contract, row)
-    text = "\n".join(out)
-    if len(text) > limit:
-        hint = "\n... [matrix truncated: call function_matrix on a file with one contract]"
-        text = text[:limit] + hint
-    return text
