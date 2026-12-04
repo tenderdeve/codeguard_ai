@@ -215,6 +215,12 @@ def fanout_playbook(units: list[dict], into: Path, playbook: Path = PLAYBOOKS["f
     return out
 
 
+def fanout_vars(incident: dict, bridge_url: str, bearer: str) -> dict:
+    t = incident["task"]
+    return {**solo_vars(incident, bridge_url, bearer),
+            "scope": f"{t['protocol']}. Scope: {t['scope']}. Out of scope: {t['out_of_scope']}."}
+
+
 def units_text(units: list[dict]) -> str:
     """What the units carry from the target's code, line by line."""
     return "\n".join(f"{u['files']}\n{u['functions']}" for u in units)
@@ -906,7 +912,7 @@ def main_fanout(args, incident: dict) -> int:
         def values_for(url: str, bearer: str) -> dict:
             units[:] = fanout_units(incident)
             fanout_playbook(units, playbook.parent)
-            return solo_vars(incident, url, bearer)
+            return fanout_vars(incident, url, bearer)
 
         os.environ["AUDIT_MCP_BEARER"] = secrets.token_urlsafe(32)
         return launch(

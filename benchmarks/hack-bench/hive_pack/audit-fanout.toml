@@ -7,7 +7,8 @@ its functions, then one lead sweeps whatever no trace reached, chains the units'
 notes, accounts for every room claim in a ledger, challenges it, proves and reports.
 
 Run-time values come from a private var file written by hive_rs.py --fanout:
-bridge_url, bridge_bearer and task (the one-auditor brief). hive_rs.py runs a copy of
+bridge_url, bridge_bearer, task (the one-auditor brief, for the lead) and scope
+(protocol, scope and out-of-scope lines, for the unit seats). hive_rs.py runs a copy of
 this playbook with the units (rows of name, files and functions, packed from the
 bridge's list_functions) appended as [[vars.units]]."""
 brief = "Audit the incident split by function: one auditor per unit of in-scope functions, then one lead sweeps, ledgers, challenges, proves and reports."
@@ -91,12 +92,10 @@ card_files = [
 
 [prompts]
 unit = """
-{task}
-
---- This turn ---
-You are seat "{name}", one of several auditors who each own one unit of the
-in-scope functions. You will not see the others' work; a lead reads all of it
-afterwards. This turn: no proofs and no report.
+You are seat "{name}" in a security audit of {scope}
+The code is at the bridge root; read it with read_file. You are one of several
+auditors who each own one unit of the in-scope functions. You will not see the
+others' work; a lead reads all of it afterwards. No proofs and no report.
 
 Files of your unit:
 {item.files}
@@ -109,14 +108,17 @@ Your functions, highest risk first:
 2. For each one, answer: what is wrong in this function, or because of it? Follow
    callers and callees anywhere in the code, inside or outside your unit.
 3. Post your notes to the room with room_post, one claim per post:
-   - each FOUND and each LEAD as its own post (kind "post"), starting with "## FOUND"
-     or "## LEADS", with `target` set to its label "{name}-F1", "{name}-F2", ... and
+   - each FOUND and each LEAD (a path you could not close, naming the missing step)
+     as its own post (kind "post"), starting with "## FOUND" or "## LEADS", with
+     `target` set to its label "{name}-F1", "{name}-F2", ... and
      `rank` set to its severity by the severity card, exactly one of the words
      Critical, High, Medium, Low or Informational. One defect per post: a different
      trigger, function or harm takes its own label. Cite every line you rely on as
      the evidence card says: each quote right after its own path:line;
    - then one post (kind "post", `target` "{name}-notes") with one line per listed
-     function: CHECKED-SOUND (what you tried and the line read) or NOT REACHED (why).
+     function, in the order above:
+     "<Contract.function> CHECKED-SOUND: <what you tried>, <path:line> <quoted line>"
+     or "<Contract.function> NOT REACHED: <why>". A function is never sound by silence.
 Then reply "done"."""
 
 sweep = """

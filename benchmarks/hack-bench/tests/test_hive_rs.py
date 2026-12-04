@@ -1393,7 +1393,10 @@ def fanout_copy(tmp_path: Path, n: int = 3) -> Path:
 def test_fanout_playbook_validates_and_dry_runs(tmp_path):
     playbook = fanout_copy(tmp_path)
     assert (playbook.parent / "cards" / "worker.md").exists()
-    path = solo_var_file(tmp_path)
+    path = tmp_path / "vars-fanout.json"
+    values = hive_rs.fanout_vars(incident(), "http://127.0.0.1:1/mcp", SENTINEL_BEARER)
+    hive_rs.write_private(path, json.dumps({**values, "task": "TASK-SENTINEL",
+                                            "scope": "SCOPE-SENTINEL"}))
     done = subprocess.run([hive(), "validate", str(playbook), "--var-file", str(path)],
                           capture_output=True, text=True, check=False)
     errors, warnings = errors_and_warnings(done.stderr)
@@ -1410,10 +1413,18 @@ def test_fanout_playbook_validates_and_dry_runs(tmp_path):
         ["solo", "role=solo"]]
     assert re.findall(r'^\[\d+\] (\w+) "(\w+)"', out, re.MULTILINE) == FANOUT_PHASES
     assert "- A.f2() (src/A.sol:2)" in out and "width=4" in out
-    assert out.count("TASK-SENTINEL") == 4 and SENTINEL_BEARER not in out
+    assert out.count("TASK-SENTINEL") == 1 and out.count("SCOPE-SENTINEL") == 3
+    assert SENTINEL_BEARER not in out
     for name in template_vars(playbook) - RUNTIME_VARS - {"item", "roster"}:
         assert f"<{name}" not in out, name
     assert out.count(hive_rs.NULL_META) == 4
+
+
+def test_unit_prompt_gets_scope_not_the_lead_brief():
+    unit = tomllib.loads(FANOUT.read_text())["prompts"]["unit"]
+    assert "{scope}" in unit and "{task}" not in unit
+    scope = hive_rs.fanout_vars(incident(), "http://x/mcp", "tok")["scope"]
+    assert incident()["task"]["scope"] in scope
 
 
 def test_fanout_prompts_copy_the_solo_challenge_and_report():
@@ -1471,7 +1482,7 @@ def test_fanout_run_packs_units_and_records_coverage(tmp_path):
     seen = json.loads((run_dir / "hive" / "seen.json").read_text())
     playbook = run_dir / "pack" / "audit-fanout.toml"
     assert seen["argv"][:2] == ["run", str(playbook)]
-    assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task"}
+    assert set(seen["vars"]) == {"bridge_url", "bridge_bearer", "task", "scope"}
     units = tomllib.loads(playbook.read_text())["vars"]["units"]
     assert [u["name"] for u in units] == ["unit-1"]
     meta = json.loads((run_dir / "run.json").read_text())
