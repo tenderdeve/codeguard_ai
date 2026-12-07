@@ -1,4 +1,4 @@
-# CodeGuard audit desk — bring-up on a fresh machine
+# Codeguard desk — bring-up on a fresh machine
 
 The proof-backed audit desk = OpenCompany (agent harness) + the MCP bridge in this repo
 (`backend/mcp_bridge/server.py`) + the hive harness (`hive serve-mcp`) + a target repo to
@@ -7,12 +7,11 @@ inference key is needed: the lead is Opus (`claude-opus-5-5`), workers are Opus/
 OpenRouter is no longer used by the desk.
 
 ## 1. Clone
-- This repo (`codeguard-ai`).
+- This repo (`Codeguard`).
 - OpenCompany framework (separate): `opencompany`. Put the desk config from
   `desk/codeguard_audit/` (snapshot in THIS repo) into `opencompany/companies/codeguard_audit/`.
 - The audit target(s), e.g. `resupplyfi/resupply` (self-contained, forge builds),
-  `code-423n4/2025-03-silo-finance` (monorepo — needs the forge build-up, see
-  `benchmarks/forge-buildup-plan.md`).
+  `code-423n4/2025-03-silo-finance` (monorepo — check that it builds with `forge build` first).
 
 ## 2. MCP bridge (host-side, stdlib-only python3)
 ```
@@ -31,7 +30,7 @@ claude mcp add --scope user --transport http codeguard http://127.0.0.1:8900/mcp
 
 ## 2b. Hive harness (`hive serve-mcp`, :8930)
 The lead hands a blind multi-reviewer pass to the hive harness (`desk/hive/desk-review.toml`).
-Seats write a candidate ledger and report; proofs stay on the CodeGuard bridge.
+Seats write a candidate ledger and report; proofs stay on the MCP bridge.
 
 Seat scope is not a sandbox: seats get only `Read`/`Grep`/`Glob` plus the hive room (no
 settings, no MCP of their own). Hive answers their permission prompts with its `workspace`
@@ -93,8 +92,7 @@ OPENCOMPANY_SKILL_LIBRARY="$PWD/companies" \
 IMPORTANT: always set `OPENCOMPANY_DATA_DIR` to the configured company dir. Without it the app
 boots a bare default company (no model) and every turn fails `No model is chosen ... HTTP 502`.
 
-After changing `desk/codeguard_audit/` (this branch: lead moved to ACP Opus, `hive` MCP server
-added), copy it into `opencompany/companies/codeguard_audit/`, rebuild the app, and start from
+After changing `desk/codeguard_audit/`, copy it into `opencompany/companies/codeguard_audit/`, rebuild the app, and start from
 a fresh `OPENCOMPANY_DATA_DIR` so the stored company picks up the new manifest; then seed both
 MCP secrets (`codeguard`, `hive`). Order: bridge and hive serve first, then the app (seats read
 their MCP config once at spawn).
@@ -107,8 +105,8 @@ after `create_proof_of_code_and_test` passes and `verify_finding` rules on it. `
 is 1800 so one lead turn has room for that.
 
 ### Rollback
-`git checkout feat/audit-desk-proof-verifier -- desk/codeguard_audit`, copy into opencompany,
-fresh data dir, reseed the OpenRouter key. Stop hive: `kill "$(cat ~/Work/hive-serve.pid)"`;
+`git checkout <known-good commit> -- desk/codeguard_audit`, copy into opencompany,
+fresh data dir, reseed both MCP secrets. Stop hive: `kill "$(cat ~/Work/hive-serve.pid)"`;
 unregister: `claude mcp remove --scope user hive`.
 
 ## 4. Dispatch an audit (neutral, blind)
@@ -131,5 +129,4 @@ Bring up in its own pass on low-RAM machines (competes with ACP seats).
 
 ## Status / plan
 - Verifier-precedence fix: shipped in `backend/mcp_bridge/server.py` (proof > rebuttal).
-- Next: Forge build-up for monorepo targets — `benchmarks/forge-buildup-plan.md`.
-- Benchmarks + scorecards: `benchmarks/`.
+- Benchmark: `benchmarks/hack-bench/README.md`.
