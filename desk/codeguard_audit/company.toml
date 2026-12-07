@@ -1,16 +1,16 @@
-# CodeGuard Audit Desk — a desk of agents that audits submitted smart-contract
+# Codeguard Audit Desk — a desk of agents that audits submitted smart-contract
 # code and proves every critical finding with a passing Foundry test.
 #
 # Every seat runs on local Claude Code over ACP (the operator's Claude plan, no
 # inference key). The lead runs on Opus and can hand a blind multi-reviewer
 # pass to the hive harness (`hive serve-mcp`, playbook `desk-review`); the
-# hive ledger is a list of candidates, which the desk proves with the CodeGuard
+# hive ledger is a list of candidates, which the desk proves with the Codeguard
 # MCP bridge (backend/mcp_bridge/server.py) before anything is rated Crit/High.
 #
 # Bring-up (secrets, ports, order) is in desk/SETUP.md.
 
 [company]
-name = "CodeGuard Audit Desk"
+name = "Codeguard Audit Desk"
 output = "Security findings — every critical one proven by a passing Foundry test the customer can re-run"
 human_role = "Submitting code to audit and reviewing the proven findings"
 
@@ -54,13 +54,13 @@ transport = "local"
 agent = "claude"
 model = "claude-sonnet-4-5"
 
-# Tools: the CodeGuard audit plane. `forge_build` / `forge_test` are read-only
+# Tools: the Codeguard audit plane. `forge_build` / `forge_test` are read-only
 # (they inspect, they do not change the outside world); the proof tool writes a
 # test into the repo and so is deliberately left out of the read-only set.
 [[mcp_server]]
 name = "codeguard"
 endpoint = "http://127.0.0.1:8900/mcp"
-description = "CodeGuard audit tool plane — Foundry build/test and proof-of-code against the submitted repo."
+description = "Codeguard audit tool plane — Foundry build/test and proof-of-code against the submitted repo."
 read_only_tools = ["audit_checklist", "forge_build", "forge_test", "match_historical_exploits"]
 auth_secret = "mcp/codeguard/auth"
 
