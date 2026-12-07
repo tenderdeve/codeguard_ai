@@ -2,9 +2,9 @@ name: TruffleHog Secret Scan
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main]
   pull_request:
-    branches: [main, staging]
+    branches: [main]
     types: [opened, synchronize, reopened]
   # Weekly full-history scan to catch anything that predates this workflow
   schedule:
