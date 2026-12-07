@@ -1,0 +1,892 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Codeguard: no proof, no critical</title>
+<meta name="description" content="An AI agent that audits smart contracts and has to prove every serious bug with a test that runs. White paper, live demo, results so far and roadmap.">
+<meta property="og:title" content="Codeguard: no proof, no critical">
+<meta property="og:description" content="An AI agent that audits smart contracts and has to prove every serious bug with a test that runs.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0f4a3f">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 3h16l6 26H2z' fill='%23f4bd1a'/%3E%3Cpath d='m10 17 4.5 5L23 12' fill='none' stroke='%230b332c' stroke-width='3.4'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=Source+Serif+4:opsz,wght@8..60,400..650&family=Spline+Sans+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --spruce: #0f4a3f;
+  --spruce-deep: #0b332c;
+  --celadon: #e3ece6;
+  --paper: #f5f8f5;
+  --marker: #f4bd1a;
+  --brick: #a5304a;
+  --muted: #47625b;
+  --line: #bfd0c7;
+  --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --serif: "Source Serif 4", Georgia, serif;
+  --code: "Spline Sans Mono", Menlo, Consolas, monospace;
+  --gutter: clamp(20px, 5vw, 72px);
+  --tent: polygon(17% 0, 83% 0, 100% 100%, 0 100%);
+  --out: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; scroll-padding-top: 88px; }
+body { margin: 0; background: var(--paper); color: var(--spruce-deep); font: 400 1.125rem/1.62 var(--serif); }
+h1, h2, h3, nav, button, label, legend, table, .ui { font-family: var(--sans); }
+h1, h2 { font-stretch: 118%; font-weight: 750; letter-spacing: -0.028em; text-wrap: balance; margin: 0; }
+h2 { font-size: clamp(2.1rem, 5vw, 4.2rem); line-height: 1; }
+h3 { font-size: 1.15rem; line-height: 1.3; font-weight: 680; margin: 0; }
+p { margin: 0 0 1.1em; text-wrap: pretty; }
+a { color: inherit; text-underline-offset: 0.2em; }
+button { color: inherit; }
+:focus-visible { outline: 3px solid var(--marker); outline-offset: 3px; }
+.wrap { max-width: 1320px; margin: 0 auto; padding-inline: var(--gutter); }
+.sec { padding-block: clamp(76px, 11vw, 160px); }
+.dark { background: var(--spruce); color: #eef6f1; }
+.tent { clip-path: var(--tent); display: grid; place-items: center; background: var(--marker); color: var(--spruce-deep); }
+
+/* Bar that appears after the hero */
+.bar { position: fixed; inset: 0 0 auto; z-index: 20; background: var(--paper); transform: translateY(-102%); visibility: hidden; transition: transform 0.35s var(--out), visibility 0.35s; font-size: 0.98rem; }
+.bar.show { transform: none; visibility: visible; }
+.bar .wrap { display: flex; justify-content: space-between; align-items: center; height: 60px; gap: 24px; }
+.bar nav { display: flex; gap: 24px; }
+.bar nav a { text-decoration: none; color: var(--muted); }
+.bar nav a:hover, .bar nav a[aria-current] { color: var(--spruce-deep); }
+.bar nav a[aria-current] { font-weight: 660; }
+.progress { height: 4px; background: var(--line); }
+.progress i { display: block; height: 100%; background: var(--marker); transform-origin: 0 0; transform: scaleX(var(--read, 0)); }
+.name { font-weight: 700; display: flex; align-items: center; gap: 10px; text-decoration: none; white-space: nowrap; }
+.name svg { width: 24px; height: 24px; }
+
+/* Hero */
+.hero { position: relative; overflow: hidden; min-height: min(100svh, 980px); display: flex; flex-direction: column; }
+.hero canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hero .wrap { position: relative; width: 100%; }
+.top { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding-block: 24px; }
+.top nav { display: flex; gap: 28px; }
+.top nav a { text-decoration: none; }
+.top nav a:hover { text-decoration: underline; }
+.hero-grid { flex: 1; display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(36px, 5vw, 76px); align-items: center; padding-block: 32px clamp(56px, 7vw, 96px); }
+h1 { font-size: clamp(3rem, 7.4vw, 6.7rem); line-height: 0.92; letter-spacing: -0.035em; }
+.lede { font-size: clamp(1.15rem, 1.6vw, 1.35rem); line-height: 1.5; max-width: 31em; margin: 30px 0 32px; color: #dcebe3; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 26px; font-family: var(--sans); }
+.btn { display: inline-block; background: var(--marker); color: var(--spruce-deep); font: 680 1.03rem/1 var(--sans); padding: 17px 24px; border: 0; border-radius: 4px; text-decoration: none; cursor: pointer; }
+.btn:hover { background: #ffcf45; }
+.btn:active { transform: translateY(1px); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.status { margin: 30px 0 0; font-size: 1rem; color: #bcd5c9; max-width: 34em; }
+
+/* The trial */
+.trial { --pad: clamp(22px, 2.6vw, 34px); background: var(--paper); color: var(--spruce-deep); border-radius: 4px; padding: var(--pad); font-family: var(--sans); }
+.trial h2 { font-size: 1.35rem; line-height: 1.2; font-stretch: 105%; letter-spacing: -0.01em; }
+.claim { font: 400 1.08rem/1.5 var(--serif); margin: 10px 0 22px; }
+fieldset { border: 0; padding: 0; margin: 0 0 20px; }
+legend { font-weight: 660; font-size: 1rem; padding: 0; margin-bottom: 9px; }
+.opts { display: flex; flex-wrap: wrap; gap: 8px; }
+.opts input { position: absolute; opacity: 0; pointer-events: none; }
+.opts label { font-size: 0.97rem; line-height: 1.25; padding: 11px 14px; border: 1.5px solid #8ba89c; border-radius: 4px; cursor: pointer; }
+.opts label:hover { border-color: var(--spruce); }
+.opts input:checked + label { background: var(--spruce); border-color: var(--spruce); color: #fff; }
+.opts input:focus-visible + label { outline: 3px solid var(--marker); outline-offset: 2px; }
+.verdict { display: grid; grid-template-columns: 74px 1fr; gap: 18px; align-items: center; background: var(--celadon); margin: 26px calc(var(--pad) * -1) calc(var(--pad) * -1); padding: 24px var(--pad); min-height: 160px; border-radius: 0 0 4px 4px; }
+.verdict strong { display: block; font-size: 1.25rem; line-height: 1.2; font-weight: 740; }
+.verdict p { margin: 6px 0 0; font: 400 1.03rem/1.45 var(--serif); }
+.verdict .tent { width: 74px; height: 80px; }
+.tent svg { width: 52%; fill: none; stroke: currentColor; stroke-width: 3.6; }
+.verdict[data-v="held"] .tent { background: var(--spruce); color: #fff; }
+.verdict[data-v="rejected"] .tent { background: var(--brick); color: #fff; }
+.verdict[data-v="lead"] .tent { background: #a9c0b5; }
+.stamp { animation: stamp 0.32s cubic-bezier(0.2, 1.4, 0.5, 1); }
+@keyframes stamp { from { transform: scale(1.6) rotate(-9deg); } }
+
+/* Why */
+.why { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 96px); align-items: end; }
+.why p:last-child { margin: 0; }
+.big { font-size: 1.32rem; line-height: 1.5; }
+.who { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px clamp(28px, 4vw, 60px); margin-top: clamp(48px, 6vw, 84px); }
+.who h3 { font-size: 1.3rem; border-top: 6px solid var(--marker); padding-top: 16px; margin-bottom: 8px; }
+.who p { margin: 0; }
+
+/* Scroll walkthrough */
+.walk { background: var(--celadon); }
+.walk .intro { max-width: 36em; margin: 24px 0 0; }
+.walk-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: clamp(32px, 5vw, 84px); }
+.steps { list-style: none; margin: 0; padding: 0; }
+.steps li { min-height: 82vh; display: flex; flex-direction: column; justify-content: center; }
+.steps .tent { width: 60px; height: 64px; font: 760 1.6rem/1 var(--sans); padding-top: 5px; background: #a9c0b5; transition: background-color 0.3s; }
+.steps .on .tent { background: var(--marker); }
+.steps h3 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); line-height: 1.1; font-stretch: 114%; font-weight: 740; letter-spacing: -0.02em; margin: 20px 0 10px; }
+.steps p { margin: 0; font-size: 1.17rem; max-width: 27em; }
+.stage { position: sticky; top: calc(50vh - 262px + 30px); height: 524px; margin-block: calc(41vh - 262px); background: var(--spruce-deep); color: #dcebe3; border-radius: 4px; overflow: hidden; }
+.file { display: flex; justify-content: space-between; gap: 16px; font: 560 0.98rem/1 var(--sans); padding: 19px 24px; background: #08261f; }
+.file span:last-child { color: #a9c5b9; font-weight: 400; }
+.pane { position: absolute; inset: 54px 0 0; padding: 24px; opacity: 0; visibility: hidden; transform: translateY(26px); transition: opacity 0.4s, transform 0.55s var(--out), visibility 0.4s; }
+.stage[data-step="1"] .p-code, .stage[data-step="2"] .p-code, .stage[data-step="3"] .p-test, .stage[data-step="4"] .p-review, .stage[data-step="5"] .p-run, .stage[data-step="6"] .p-report { opacity: 1; visibility: visible; transform: none; }
+pre { margin: 0; font: 400 0.92rem/1.72 var(--code); white-space: pre; overflow-x: auto; }
+pre .l { display: block; padding-inline: 10px; margin-inline: -10px; transition: background-color 0.4s, color 0.4s, opacity 0.4s; }
+pre .c { color: #86ab9b; }
+pre .k { color: #ffd970; }
+.sweep { position: absolute; left: 0; right: 0; top: 0; height: 74px; background: linear-gradient(transparent, rgb(244 189 26 / 0.2)); border-bottom: 2px solid var(--marker); opacity: 0; }
+.stage[data-step="1"] .sweep { animation: sweep 3.4s linear infinite; }
+@keyframes sweep { 0% { transform: translateY(-74px); opacity: 1; } 88% { transform: translateY(400px); opacity: 1; } 100% { transform: translateY(400px); opacity: 0; } }
+.stage[data-step="2"] .p-code .l:not(.sus) { opacity: 0.38; }
+.stage[data-step="2"] .sus { background: var(--marker); color: var(--spruce-deep); }
+.stage[data-step="2"] .sus * { color: inherit; }
+.hunch { position: absolute; left: 24px; right: 24px; bottom: 24px; background: var(--paper); color: var(--spruce-deep); padding: 16px 20px; border-radius: 4px; font-size: 1.05rem; line-height: 1.45; transform: translateY(150%); transition: transform 0.6s var(--out); }
+.hunch b { font-family: var(--sans); display: block; }
+.stage[data-step="2"] .hunch { transform: none; }
+.say { background: var(--paper); color: var(--spruce-deep); padding: 20px 22px; border-radius: 4px; max-width: 88%; font-size: 1.12rem; line-height: 1.45; margin-bottom: 18px; }
+.say b { display: block; font-family: var(--sans); font-size: 1rem; margin-bottom: 4px; }
+.say.reply { margin-left: auto; background: var(--marker); }
+.run-ok { color: #ffd970; font-weight: 600; }
+.ruling { position: absolute; inset: auto 0 0; background: var(--marker); color: var(--spruce-deep); padding: 24px; display: grid; grid-template-columns: 66px 1fr; gap: 20px; align-items: center; }
+.ruling .tent { width: 66px; height: 70px; background: var(--spruce); color: #fff; }
+.ruling strong { font: 740 1.4rem/1.15 var(--sans); display: block; }
+.stage[data-step="5"] .ruling .tent { animation: stamp 0.4s 0.35s cubic-bezier(0.2, 1.4, 0.5, 1) backwards; }
+.doc { background: var(--paper); color: var(--spruce-deep); border-radius: 4px; padding: 28px 30px; height: 100%; }
+.doc h4 { font: 740 1.5rem/1.15 var(--sans); font-stretch: 112%; margin: 0 0 18px; }
+.doc-row { display: grid; grid-template-columns: 1fr auto; gap: 6px 20px; padding: 16px 0; border-top: 1px solid var(--line); line-height: 1.4; }
+.doc-row b { font-family: var(--sans); }
+.doc-row span { font: 660 0.95rem/1.2 var(--sans); padding: 6px 10px; align-self: start; border-radius: 3px; background: #cfddd5; }
+.doc-row span.hot { background: var(--spruce); color: #fff; }
+.doc-row p { grid-column: 1 / -1; margin: 0; }
+
+/* Parts: exploded stack */
+.parts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: clamp(36px, 6vw, 96px); align-items: center; }
+.parts h2 { margin-bottom: 34px; }
+.part { border-top: 1px solid var(--line); }
+.part:last-child { border-bottom: 1px solid var(--line); }
+.part button { width: 100%; display: flex; align-items: center; gap: 14px; background: none; border: 0; text-align: left; font: 680 1.2rem/1.3 var(--sans); padding: 15px 0; cursor: pointer; }
+.part button::before { content: ""; width: 16px; height: 18px; background: #b6cabf; clip-path: var(--tent); transition: background-color 0.25s; }
+.part button:hover::before { background: var(--spruce); }
+.part button[aria-expanded="true"]::before { background: var(--marker); }
+.fold { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows 0.4s var(--out), visibility 0.4s; }
+.fold > p { overflow: hidden; margin: 0; padding-left: 30px; max-width: 33em; }
+.part.open .fold { grid-template-rows: 1fr; visibility: visible; }
+.part.open .fold > p { padding-bottom: 18px; }
+.iso { height: 620px; display: grid; place-items: center; }
+.iso-in { --size: clamp(190px, 21vw, 270px); position: relative; width: var(--size); height: var(--size); transform-style: preserve-3d; transform: translateY(150px) rotateX(58deg) rotateZ(-45deg); }
+.plate { position: absolute; inset: 0; border: 0; padding: 0; cursor: pointer; border-radius: 6px; background: #c9d9d0; box-shadow: -5px 5px 0 #9db5aa; display: grid; place-items: end start; transform: translateZ(calc(var(--z) * 74px)); transition: transform 0.55s var(--out), background-color 0.3s, box-shadow 0.3s; }
+.plate svg { width: 32%; margin: 7%; transform: rotate(45deg); fill: none; stroke: var(--spruce); stroke-width: 2.6; opacity: 0.55; }
+.plate.on { background: var(--marker); box-shadow: -7px 7px 0 #b98a00; transform: translateZ(calc(var(--z) * 74px)) translate(var(--pull, 62px), var(--pull, 62px)); }
+.plate.on svg { opacity: 1; }
+
+/* Results */
+.results-head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(28px, 6vw, 96px); align-items: end; }
+.results-head p:last-child { margin: 0; }
+.tally { margin: clamp(40px, 5vw, 68px) 0 20px; font-family: var(--sans); display: grid; gap: 40px; }
+.tally-row { display: grid; grid-template-columns: 260px 1fr; gap: 36px; align-items: center; }
+.tally-row b { display: block; font-size: clamp(2rem, 3.4vw, 3rem); font-stretch: 118%; line-height: 1; letter-spacing: -0.03em; margin-bottom: 8px; }
+.tally-row span { color: var(--muted); font-size: 1rem; }
+.dots { display: grid; grid-template-columns: repeat(auto-fill, minmax(24px, 1fr)); gap: 9px; }
+.dots i { height: 29px; background: #cbdad2; clip-path: var(--tent); }
+.dots i.on { background: var(--spruce); transform: none; transition: background-color 0.1s var(--d), transform 0.45s var(--d) cubic-bezier(0.2, 1.6, 0.4, 1); }
+.dots.wait i.on { background: #cbdad2; transform: scale(0.45); }
+.note { font-size: 1.04rem; color: var(--muted); max-width: 44em; }
+.detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 96px); margin-top: 60px; }
+.detail h3 { font-size: 1.5rem; font-stretch: 112%; margin-bottom: 14px; }
+table { width: 100%; border-collapse: collapse; font-size: 1rem; line-height: 1.45; font-variant-numeric: tabular-nums; }
+caption { text-align: left; font-weight: 680; font-size: 1.15rem; padding-bottom: 12px; }
+th, td { text-align: left; vertical-align: top; padding: 15px 20px 15px 0; border-bottom: 1px solid var(--line); }
+thead th { font-weight: 560; color: var(--muted); padding-block: 8px; }
+tbody th { font-weight: 660; }
+
+/* Phases */
+.phases-sec { background: var(--celadon); }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: clamp(36px, 6vw, 96px); }
+.split > div:first-child { position: sticky; top: 120px; align-self: start; }
+.split > div:first-child p { margin: 24px 0 0; max-width: 27em; }
+.phases { list-style: none; margin: 0; padding: 0; position: relative; --p: 0px; }
+.phases::before, .phases::after { content: ""; position: absolute; left: 21px; top: 24px; width: 6px; }
+.phases::before { bottom: 90px; background: repeating-linear-gradient(#a3bbb0 0 7px, transparent 7px 14px); }
+.phases::after { height: var(--p); background: var(--spruce); }
+.phases li { position: relative; padding: 0 0 54px 84px; }
+.phases li:last-child { padding-bottom: 0; }
+.phases li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 48px; height: 52px; background: #a3bbb0; clip-path: var(--tent); transition: background-color 0.3s; }
+.phases li.lit::before { background: var(--spruce); }
+.phases li.now.lit::before { background: var(--marker); }
+.phases .state { font: 560 1.02rem/1.3 var(--sans); color: var(--muted); }
+.phases .now .state { display: inline-block; background: var(--marker); color: var(--spruce-deep); padding: 4px 10px; border-radius: 3px; font-weight: 660; margin-bottom: 6px; }
+.phases h3 { font-size: 1.6rem; font-stretch: 112%; letter-spacing: -0.015em; line-height: 1.15; }
+.phases p { margin: 8px 0 0; max-width: 34em; }
+
+/* Trying */
+.list { margin: 0; }
+.list div { padding: 24px 0; border-top: 1px solid var(--line); }
+.list div:last-child { border-bottom: 1px solid var(--line); }
+.list dt { font: 700 1.4rem/1.25 var(--sans); font-stretch: 108%; letter-spacing: -0.01em; }
+.list dd { margin: 8px 0 0; max-width: 38em; }
+.gap { margin-top: clamp(76px, 9vw, 130px); }
+
+/* Live demo */
+.demo-head { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(28px, 6vw, 96px); align-items: end; }
+.demo-head p { margin: 0; color: #d3e5db; }
+.demo { margin-top: clamp(40px, 5vw, 64px); background: var(--paper); color: var(--spruce-deep); border-radius: 4px; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); overflow: hidden; font-family: var(--sans); }
+.vis { padding: clamp(22px, 3vw, 42px); }
+.balances { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; height: 340px; }
+.bal { display: flex; flex-direction: column; min-width: 0; }
+.bal b { font-size: clamp(1.3rem, 2.6vw, 2.2rem); font-stretch: 112%; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.bal > span { color: var(--muted); }
+.tank { flex: 1; margin-top: 14px; background: var(--celadon); clip-path: polygon(9% 0, 91% 0, 100% 100%, 0 100%); position: relative; }
+.tank i { position: absolute; inset: 0; background: var(--spruce); transform-origin: 50% 100%; transform: scaleY(var(--fill)); }
+.tank.bad i { background: var(--brick); }
+.ctl { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 24px; margin-top: 28px; }
+.switch { display: flex; align-items: center; gap: 11px; font-weight: 640; cursor: pointer; }
+.switch input { appearance: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: #8ba89c; position: relative; cursor: pointer; transition: background-color 0.2s; }
+.switch input::before { content: ""; position: absolute; left: 4px; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform 0.25s var(--out); }
+.switch input:checked { background: var(--spruce); }
+.switch input:checked::before { transform: translateX(22px); }
+.trace { background: var(--spruce-deep); color: #dcebe3; padding: clamp(22px, 3vw, 42px); display: flex; flex-direction: column; }
+.trace ol { list-style: none; margin: 0; padding: 0; }
+.trace li { display: grid; grid-template-columns: 24px 1fr; gap: 14px; padding: 11px 0; line-height: 1.4; opacity: 0.42; transition: opacity 0.25s; }
+.trace li::before { content: ""; width: 20px; height: 22px; margin-top: 1px; background: #5f8577; clip-path: var(--tent); transition: background-color 0.2s; }
+.trace li.go { opacity: 1; }
+.trace li.go::before { background: var(--marker); }
+.trace li.stop::before { background: #f0849a; }
+.outcome { margin: auto 0 0; padding-top: 22px; font: 400 1.1rem/1.45 var(--serif); min-height: 6.4em; }
+.outcome b { font: 720 1.25rem/1.3 var(--sans); display: block; color: var(--marker); }
+.src { margin: 20px 0 0; color: #bcd5c9; font-size: 1.03rem; max-width: 46em; }
+
+.uses { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 44px clamp(28px, 4vw, 64px); margin-top: 40px; }
+.uses h3 { font-size: 1.3rem; border-top: 6px solid #3a7365; padding-top: 16px; }
+.uses p { margin: 8px 0 0; color: #d3e5db; }
+.sub { font: 740 clamp(1.7rem, 3vw, 2.5rem)/1.08 var(--sans); font-stretch: 116%; letter-spacing: -0.025em; margin-top: clamp(80px, 9vw, 130px); }
+.sub + p { max-width: 36em; margin: 14px 0 0; color: #d3e5db; }
+
+details { border-top: 1px solid var(--line); }
+details:last-of-type { border-bottom: 1px solid var(--line); }
+summary { font: 660 1.2rem/1.4 var(--sans); padding: 20px 44px 20px 0; cursor: pointer; list-style: none; position: relative; }
+summary::-webkit-details-marker { display: none; }
+summary::after { content: ""; position: absolute; right: 6px; top: 22px; width: 20px; height: 22px; background: #b6cabf; clip-path: var(--tent); transition: transform 0.3s var(--out), background-color 0.2s; }
+details[open] summary::after { transform: rotate(180deg); background: var(--marker); }
+details p { max-width: 38em; }
+
+footer { background: var(--celadon); padding-block: 44px; }
+.foot { display: flex; flex-wrap: wrap; gap: 24px 48px; justify-content: space-between; align-items: center; }
+.foot p { margin: 0; max-width: 36em; font-size: 1.03rem; }
+.foot .btn { background: var(--spruce); color: #fff; }
+.foot .btn:hover { background: var(--spruce-deep); }
+
+@media (max-width: 980px) {
+  .hero-grid, .why, .parts, .results-head, .detail, .split, .demo-head, .demo { grid-template-columns: minmax(0, 1fr); }
+  .hero-grid { align-content: start; }
+  .split > div:first-child { position: static; }
+  .uses { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .iso { height: 500px; order: -1; }
+  .bar nav { display: none; }
+  .walk-grid { display: flex; flex-direction: column; gap: 0; }
+  .walk-grid > div { display: contents; }
+  .stage { order: -1; flex: none; top: 64px; height: 404px; margin: 32px 0 0; z-index: 2; }
+  .steps li { min-height: 74vh; justify-content: flex-start; padding-top: 34px; }
+  .steps li:last-child { min-height: 46vh; }
+  .steps .tent { width: 46px; height: 49px; font-size: 1.25rem; }
+  .steps h3 { margin: 12px 0 6px; }
+  pre { font-size: 0.78rem; line-height: 1.6; }
+  .pane { padding: 18px; }
+  .say { padding: 14px 16px; font-size: 1.02rem; margin-bottom: 12px; max-width: 94%; }
+  .hunch { left: 14px; right: 14px; bottom: 14px; padding: 12px 16px; font-size: 1rem; }
+  .walk { padding-bottom: 56px; }
+  .doc { padding: 16px 18px; font-size: 0.95rem; }
+  .doc-row span { font-size: 0.86rem; }
+  .doc h4 { font-size: 1.2rem; margin-bottom: 10px; }
+  .doc-row { padding: 9px 0; line-height: 1.32; }
+}
+@media (max-width: 620px) {
+  body { font-size: 1.07rem; }
+  .top nav a:not(:last-child) { display: none; }
+  .who, .uses, .tally-row { grid-template-columns: minmax(0, 1fr); }
+  .tally-row { gap: 16px; }
+  .dots { grid-template-columns: repeat(auto-fill, minmax(17px, 1fr)); gap: 7px; }
+  .dots i { height: 21px; }
+  .verdict { grid-template-columns: 56px 1fr; gap: 14px; min-height: 184px; }
+  .verdict .tent { width: 56px; height: 60px; }
+  .balances { height: 270px; gap: 14px; }
+  .iso { height: 430px; --pull: 40px; }
+  .iso-in { transform: translateY(116px) rotateX(58deg) rotateZ(-45deg) scale(0.82); }
+  .phases li { padding-left: 62px; }
+  .phases li::before { width: 38px; height: 41px; }
+  .phases::before, .phases::after { left: 16px; }
+  table, tbody, tr, th, td, caption { display: block; }
+  thead { display: none; }
+  tr { padding: 14px 0; border-bottom: 1px solid var(--line); }
+  th, td { border: 0; padding: 2px 0; }
+  td::before { content: attr(data-l) ": "; color: var(--muted); }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+@media print {
+  body { font-size: 10.5pt; background: #fff; }
+  .dark { background: #fff; color: #000; }
+  .lede, .status, .uses p, .sub + p, .demo-head p { color: #000; }
+  .bar, canvas, .trial, .top nav, .actions, .stage, .iso, .demo, .src, footer .btn { display: none !important; }
+  .hero { min-height: 0; }
+  .hero-grid, .why, .walk-grid, .parts, .results-head, .detail, .split, .demo-head { display: block; padding-block: 8px; }
+  .split > div:first-child { position: static; }
+  .sec { padding-block: 0 22px; }
+  h2 { font-size: 22pt; margin-block: 12px; }
+  .steps li, .steps li:last-child { min-height: 0; display: block; padding: 0; margin-bottom: 12px; }
+  .walk, .phases-sec, footer { background: none; }
+  .walk { padding: 0; }
+  .walk .wrap > div:first-child { padding-top: 0 !important; }
+  .steps h3, .phases h3, .detail h3, .list dt { font-size: 13pt; margin: 0 0 3px; }
+  .steps p, .big, .lede, .note, .status { font-size: 10.5pt; }
+  .who, .uses, .tally, .detail { margin-top: 20px; }
+  .uses { gap: 18px 32px; }
+  .sub { font-size: 17pt; margin-top: 20px; }
+  .gap { margin-top: 28px; }
+  .list div { padding: 11px 0; }
+  .part button { padding: 9px 0 3px; }
+  .part .fold > p { padding-bottom: 9px; }
+  .tally { gap: 18px; }
+  .dots { grid-template-columns: repeat(auto-fill, minmax(14px, 1fr)); gap: 5px; }
+  .dots i { height: 17px; }
+  th, td { padding-block: 7px; }
+  details p { margin-bottom: 8px; }
+  summary { padding: 8px 0 4px; }
+  summary::after, #live-line { display: none; }
+  h2, h3, dt, summary, .intro, .split > div:first-child { break-after: avoid; }
+  .phases li:nth-child(-n+4)::before { background: var(--spruce); }
+  .phases li.now::before { background: var(--marker); }
+  .phases::after { display: none; }
+  .tally-row, .list div { break-inside: avoid; }
+  .steps .tent { display: none; }
+  .fold { display: block; visibility: visible; }
+  li, tr, .uses > div, details, .part { break-inside: avoid; }
+  .phases li { padding-bottom: 12px; }
+  .dots i, .phases li::before { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+</style>
+</head>
+<body>
+
+<div class="bar ui" id="bar">
+  <div class="wrap">
+    <a class="name" href="#top"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3h16l6 26H2z" fill="#f4bd1a"/><path d="m10 17 4.5 5L23 12" fill="none" stroke="#0b332c" stroke-width="3.4"/></svg>Codeguard</a>
+    <nav aria-label="White paper sections">
+      <a href="#why">Why</a><a href="#how">How it works</a><a href="#parts">Parts</a><a href="#results">Results</a><a href="#phases">Phases</a><a href="#trying">Experiments</a><a href="#after">What's possible</a>
+    </nav>
+  </div>
+  <div class="progress"><i></i></div>
+</div>
+
+<header class="hero dark" id="top">
+  <canvas id="field" aria-hidden="true"></canvas>
+  <div class="wrap">
+    <div class="top ui">
+      <span class="name"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M8 3h16l6 26H2z" fill="#f4bd1a"/><path d="m10 17 4.5 5L23 12" fill="none" stroke="#0b332c" stroke-width="3.4"/></svg>Codeguard</span>
+      <nav aria-label="Main"><a href="#how">How it works</a><a href="#results">Results</a><a href="#demo">Live demo</a></nav>
+    </div>
+  </div>
+  <div class="wrap hero-grid">
+    <div>
+      <h1>No proof, no critical.</h1>
+      <p class="lede">An AI agent that audits smart contracts. When it says a bug is serious, it has to write a test that triggers the bug, and that test has to pass. A good argument isn't enough.</p>
+      <div class="actions"><a class="btn" href="#demo">Run a real attack</a><a href="#why">Read the white paper</a></div>
+      <p class="status">This is a side project and still in progress. Everything below, including what hasn't worked, is where it stands in December 2026.</p>
+    </div>
+    <form class="trial" aria-labelledby="trial-title" onsubmit="return false">
+      <h2 id="trial-title">Put a claim on trial</h2>
+      <p class="claim">The agent claims: “Anyone can empty this lending pool with almost no collateral. Severity: critical.”</p>
+      <fieldset>
+        <legend>We run its test. What happens?</legend>
+        <div class="opts">
+          <input type="radio" name="proof" id="p1" value="pass" checked><label for="p1">The test passes</label>
+          <input type="radio" name="proof" id="p2" value="none"><label for="p2">It fails, or there isn't one</label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>A separate reviewer responds</legend>
+        <div class="opts">
+          <input type="radio" name="review" id="r1" value="agree"><label for="r1">Agrees</label>
+          <input type="radio" name="review" id="r2" value="argue" checked><label for="r2">Argues it isn't real</label>
+          <input type="radio" name="review" id="r3" value="flaw"><label for="r3">Shows a flaw in the test</label>
+        </div>
+      </fieldset>
+      <div class="verdict" data-v="held" aria-live="polite">
+        <div class="tent"><svg viewBox="0 0 40 40" aria-hidden="true"><path id="mark" d="m9 21 8 8L32 12"/></svg></div>
+        <div><strong id="v-title">Stays critical</strong><p id="v-text">The test shows the bug is real. An argument alone can't overrule it.</p></div>
+      </div>
+    </form>
+  </div>
+</header>
+
+<main>
+  <section class="sec" id="why">
+    <div class="wrap">
+      <div class="why">
+        <h2>AI can sound right about a bug and still be wrong</h2>
+        <div>
+          <p class="big">Smart contracts hold real money, and their code is hard to change once it's live. A missed bug can cost millions. A false alarm costs an engineer's day.</p>
+          <p>Language models are good at suggesting what might break, and just as good at sounding certain. So we moved the checking into the system. The agent does the reading and the suspecting. Running code decides whether a serious claim stands.</p>
+        </div>
+      </div>
+      <div class="who">
+        <div><h3>For protocol teams</h3><p>Find problems before a paid audit, so expert time goes to the hard questions.</p></div>
+        <div><h3>For auditors</h3><p>Start from leads that already come with a test you can run, change or break.</p></div>
+        <div><h3>For AI builders</h3><p>See one working answer to a common question: when should you believe an agent?</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="walk" id="how">
+    <div class="wrap">
+      <div style="padding-top:clamp(76px,11vw,150px)">
+        <h2>Follow one bug from hunch to report</h2>
+        <p class="intro">This is a simplified version of the flaw behind a real $9.6M hack in 2025. The code and the test are real and you can run them. The conversation is condensed.</p>
+      </div>
+      <div class="walk-grid">
+        <ol class="steps">
+          <li class="on" data-s="1"><span class="tent" aria-hidden="true">1</span><h3>Read the code</h3><p>The agent lists the contracts, reads them and follows the calls between them. It picks what to read next from what it just found.</p></li>
+          <li data-s="2"><span class="tent" aria-hidden="true">2</span><h3>Form a suspicion</h3><p>One line looks wrong. The agent can search past hacks for something similar, but only after naming a function it has read. A match is a lead and never counts as evidence.</p></li>
+          <li data-s="3"><span class="tent" aria-hidden="true">3</span><h3>Write a proof</h3><p>It writes a Foundry test that carries out the attack on a local copy of the code. No live contract is touched.</p></li>
+          <li data-s="4"><span class="tent" aria-hidden="true">4</span><h3>Face a reviewer</h3><p>A separate reviewer with no memory of the audit tries to break the finding. Here it makes a reasonable argument that happens to be wrong.</p></li>
+          <li data-s="5"><span class="tent" aria-hidden="true">5</span><h3>Get a ruling</h3><p>The system runs the test again itself, then applies a fixed rule. If the reviewer had shown a specific flaw in the test, a person would decide.</p></li>
+          <li data-s="6"><span class="tent" aria-hidden="true">6</span><h3>Write the report</h3><p>Proven findings and unproven leads are kept apart, so readers always know which is which.</p></li>
+        </ol>
+        <div>
+          <div class="stage" data-step="1" aria-hidden="true">
+            <div class="file"><span id="file">Lending.sol</span><span id="act">Reading</span></div>
+            <div class="pane p-code">
+<pre><span class="l"><span class="k">contract</span> Lending {</span><span class="l">  <span class="k">function</span> rate() <span class="k">public view virtual</span></span><span class="l">    <span class="k">returns</span> (uint256)</span><span class="l">  {</span><span class="l sus">    <span class="k">return</span> 1e36 / vault.price();</span><span class="l">  }</span><span class="l"> </span><span class="l">  <span class="k">function</span> borrow(uint256 shares, uint256 amount)</span><span class="l">    <span class="k">external</span></span><span class="l">  {</span><span class="l">    uint256 needed = amount * rate() / 1e18;</span><span class="l">    require(needed &lt;= shares, <span class="c">"not enough collateral"</span>);</span><span class="l">    debt[msg.sender] += amount;</span><span class="l">    token.transfer(msg.sender, amount);</span><span class="l">  }</span></pre>
+              <div class="sweep"></div>
+              <div class="hunch"><b>What if the price gets very high?</b>Then this rounds down to zero, and every loan looks fully covered.</div>
+            </div>
+            <div class="pane p-test">
+<pre><span class="l c">// Own the vault's only share: one unit,</span><span class="l c">// worth almost nothing.</span><span class="l">token.transfer(address(vault), 1);</span><span class="l">vault.deposit(1);</span><span class="l"> </span><span class="l c">// Donate to the vault, so the price of</span><span class="l c">// that share explodes.</span><span class="l">token.transfer(address(vault), ATTACKER - 1);</span><span class="l"> </span><span class="l c">// The rate rounds down to zero, so any</span><span class="l c">// loan looks safe.</span><span class="l">vault.transferShares(address(pool), 1);</span><span class="l">pool.borrow(1, POOL);</span></pre>
+            </div>
+            <div class="pane p-review">
+              <div class="say"><b>Reviewer</b>I don't think this is real. The attacker donates actual money to the vault, so the collateral really is worth more. I'd drop it.</div>
+              <div class="say reply"><b>System</b>Did you find a flaw in the test?</div>
+              <div class="say"><b>Reviewer</b>No, only in the reasoning.</div>
+            </div>
+            <div class="pane p-run">
+<pre><span class="l">$ forge test --match-test attackerEmptiesThePool</span><span class="l"> </span><span class="l">Ran 1 test for test/Attack.t.sol:AttackTest</span><span class="l run-ok">[PASS] test_attackerEmptiesThePool()</span><span class="l"> </span><span class="l c">Attacker spent       2,000 tokens</span><span class="l c">Attacker took    1,000,000 tokens</span></pre>
+              <div class="ruling"><div class="tent"><svg viewBox="0 0 40 40"><path d="m9 21 8 8L32 12"/></svg></div><div><strong>Stays critical</strong>The proof passed and nobody broke it.</div></div>
+            </div>
+            <div class="pane p-report">
+              <div class="doc">
+                <h4>Audit report</h4>
+                <div class="doc-row"><b>Anyone can empty the lending pool</b><span class="hot">Critical, proven</span><p>The exchange rate rounds to zero when the share price is pushed up. Test attached.</p></div>
+                <div class="doc-row"><b>Loans can't be repaid</b><span>Lead, unproven</span><p>There is no repay function. It may be intended, so ask the team.</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="parts">
+    <div class="wrap parts">
+      <div>
+        <h2>Six parts, each with one job</h2>
+        <div id="partlist">
+          <div class="part open"><button type="button" aria-expanded="true">Audit agents</button><div class="fold"><p>A lead auditor, with optional reviewers, a skeptic, a prover and a judge. Each has its own instructions and a fresh context.</p></div></div>
+          <div class="part"><button type="button" aria-expanded="false">Tool bridge</button><div class="fold"><p>The agent's only way to act: read files, trace calls, build, test, ask for a review, write the report. It uses the Model Context Protocol (MCP).</p></div></div>
+          <div class="part"><button type="button" aria-expanded="false">Hack library</button><div class="fold"><p>878 past DeFi incidents, searchable by meaning. If it's offline, the audit carries on without it.</p></div></div>
+          <div class="part"><button type="button" aria-expanded="false">Proof engine</button><div class="fold"><p>Builds the project and runs each test with Foundry. A test that never actually ran doesn't count.</p></div></div>
+          <div class="part"><button type="button" aria-expanded="false">Decision rule</button><div class="fold"><p>The logic you tried at the top of this page. It's plain code, so the same inputs always give the same ruling.</p></div></div>
+          <div class="part"><button type="button" aria-expanded="false">Blind benchmark</button><div class="fold"><p>Real vulnerable code with known answers. It tells us whether a change helped or just felt like it did.</p></div></div>
+        </div>
+      </div>
+      <div class="iso" aria-hidden="true">
+        <div class="iso-in" id="iso">
+          <button class="plate on" tabindex="-1" type="button" style="--z:5"><svg viewBox="0 0 48 48"><circle cx="24" cy="15" r="7"/><path d="M9 41c1-10 7-15 15-15s14 5 15 15"/></svg></button>
+          <button class="plate" tabindex="-1" type="button" style="--z:4"><svg viewBox="0 0 48 48"><path d="M5 34V20M43 34V20M5 27h38M14 27c4-12 16-12 20 0"/></svg></button>
+          <button class="plate" tabindex="-1" type="button" style="--z:3"><svg viewBox="0 0 48 48"><path d="M9 8h7v32H9zM20 8h7v32h-7zM32 10l7-2 5 31-7 1z"/></svg></button>
+          <button class="plate" tabindex="-1" type="button" style="--z:2"><svg viewBox="0 0 48 48"><path d="M15 8l24 16-24 16z"/></svg></button>
+          <button class="plate" tabindex="-1" type="button" style="--z:1"><svg viewBox="0 0 48 48"><path d="M24 7v34M13 41h22M8 14h32M8 14 3 28h10zM40 14l-5 14h10z"/></svg></button>
+          <button class="plate" tabindex="-1" type="button" style="--z:0"><svg viewBox="0 0 48 48"><path d="M5 5 43 43M9 24s6-11 15-11 15 11 15 11-6 11-15 11S9 24 9 24z"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="results" style="padding-top:0">
+    <div class="wrap">
+      <div class="results-head">
+        <h2>Promising on some code, weak on other code</h2>
+        <div>
+          <p>We give the agent real code from before a bug was fixed. Git history, old audits and web access are removed. Then we count the known bugs it finds at the right severity.</p>
+          <p>In November 2026 we added a general checklist of bug types and compared runs before and after.</p>
+        </div>
+      </div>
+      <div class="tally">
+        <div class="tally-row"><div><b>6 of 57</b><span>Before the checklist, 16 runs</span></div><div class="dots" data-n="57" data-on="6" role="img" aria-label="6 of 57 known bugs found"></div></div>
+        <div class="tally-row"><div><b>14 of 51</b><span>With the checklist, 15 runs</span></div><div class="dots" data-n="51" data-on="14" role="img" aria-label="14 of 51 known bugs found"></div></div>
+      </div>
+      <p class="note">Each marker is one known bug in one run, so the same bug is counted once per run. Hits were checked by hand.</p>
+      <div class="detail">
+        <div>
+          <table>
+            <caption>The same change, target by target</caption>
+            <thead><tr><th scope="col">Target</th><th scope="col">Before</th><th scope="col">After</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">NFT staking contract, hacked in 2025</th><td data-l="Before">Found in 3 of 3 runs</td><td data-l="After">Found in 3 of 3 runs</td></tr>
+              <tr><th scope="row">Lending protocol, $9.6M hack in 2025</th><td data-l="Before">Main bug in 2 of 3 runs</td><td data-l="After">Main bug in 3 of 3 runs</td></tr>
+              <tr><th scope="row">Vault protocol with six known medium bugs</th><td data-l="Before">None, in 4 runs</td><td data-l="After">None, in 3 runs</td></tr>
+              <tr><th scope="row">Held-out protocol with five known bugs</th><td data-l="Before">None, in 3 runs</td><td data-l="After">One bug, in 1 of 3 runs</td></tr>
+            </tbody>
+          </table>
+          <p class="note" style="margin-top:18px">Selected targets. False alarms didn't rise. Every run took 11 minutes or less, and the average cost went from $1.76 to $2.70 at list price.</p>
+        </div>
+        <div>
+          <h3>How to read this</h3>
+          <p>The checklist helped where the agent was already close. The held-out target is the honest test, because we never tuned on it. One hit in fifteen chances is within normal luck.</p>
+          <p>We don't claim the agent works on any codebase yet.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec phases-sec" id="phases">
+    <div class="wrap split">
+      <div><h2>Seven phases, five under way or done</h2><p>We only move on when the current step has been measured, so some phases overlap.</p></div>
+      <ol class="phases" id="track">
+        <li><div class="state">Done</div><h3>First scanner</h3><p>A web app that scanned contracts and listed possible bugs. Listing bugs turned out to be easy. Trusting the list was hard. It's now parked.</p></li>
+        <li><div class="state">Done</div><h3>Proof before severity</h3><p>We gave the agent tools to write and run tests, then made the test outrank the reviewer.</p></li>
+        <li><div class="state">Done</div><h3>Blind benchmark</h3><p>Hint-free targets, automatic leak checks, and a breakdown of where each missed bug was lost.</p></li>
+        <li><div class="state">Built, still testing</div><h3>A team of agents</h3><p>Several reviewers work separately, then challenge each other. A judge sets the final severity.</p></li>
+        <li class="now"><div class="state">Working on it now</div><h3>Coverage</h3><p>Most missed bugs were never raised by any agent. So the system now decides what must be examined, function by function, and records what was skipped.</p></li>
+        <li><div class="state">Next</div><h3>Validation on unseen code</h3><p>Test the best setup on targets we haven't tuned on, with pass and fail limits written down first.</p></li>
+        <li><div class="state">Later</div><h3>Pilot with human auditors</h3><p>Run it beside real audits and measure whether it saves time or finds something people missed.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec" id="trying">
+    <div class="wrap">
+      <div class="split">
+        <div><h2>What we're trying now</h2></div>
+        <dl class="list">
+          <div><dt>Start from different places</dt><dd>Run several audits of the same code, each with its own angle: likely threats, who can do what, or where the money flows. Then combine what they find.</dd></div>
+          <div><dt>One agent per group of functions</dt><dd>Split the code into units so that nothing is skipped because an agent ran out of attention.</dd></div>
+          <div><dt>Look for what's missing</dt><dd>Some bugs are a check that isn't there. The agent fills in a grid of functions against expected protections, so a gap becomes visible.</dd></div>
+        </dl>
+      </div>
+      <div class="split gap">
+        <div><h2>What we learned the hard way</h2></div>
+        <dl class="list">
+          <div><dt>A reviewer can talk you out of the truth</dt><dd>On the $9.6M hack, the agent found and proved the bug. Its own reviewer argued it away, and the report said there was nothing critical. That failure is why proof now outranks argument.</dd></div>
+          <div><dt>A benchmark can flatter you</dt><dd>One early success didn't count, because our task description had given away the answer. We threw the result out and rebuilt the tests to be blind.</dd></div>
+          <div><dt>More debate didn't find more bugs</dt><dd>Agents arguing can sort good findings from bad ones. They can't discuss a bug that nobody raised.</dd></div>
+        </dl>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec dark" id="after">
+    <div class="wrap">
+      <div class="demo-head">
+        <h2>Where this could go: watch your own bug get exploited, then fixed</h2>
+        <p>Reading that a bug exists is easy to ignore. Watching your pool empty isn't. <span id="live-line">Run the attack, apply the fix, then run it again.</span></p>
+      </div>
+      <div class="demo" id="demo">
+        <div class="vis">
+          <div class="balances">
+            <div class="bal"><b id="b-pool">1,000,000</b><span>tokens in the lending pool</span><div class="tank"><i id="t-pool" style="--fill:1"></i></div></div>
+            <div class="bal"><b id="b-att">2,000</b><span>tokens held by the attacker</span><div class="tank bad"><i id="t-att" style="--fill:0.002"></i></div></div>
+          </div>
+          <div class="ctl">
+            <button class="btn" type="button" id="attack">Run the attack</button>
+            <label class="switch"><input type="checkbox" role="switch" id="fix">Apply the fix</label>
+          </div>
+        </div>
+        <div class="trace">
+          <ol id="trace">
+            <li>Buy the vault's only share for 1 unit</li>
+            <li>Donate the rest to the vault, so the share price explodes</li>
+            <li>The exchange rate rounds down to zero</li>
+            <li>Borrow every token in the pool</li>
+          </ol>
+          <p class="outcome" id="outcome" aria-live="polite"><b>Ready</b>The attacker starts with 2,000 tokens.</p>
+        </div>
+      </div>
+      <p class="src">This animation replays a real Foundry test, using its starting and final balances. Read the <a href="example/src/Lending.sol">contract</a> and the <a href="example/test/Attack.t.sol">attack</a>. The fix is one line: refuse to lend when the rate is zero.</p>
+
+      <h3 class="sub">What else it could do once it's ready</h3>
+      <p>These are directions, not promises. Each one depends on the agent holding up on code it has never seen.</p>
+      <div class="uses">
+        <div><h3>A check before every audit</h3><p>Clear out the findable problems first, then hand auditors a cleaner codebase and a list of open leads.</p></div>
+        <div><h3>A check on every change</h3><p>Review each pull request, and rerun old proofs so that a fixed bug can't quietly come back.</p></div>
+        <div><h3>A partner for human auditors</h3><p>The auditor brings the suspicion. The agent writes the test that confirms it or rules it out.</p></div>
+        <div><h3>A warning after new hacks</h3><p>When a protocol is exploited, check whether the same weakness exists in your code.</p></div>
+        <div><h3>An open benchmark</h3><p>Publish the blind test method, so different audit tools can be compared on equal terms.</p></div>
+        <div><h3>The same rule in other fields</h3><p>Let AI suggest, require evidence, and send disputes to a person. That could suit any work where a confident mistake is expensive.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec" id="questions">
+    <div class="wrap split">
+      <div><h2>Questions and limits</h2></div>
+      <div>
+        <details open><summary>Does this replace a human audit?</summary><p>No. It misses real bugs, sometimes all of the known ones in a codebase. A clean report from the agent doesn't mean the code is safe.</p></details>
+        <details><summary>Does a passing test always mean the bug is real?</summary><p>No. A test can set up an unrealistic situation. That's why a reviewer attacks the test itself, and why a person decides when they find a specific flaw.</p></details>
+        <details><summary>What happens to a suspicion it can't prove?</summary><p>It can still appear in the report, marked as unproven. Hiding it would lose useful leads. Calling it critical would break the rule.</p></details>
+        <details><summary>Could the AI remember a famous hack from its training?</summary><p>Yes, and that would make results look better than they are. Newer incidents are a fairer test, so they should be reported separately.</p></details>
+        <details><summary>How strong are the numbers?</summary><p>They're early. Each target was run about three times, and AI results vary from run to run. Read them as direction, not as a rating.</p></details>
+        <details><summary>Can I use it today?</summary><p>Not yet. It isn't a public product and has no customers.</p></details>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <p>Codeguard is a side project in progress. Nothing here is a security guarantee or financial advice.</p>
+    <button class="btn" type="button" id="print">Save as PDF</button>
+  </div>
+</footer>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* Hero field: markers are swept, some become suspects, few are proven */
+const field = (() => {
+  const cv = $("#field"), cx = cv.getContext("2d");
+  const GAP = 34;
+  let W, H, cells = [], ripples = [], mouse = null, live = true, sweep = 0, last = 0, queued = false;
+  const color = { base: "160,200,184", suspect: "244,189,26", proven: "245,248,245" };
+  function size() {
+    const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
+    W = r.width; H = r.height;
+    cv.width = W * d; cv.height = H * d;
+    cx.setTransform(d, 0, 0, d, 0, 0);
+    cells = [];
+    for (let y = GAP / 2; y < H; y += GAP)
+      for (let x = GAP / 2; x < W; x += GAP)
+        cells.push({ x, y, glow: 0, state: "", t: 0, proven: false });
+    draw(0);
+  }
+  function tent(x, y, s, fill) {
+    const h = s * 1.08;
+    cx.fillStyle = fill;
+    cx.beginPath();
+    cx.moveTo(x - s * 0.33, y - h / 2); cx.lineTo(x + s * 0.33, y - h / 2);
+    cx.lineTo(x + s / 2, y + h / 2); cx.lineTo(x - s / 2, y + h / 2);
+    cx.fill();
+  }
+  const behindText = c => W <= 980 || (c.x < W * 0.52 && c.y > H * 0.14);
+  function draw(dt) {
+    cx.clearRect(0, 0, W, H);
+    const span = W + H * 0.5 + 300, prev = sweep;
+    sweep = (sweep + dt * 0.17) % span;
+    for (const c of cells) {
+      const pos = c.x + c.y * 0.5;
+      if (dt && prev < pos && sweep >= pos) {
+        c.glow = 1;
+        if (!c.state && !behindText(c) && Math.random() < 0.06) { c.state = "suspect"; c.t = 0; c.proven = Math.random() < 0.24; }
+      }
+      c.glow = Math.max(0, c.glow - dt / 900);
+      if (c.state) {
+        c.t += dt;
+        if (c.state === "suspect" && c.t > 2200) { c.state = c.proven ? "proven" : ""; c.t = 0; }
+        else if (c.state === "proven" && c.t > 5000) c.state = "";
+      }
+      let s = 9 + c.glow * 4, a = 0.15 + c.glow * 0.3, rgb = color.base;
+      if (c.state === "suspect") { s = 17 * Math.min(1, 0.5 + c.t / 260); a = 0.95; rgb = color.suspect; }
+      if (c.state === "proven") { s = 25 * Math.min(1, 0.7 + c.t / 260); a = Math.min(1, (5000 - c.t) / 600); rgb = color.proven; }
+      if (mouse) {
+        const near = 1 - Math.hypot(c.x - mouse.x, c.y - mouse.y) / 150;
+        if (near > 0) { s += near * 9; a = Math.min(1, a + near * 0.35); }
+      }
+      for (const r of ripples) {
+        const k = 1 - Math.abs(Math.hypot(c.x - r.x, c.y - r.y) - r.d) / 70;
+        if (k > 0) { s += k * 13 * r.f; if (k * r.f > 0.12) { rgb = r.rgb; a = Math.max(a, k * r.f); } }
+      }
+      const quiet = behindText(c) ? 0.42 : 1;
+      tent(c.x, c.y, s, `rgba(${rgb},${a * quiet})`);
+      if (c.state === "proven" && quiet === 1) {
+        cx.strokeStyle = `rgba(15,74,63,${a})`; cx.lineWidth = 2.6;
+        cx.beginPath(); cx.moveTo(c.x - 5, c.y + 1); cx.lineTo(c.x - 1, c.y + 5); cx.lineTo(c.x + 5.5, c.y - 4); cx.stroke();
+      }
+    }
+    ripples = ripples.filter(r => (r.d += dt * 0.75, r.f = Math.max(0, 1 - r.d / 1100), r.f > 0));
+  }
+  function frame(t) {
+    queued = false;
+    if (!live) return;
+    draw(Math.min(50, last ? t - last : 16));
+    last = t;
+    go();
+  }
+  function go() { if (!queued && live && !calm) { queued = true; requestAnimationFrame(frame); } }
+  new ResizeObserver(size).observe(cv);
+  size();
+  new IntersectionObserver(([e]) => { live = e.isIntersecting; last = 0; go(); }).observe(cv);
+  const hero = $(".hero");
+  hero.addEventListener("pointermove", e => { const r = cv.getBoundingClientRect(); mouse = { x: e.clientX - r.left, y: e.clientY - r.top }; });
+  hero.addEventListener("pointerleave", () => mouse = null);
+  return { ripple(el, rgb) {
+    if (calm) return;
+    const a = el.getBoundingClientRect(), b = cv.getBoundingClientRect();
+    ripples.push({ x: a.left + a.width / 2 - b.left, y: a.top + a.height / 2 - b.top, d: 0, f: 1, rgb });
+  } };
+})();
+
+/* Trial */
+const rulings = {
+  held: ["Stays critical", "m9 21 8 8L32 12", "245,248,245"],
+  human: ["A person decides", "M20 8v15M20 29v4", "244,189,26"],
+  lead: ["Listed as unproven", "M14 15a6 6 0 1 1 9 5c-2 1.3-3 2.5-3 5M20 30v3", "169,192,181"],
+  rejected: ["Not reported as critical", "M11 11l18 18M29 11 11 29", "240,132,154"]
+};
+const rule = {
+  pass: {
+    agree: ["held", "The test passes and the reviewer agrees. The severity stands."],
+    argue: ["held", "The test shows the bug is real. An argument alone can't overrule it."],
+    flaw: ["human", "The test passes, but it may not show a real attack. The finding isn't dropped or shipped until someone looks."]
+  },
+  none: {
+    agree: ["lead", "Two opinions still aren't proof. It can be reported as a lead, but not as critical."],
+    argue: ["rejected", "Without a working test, the reviewer's verdict stands."],
+    flaw: ["rejected", "Without a working test, the reviewer's verdict stands."]
+  }
+};
+const form = $(".trial"), verdict = $(".verdict"), stampEl = $(".tent", verdict);
+form.addEventListener("change", () => {
+  const data = new FormData(form);
+  const [key, text] = rule[data.get("proof")][data.get("review")];
+  verdict.dataset.v = key;
+  $("#v-title").textContent = rulings[key][0];
+  $("#mark").setAttribute("d", rulings[key][1]);
+  $("#v-text").textContent = text;
+  stampEl.classList.remove("stamp");
+  void stampEl.offsetWidth;
+  stampEl.classList.add("stamp");
+  field.ripple(stampEl, rulings[key][2]);
+});
+
+/* Walkthrough */
+const stage = $(".stage"), steps = $$(".steps li");
+const labels = [["Lending.sol", "Reading"], ["Lending.sol", "Suspicious"], ["Attack.t.sol", "Writing a proof"], ["Review", "Arguing"], ["Terminal", "Running the test"], ["Report", "Finished"]];
+const narrow = matchMedia("(max-width: 980px)");
+function showStep(n) {
+  if (stage.dataset.step === String(n) && steps[n - 1].classList.contains("on")) return;
+  stage.dataset.step = n;
+  steps.forEach((s, i) => s.classList.toggle("on", i === n - 1));
+  [$("#file").textContent, $("#act").textContent] = labels[n - 1];
+}
+
+/* Parts */
+const parts = $$(".part"), plates = $$(".plate");
+function openPart(i) {
+  parts.forEach((p, k) => { p.classList.toggle("open", k === i); $("button", p).setAttribute("aria-expanded", k === i); });
+  plates.forEach((p, k) => p.classList.toggle("on", k === i));
+}
+parts.forEach((p, i) => $("button", p).addEventListener("click", () => openPart(i)));
+plates.forEach((p, i) => p.addEventListener("click", () => openPart(i)));
+
+/* Results */
+$$(".dots").forEach(el => {
+  for (let i = 0; i < +el.dataset.n; i++) {
+    const dot = document.createElement("i");
+    if (i < +el.dataset.on) { dot.className = "on"; dot.style.setProperty("--d", i * 75 + "ms"); }
+    el.append(dot);
+  }
+  if (calm) return;
+  el.classList.add("wait");
+  new IntersectionObserver(([e], o) => { if (e.isIntersecting) { el.classList.remove("wait"); o.disconnect(); } }, { threshold: 0.5 }).observe(el);
+});
+
+/* Scroll state */
+const bar = $("#bar"), track = $("#track"), items = $$("li", track), nowItem = $(".now", track);
+const navLinks = $$(".bar nav a"), targets = navLinks.map(a => $(a.hash));
+let ticking = false;
+function onScroll() {
+  ticking = false;
+  const vh = innerHeight;
+  bar.classList.toggle("show", $(".hero").getBoundingClientRect().bottom < 80);
+  bar.style.setProperty("--read", Math.min(1, scrollY / (document.documentElement.scrollHeight - vh)));
+  let cur = -1;
+  targets.forEach((t, i) => { if (t.getBoundingClientRect().top < vh * 0.4) cur = i; });
+  navLinks.forEach((a, i) => i === cur ? a.setAttribute("aria-current", "true") : a.removeAttribute("aria-current"));
+  const line = narrow.matches ? vh * 0.82 : vh * 0.6;
+  let n = 1;
+  steps.forEach((s, i) => { if (s.getBoundingClientRect().top < line) n = i + 1; });
+  showStep(n);
+  const reach = vh * 0.62 - track.getBoundingClientRect().top;
+  track.style.setProperty("--p", Math.max(0, Math.min(reach, nowItem.offsetTop + 10) - 24) + "px");
+  items.forEach(li => li.classList.toggle("lit", li.offsetTop <= Math.min(reach, nowItem.offsetTop)));
+}
+const ask = () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } };
+addEventListener("scroll", ask, { passive: true });
+addEventListener("resize", ask);
+onScroll();
+
+/* Live attack, using the balances from example/test/Attack.t.sol */
+const START = { pool: 1000000, att: 2000 };
+const fix = $("#fix"), attack = $("#attack"), traceEl = $$("#trace li"), out = $("#outcome");
+const wait = ms => new Promise(r => setTimeout(r, calm ? 0 : ms));
+let bal = { ...START };
+function paint() {
+  $("#b-pool").textContent = Math.round(bal.pool).toLocaleString("en-US");
+  $("#b-att").textContent = Math.round(bal.att).toLocaleString("en-US");
+  $("#t-pool").style.setProperty("--fill", bal.pool / START.pool);
+  $("#t-att").style.setProperty("--fill", bal.att / START.pool);
+}
+function move(to, ms) {
+  const from = { ...bal };
+  if (calm) { bal = to; paint(); return Promise.resolve(); }
+  return new Promise(done => {
+    const t0 = performance.now();
+    (function f(t) {
+      const k = Math.min(1, Math.max(0, (t - t0) / ms)), e = 1 - (1 - k) ** 3;
+      bal = { pool: from.pool + (to.pool - from.pool) * e, att: from.att + (to.att - from.att) * e };
+      paint();
+      k < 1 ? requestAnimationFrame(f) : done();
+    })(t0);
+  });
+}
+function say(title, text) {
+  const b = document.createElement("b");
+  b.textContent = title;
+  out.replaceChildren(b, text);
+}
+function reset() { bal = { ...START }; paint(); traceEl.forEach(l => l.classList.remove("go", "stop")); }
+attack.addEventListener("click", async () => {
+  attack.disabled = fix.disabled = true;
+  reset();
+  say("Running", "Watch the pool.");
+  await wait(250);
+  traceEl[0].classList.add("go");
+  await wait(650);
+  traceEl[1].classList.add("go");
+  await move({ pool: START.pool, att: 0 }, 550);
+  await wait(350);
+  if (fix.checked) {
+    traceEl[2].classList.add("go", "stop");
+    await wait(450);
+    await move({ ...START }, 450);
+    say("Attack stopped", "The contract refused with “bad price”. The whole transaction was undone and the pool lost nothing.");
+  } else {
+    traceEl[2].classList.add("go");
+    await wait(650);
+    traceEl[3].classList.add("go");
+    await move({ pool: 0, att: START.pool }, 1500);
+    say("Pool emptied", "The attacker spent 2,000 tokens and took 1,000,000. Now apply the fix.");
+  }
+  attack.disabled = fix.disabled = false;
+  attack.textContent = "Run it again";
+});
+fix.addEventListener("change", () => {
+  reset();
+  attack.textContent = "Run the attack";
+  fix.checked ? say("Fix applied", "The contract now refuses to lend when the rate is zero. Try the attack again.") : say("Fix removed", "The contract is vulnerable again.");
+});
+
+/* Print */
+const all = $$("details");
+let wasOpen = [];
+addEventListener("beforeprint", () => { wasOpen = all.map(d => d.open); all.forEach(d => d.open = true); $$(".dots").forEach(d => d.classList.remove("wait")); });
+addEventListener("afterprint", () => all.forEach((d, i) => d.open = wasOpen[i]));
+$("#print").addEventListener("click", () => print());
+</script>
+</body>
+</html>
