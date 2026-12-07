@@ -1,6 +1,6 @@
 # Ground truth for the Resupply blind benchmark.
 # NEVER put anything from this file into a task prompt. The desk must not be able
-# to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
+# to read it: it lives in the Codeguard repo, outside the bridge's AUDIT_MCP_ROOT.
 
 id = "resupply-2025-head"
 # Tuning target, not held-out: the hive facet briefs were tuned on runs here.

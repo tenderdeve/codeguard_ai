@@ -727,7 +727,7 @@ def tool_generate_report(args: dict[str, Any]) -> str:
     """Render the desk's findings into a branded PDF audit report.
 
     This is the desk's own report writer: it takes the final findings (Markdown)
-    and produces a CodeGuard-branded PDF in the customer repo, rendered with a
+    and produces a Codeguard-branded PDF in the customer repo, rendered with a
     local headless Chrome. No network, no external service.
     """
     body_md = args.get("report_markdown") or args.get("markdown") or ""
@@ -754,10 +754,10 @@ def tool_generate_report(args: dict[str, Any]) -> str:
     page = (
         "<!doctype html><html><head><meta charset='utf-8'>"
         f"<style>{_REPORT_CSS}</style></head><body>"
-        "<div class='cg-head'><div class='brand'>Code<span>Guard</span></div>"
+        "<div class='cg-head'><div class='brand'>Code<span>guard</span></div>"
         f"<div class='meta'>AI Audit Desk<br>{html.escape(stamp)}</div></div>"
         f"{sub_html}{body_html}"
-        "<div class='cg-foot'><span>CodeGuard AI Audit Desk</span>"
+        "<div class='cg-foot'><span>Codeguard AI Audit Desk</span>"
         "<span>Every critical finding is backed by a re-runnable proof.</span></div>"
         "</body></html>"
     )
@@ -1189,7 +1189,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "generate_report",
         "description": (
-            "Render the desk's final findings into a branded CodeGuard PDF audit "
+            "Render the desk's final findings into a branded Codeguard PDF audit "
             "report in the customer repo. Call this as the LAST step of an audit, "
             "passing the complete findings write-up as Markdown. Returns the PDF path."
         ),

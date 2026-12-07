@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Blind benchmark runner for the CodeGuard audit desk.
+"""Blind benchmark runner for the Codeguard audit desk.
 
     run.py reset                                               # archive desk memory, install seat sandbox
     run.py export    <incident.toml>                           # clean copy of the graded commit, no .git

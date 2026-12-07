@@ -1,6 +1,6 @@
 # Ground truth for the Resupply blind benchmark.
 # NEVER put anything from this file into a task prompt. The desk must not be able
-# to read it: it lives in the CodeGuard repo, outside the bridge's AUDIT_MCP_ROOT.
+# to read it: it lives in the Codeguard repo, outside the bridge's AUDIT_MCP_ROOT.
 
 id = "resupply-2025-prehack"
 # The only held-out incident: no brief may repeat its grader phrases (preflight

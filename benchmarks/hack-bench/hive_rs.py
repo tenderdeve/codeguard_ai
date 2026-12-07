@@ -186,7 +186,7 @@ def checkout_state(repo: Path) -> tuple[str | None, bool | None]:
 
 
 def codeguard_info(repo: Path = HERE) -> dict:
-    """The CodeGuard commit the bench runs from."""
+    """The Codeguard commit the bench runs from."""
     rev, dirty = checkout_state(repo)
     return {"rev": rev, "dirty": dirty}
 
