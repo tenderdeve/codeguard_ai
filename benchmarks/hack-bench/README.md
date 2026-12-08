@@ -145,13 +145,13 @@ The harness strips the attribution comments before a seat sees a card.
 
 It needs a harness with var files, templated `mcp`, `card_files`, `when` flags, `"@null"`
 and `hive --version`; the pinned harness is hive-harness `main` at
-`6b8a462b493d88356faf468e5b8a3766a19d9443` (judging, `quote_required`, partial-path quote refs), which both arms use:
+`5dd2088a95afa3656a96b2a45891a7fcde1cc1d1` (judging, `quote_required`, partial-path quote refs), which both arms use:
 
 ```bash
 cargo build -p hive-cli --manifest-path $HIVE_HARNESS/Cargo.toml
 python3 hive_rs.py incidents/<id>.toml --dry-run       # hive validate + dry-run, no agents
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
+HIVE_REV=5dd2088a95afa3656a96b2a45891a7fcde1cc1d1 python3 hive_rs.py incidents/<id>.toml [--skeptic] [--coverage] [--grade-partial]
 ```
 
 `hive_rs.py` exports the incident, sets a fresh per-run bridge bearer
@@ -210,7 +210,7 @@ knobs; a drift test keeps the shared sections equal to arm A.
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --judged --falsify --appeal --judge --dry-run
-HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
+HIVE_REV=5dd2088a95afa3656a96b2a45891a7fcde1cc1d1 \
   python3 hive_rs.py incidents/<id>.toml --judged [--falsify] [--appeal] [--judge] [--skeptic] [--coverage]
 ```
 
@@ -240,7 +240,7 @@ What can be compared with what:
 
 ```bash
 python3 hive_rs.py incidents/<id>.toml --solo --dry-run
-HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 python3 hive_rs.py incidents/<id>.toml --solo
+HIVE_REV=5dd2088a95afa3656a96b2a45891a7fcde1cc1d1 python3 hive_rs.py incidents/<id>.toml --solo
 ```
 
 `hive_pack/audit-solo.toml`: one opus seat with the team's bridge tools, cards, preflight
@@ -253,7 +253,7 @@ and graded report path (audit, coverage, self-challenge, proofs + report; `maxBu
 ```bash
 python3 hive_rs.py replay runs/<id>/<run> --from <phase> [--playbook judged|base|<path>] --dry-run
 set -a; source ~/Work/.codeguard-desk.env; set +a
-HIVE_REV=6b8a462b493d88356faf468e5b8a3766a19d9443 \
+HIVE_REV=5dd2088a95afa3656a96b2a45891a7fcde1cc1d1 \
   python3 hive_rs.py replay runs/<id>/<run> --from <phase> [--playbook ...] [--grade-partial]
 ```
 
