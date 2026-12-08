@@ -34,3 +34,4 @@ docker-compose.override.yml
 benchmarks/hack-bench/.vendor-cache/
 benchmarks/hack-bench/exports/
 benchmarks/hack-bench/runs/
+simulated-audit/
