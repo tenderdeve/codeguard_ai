@@ -119,3 +119,12 @@ def test_forge_test_runs_offline_when_sandbox_exec_exists(monkeypatch, tmp_path)
     server._run(["forge", "build"])
     assert seen[1][:3] == ["/bin/sandbox-exec", "-p", server._NO_NETWORK_PROFILE]
     assert seen[3][0] == "/bin/forge"
+
+
+@pytest.mark.parametrize("allowed", [True, False])
+def test_forge_test_uses_a_network_namespace_without_sandbox_exec(monkeypatch, allowed):
+    monkeypatch.setattr(server.shutil, "which", lambda b: "/bin/unshare" if b == "unshare" else None)
+    monkeypatch.setattr(server, "_can_unshare_network", lambda _path: allowed)
+    argv = server._offline(["/bin/forge", "test"])
+    prefix = ["/bin/unshare", "--map-root-user", "--net", "--"] if allowed else []
+    assert argv == [*prefix, "/bin/forge", "test"]

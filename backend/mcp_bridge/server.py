@@ -29,6 +29,7 @@ Run it::
 from __future__ import annotations
 
 import fnmatch
+import functools
 import html
 import json
 import os
@@ -204,7 +205,18 @@ def _forge_env() -> dict[str, str]:
 
 def _offline(argv: list[str]) -> list[str]:
     sandbox = shutil.which("sandbox-exec")
-    return [sandbox, "-p", _NO_NETWORK_PROFILE, *argv] if sandbox else argv
+    if sandbox:
+        return [sandbox, "-p", _NO_NETWORK_PROFILE, *argv]
+    unshare = shutil.which("unshare")
+    if unshare and _can_unshare_network(unshare):
+        return [unshare, "--map-root-user", "--net", "--", *argv]
+    return argv
+
+
+@functools.cache
+def _can_unshare_network(unshare: str) -> bool:
+    probe = [unshare, "--map-root-user", "--net", "--", "true"]
+    return subprocess.run(probe, capture_output=True, check=False).returncode == 0  # noqa: S603
 
 
 def _run(args: list[str], timeout: int = DEFAULT_TIMEOUT_SECS) -> str:
@@ -1336,6 +1348,8 @@ def main() -> None:
     print(f"[audit-mcp] endpoint   http://{host}:{port}/mcp", flush=True)
     print(f"[audit-mcp] repo root  {root}", flush=True)
     print(f"[audit-mcp] tools      {', '.join(_HANDLERS)}", flush=True)
+    offline = "blocked" if _offline(["forge"]) != ["forge"] else "NOT blocked on this system"
+    print(f"[audit-mcp] proof network access {offline}", flush=True)
     ThreadingHTTPServer((host, port), _Handler).serve_forever()
 
 
