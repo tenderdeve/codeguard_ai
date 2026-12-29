@@ -24,6 +24,7 @@ pub mod activation;
 /// pauses for lack of inference budget/credits. The console's Add-Credits CTA.
 pub mod agent_messages;
 pub mod artifacts;
+pub mod audits;
 /// Avatar uploads (`docs/spec/runtime/avatars.md`): the custom-image half of
 /// choosing a face for a teammate or for yourself.
 pub mod avatars;
@@ -323,6 +324,7 @@ pub fn router() -> Router<AppState> {
         .merge(task_export::router())
         .merge(runs::router())
         .merge(artifacts::router())
+        .merge(audits::router())
         .merge(avatars::router())
         .merge(memory::router())
         .merge(memory_ingest::router())
