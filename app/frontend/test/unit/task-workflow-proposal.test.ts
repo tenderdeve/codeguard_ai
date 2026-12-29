@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type { PatchTask, Task } from "@/api/tasks";
 import type {
   StreamHandlers,
@@ -167,7 +167,7 @@ function bodyOf(req: TransportRequest): Record<string, unknown> {
 
 describe("client.chat deliverable", () => {
   function clientOn(t: Transport) {
-    return new OpenCompanyClient(
+    return new CodeguardClient(
       { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
       t,
     );

@@ -1,6 +1,6 @@
 import { AlertTriangle, Loader2, LogIn, Unplug } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ComposioConnectedAccount } from "@/api/composio";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,7 +24,7 @@ import type { GridProvider } from "@/lib/provider-grid";
 
 /**
  * What this panel has been opened on — one of the connection systems
- * OpenCompany has, with everything that system's arm needs to act.
+ * Codeguard has, with everything that system's arm needs to act.
  *
  * A discriminated union rather than a bag of optional props (issue #821). The
  * two arms have genuinely different controls, and the failure this shape rules
@@ -51,7 +51,7 @@ export type ConnectionSubject = {
 };
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** What to show, or `null` when nothing is open. */
   subject: ConnectionSubject | null;

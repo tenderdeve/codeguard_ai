@@ -10,7 +10,7 @@
  * conversation, so `RunStore` — keyed on exactly those — could not name it.
  */
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { runQuery } from "@/api/graphql";
 
 /** Token and cost totals for one attempt. */
@@ -177,7 +177,7 @@ function lacksEpisodeFields(error: unknown): boolean {
  * which is exactly what the fold does with a turn outside an episode.
  */
 async function queryWithEpisodeFallback<T>(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   document: (episodes: boolean) => string,
   variables: Record<string, unknown>,
   company: string,
@@ -200,7 +200,7 @@ interface RunResult {
 
 /** Every attempt a workflow run's nodes spawned, newest first. */
 export async function fetchRunsForWorkflowRun(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   workflowRunId: string,
   limit = 50,
@@ -216,7 +216,7 @@ export async function fetchRunsForWorkflowRun(
 
 /** Recent attempts across the company, whatever spawned them. */
 export async function fetchRecentRuns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   limit = 50,
 ): Promise<ObservatoryRun[]> {
@@ -239,7 +239,7 @@ export async function fetchRecentRuns(
  * for a reader who may not see one.
  */
 export async function fetchRun(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   id: string,
 ): Promise<ObservatoryRun | null> {

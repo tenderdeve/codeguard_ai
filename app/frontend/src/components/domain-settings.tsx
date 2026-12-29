@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { ApiError } from "@/api/types";
 import { AdminOnlyNotice } from "@/components/admin-only-notice";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   clearDomain,
   type DnsRecord,
@@ -38,7 +38,7 @@ import { isValidDomain } from "@/lib/domain";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Whether this viewer may change the company's mail identity.
@@ -80,7 +80,7 @@ function isUnwired(err: unknown): boolean {
  * # This was a mock until #1460
  *
  * Both cards were browser-local. The domain card hashed the domain into a fake
- * verification token, pasted it into a hardcoded `opencompany.host` target, and
+ * verification token, pasted it into a hardcoded `codeguard.invalid` target, and
  * rendered five DNS records the host had never heard of; its "Pending" badge
  * pulsed forever because nothing checked anything. "Verify DNS" and "Test
  * connection" each fired a `toast.info` saying the real thing would happen once

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
 
@@ -23,7 +23,7 @@ function node(over: { id: string; name: string; kind: "folder" | "file"; parentI
 
 const TREE = [node({ id: "note", name: "Plan.md", kind: "file" })];
 
-function clientWith(put: () => Promise<unknown>): OpenCompanyClient {
+function clientWith(put: () => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi.fn((path: string) => {
@@ -41,13 +41,13 @@ function clientWith(put: () => Promise<unknown>): OpenCompanyClient {
     }),
     put,
     listTeam: vi.fn(() => Promise.resolve([])),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(ConnectionScopeProvider, {

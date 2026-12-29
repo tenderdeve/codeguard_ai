@@ -485,7 +485,7 @@ export function sanitizeEvent(event: ErrorEvent): ErrorEvent {
 // ---------------------------------------------------------------------------
 
 /**
- * The TinyHumans console (`opencompany-frontend`) project's DSN, used by a
+ * The TinyHumans console (`codeguard-frontend`) project's DSN, used by a
  * production bundle built without `VITE_SENTRY_DSN`. A browser DSN is public by
  * construction; it authorizes writes to this one project only. Build with
  * `VITE_SENTRY_DSN=off` for a bundle that reports nothing.
@@ -510,7 +510,7 @@ export interface CrashReportingEnv {
    * that is the point: transactions are billed separately from errors and are
    * emitted whether or not anything went wrong, so a rate this repository chose
    * would be a recurring bill nobody asked for. Mirrors the host's
-   * `OPENCOMPANY_SENTRY_TRACES_SAMPLE_RATE`.
+   * `CODEGUARD_SENTRY_TRACES_SAMPLE_RATE`.
    */
   VITE_SENTRY_TRACES_SAMPLE_RATE?: string;
   /**

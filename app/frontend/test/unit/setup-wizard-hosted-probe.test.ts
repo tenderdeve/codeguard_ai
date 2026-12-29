@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SetupWizard } from "@/views/setup/SetupWizard";
 
@@ -87,7 +87,7 @@ const onlyWithOwnKey = (body: ProbeBody) =>
 function clientWith(
   s: SetupStatus,
   opts: { probe?: (body: ProbeBody) => unknown; seen?: Seen } = {},
-): OpenCompanyClient {
+): CodeguardClient {
   const seen = opts.seen ?? { probes: [] };
   return {
     scopeFor: () => "/api/v1/company",
@@ -114,7 +114,7 @@ function clientWith(
         seeded_company: null,
       };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -132,7 +132,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });

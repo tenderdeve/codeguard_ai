@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { IrreversibleEffect, Task } from "@/api/tasks";
 
 /**
@@ -107,7 +107,7 @@ function fakeClient() {
     del: vi.fn(async (_path: string) => undefined),
     listDesks: vi.fn(async () => []),
     listTeam: vi.fn(async () => []),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, patch };
 }
 
@@ -171,7 +171,7 @@ function triggerText(id: string): string {
 const columnText = () => triggerText("#task-column");
 const priorityText = () => triggerText("#task-priority");
 
-function mounter(client: OpenCompanyClient, irreversible?: IrreversibleEffect[]) {
+function mounter(client: CodeguardClient, irreversible?: IrreversibleEffect[]) {
   /** Render (or re-render) with `task` — pass null for a closed dialog. */
   return async function show(task: Task | null) {
     await act(async () => {

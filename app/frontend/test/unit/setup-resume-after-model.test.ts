@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import type { ConnectionId, LocalScope } from "@/connections/types";
@@ -40,7 +40,7 @@ const STAFFED: TeamMemberDto[] = [
   { id: "ada", role: "Operations", inboxEnabled: false } as TeamMemberDto,
 ];
 
-function clientWith(roster: TeamMemberDto[]): OpenCompanyClient {
+function clientWith(roster: TeamMemberDto[]): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/companies/${company}`,
     listTeam: async () => roster,
@@ -50,7 +50,7 @@ function clientWith(roster: TeamMemberDto[]): OpenCompanyClient {
     get: async (path: string) =>
       path.endsWith("/auth/me") ? { role: "admin" } : { cognition: "echo" },
     post: async () => ({ agents: [], template: "ecommerce", source: "fallback" }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -71,7 +71,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-async function mount(client: OpenCompanyClient, deepLinked = false) {
+async function mount(client: CodeguardClient, deepLinked = false) {
   await act(async () => {
     root.render(
       createElement(ConnectionScopeProvider, {
@@ -259,7 +259,7 @@ describe("leaving to wire a model", () => {
         if (failing) throw new Error("transient");
         return roster;
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await leaveForModelSettings();
 
@@ -298,7 +298,7 @@ describe("leaving to wire a model", () => {
         if (acmeReads >= 2) return acmeRead;
         return [...BASELINE];
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     const render = (company: string | null) =>
       act(async () => {
         root.render(
@@ -371,7 +371,7 @@ describe("leaving the completion screen to wire a model", () => {
         reason: "no_model",
       }),
       addTeamMember: async () => ({}),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -429,7 +429,7 @@ describe("leaving the completion screen to wire a model", () => {
       removeTeamMember: async (id: string) => {
         removed.push(id);
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -471,7 +471,7 @@ describe("leaving the completion screen to wire a model", () => {
         reason: "no_model",
       }),
       addTeamMember: async () => ({ id: "ada" }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -507,7 +507,7 @@ describe("leaving the completion screen to wire a model", () => {
         reason: "no_model",
       }),
       addTeamMember: async () => ({ id: "ada" }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -542,7 +542,7 @@ describe("leaving the completion screen to wire a model", () => {
         reason: "no_model",
       }),
       addTeamMember: async () => ({}),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -590,7 +590,7 @@ describe("leaving the completion screen to wire a model", () => {
         reason: "no_model",
       }),
       addTeamMember: async () => ({}),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
     await runFlow();
 
@@ -640,7 +640,7 @@ describe("leaving the completion screen to wire a model", () => {
       removeTeamMember: async (id: string) => {
         removed.push(id);
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     // Seed the debt the operator is owed: a fallback pass shipped f1 and they
     // left to wire a model, naming that row as the replacement's boundary.

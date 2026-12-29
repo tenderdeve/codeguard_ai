@@ -30,7 +30,7 @@
 #   run_chat_turn_graph                       ~58 KiB
 #   with_current_sandbox_mode                 ~56 KiB
 #
-# against a largest OpenCompany-owned future of ~32 KiB — which is not even on
+# against a largest Codeguard-owned future of ~32 KiB — which is not even on
 # this path. This is therefore not our depth to bound from here, and that was
 # tested rather than assumed: `Box::pin` on both `agent.turn(...)` awaits in
 # `CompanyAgent::run_with_steer` moved the threshold by nothing at all. The real

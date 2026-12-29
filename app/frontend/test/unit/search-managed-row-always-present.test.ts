@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SearchView } from "@/views/SearchView";
 
 /**
@@ -66,7 +66,7 @@ function status({ providers, managedConfigured, managedKeyConfigured = false, in
 }
 
 /** An admin client answering the page's own read, and `/auth/me` as `admin`. */
-function clientFor(fixture: Fixture): OpenCompanyClient {
+function clientFor(fixture: Fixture): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) =>
@@ -79,7 +79,7 @@ function clientFor(fixture: Fixture): OpenCompanyClient {
             hasPassword: true,
           })
         : Promise.resolve(status(fixture)),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

@@ -13,7 +13,7 @@
 // answers without echoing them; that is how this notices, and it then writes
 // only what was not echoed the old way, with a `PATCH`.
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { EditAgentInput, TeamMemberDto } from "@/api/types";
 
 /** The look fields a create request can carry. Absent means "nobody chose". */
@@ -67,7 +67,7 @@ export function unechoedLook(created: TeamMemberDto, fields: NewMemberLook): Edi
  * add outcome), never thrown.
  */
 export async function writeUnechoedLook(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null | undefined,
   created: TeamMemberDto,
   fields: NewMemberLook,

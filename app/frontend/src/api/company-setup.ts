@@ -14,7 +14,7 @@
 // — and this one is spelled out, matching `lib/company-setup.ts` and the spec it
 // implements. Anyone reaching for "the setup API" should have to say which.
 //
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { SetupDraft } from "@/lib/company-setup";
 
 /** One agent the host proposes. Shaped to pass straight to `addTeamMember`. */
@@ -121,7 +121,7 @@ export interface RosterProposal {
  * "we couldn't reach your company".
  */
 export function proposeRoster(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   draft: SetupDraft,
 ): Promise<RosterProposal> {

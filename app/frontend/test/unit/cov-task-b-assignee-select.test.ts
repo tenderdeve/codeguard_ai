@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { AssigneeSelect } from "@/views/AssigneeSelect";
 
 /**
@@ -24,12 +24,12 @@ const TEAM = [{ id: "eng-lead", name: "Eng Lead", role: "engineer" }];
 
 function fakeClient(
   over: { desks?: () => Promise<unknown>; team?: () => Promise<unknown> } = {},
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/company/${company ?? "acme"}`,
     listDesks: vi.fn(over.desks ?? (async () => DESKS)),
     listTeam: vi.fn(over.team ?? (async () => TEAM)),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 const fails = () => Promise.reject(new Error("host unreachable"));
@@ -51,7 +51,7 @@ afterEach(async () => {
 });
 
 async function mount(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   opts: { value?: string; disabled?: boolean; onChange?: (next: string) => void } = {},
 ) {
   const onChange = opts.onChange ?? vi.fn();

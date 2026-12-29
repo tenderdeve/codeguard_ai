@@ -4,7 +4,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, CompanyStatus } from "@/api/types";
 import { useCompany, withApprovalCount, type CompanyFeed } from "@/hooks/use-company";
 
@@ -104,11 +104,11 @@ function probe<T>(hook: () => T): () => T {
  * A client whose two reads disagree the way the host's did: the status count is
  * sampled after four more gates parked than the queue it is fetched beside.
  */
-function skewedClient(counted: number, queued: number): OpenCompanyClient {
+function skewedClient(counted: number, queued: number): CodeguardClient {
   return {
     status: async () => ({ ...STATUS, pending_approvals: counted }),
     approvals: async () => approvals(queued),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 beforeEach(() => {

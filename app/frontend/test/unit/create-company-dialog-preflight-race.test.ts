@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus, ProvisioningInfo } from "@/api/types";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 
@@ -75,7 +75,7 @@ function stubClient(opts: { provisioningInfo: () => Promise<ProvisioningInfo> })
     provisioningInfo: opts.provisioningInfo,
     lifecycle: vi.fn(() => Promise.resolve()),
     provisionCompany: vi.fn(() => Promise.resolve({ id: "acme-x" } as CompanyStatus)),
-  } as unknown as OpenCompanyClient & {
+  } as unknown as CodeguardClient & {
     lifecycle: ReturnType<typeof vi.fn>;
     provisionCompany: ReturnType<typeof vi.fn>;
   };
@@ -94,7 +94,7 @@ function submitButton(): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
-async function open(client: OpenCompanyClient) {
+async function open(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(CreateCompanyDialog, {

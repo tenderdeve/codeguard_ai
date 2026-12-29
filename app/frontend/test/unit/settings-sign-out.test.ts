@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { AuthMode, Me } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { addConnection, getConnection, resetConnections } from "@/connections/registry";
 import type { ConnectionId } from "@/connections/types";
 import { AccountCard } from "@/views/SettingsView";
@@ -54,7 +54,7 @@ function host(mode: AuthMode, logoutFails = false) {
       if (logoutFails) throw new Error("the host could not be reached");
       return { ok: true };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, posts };
 }
 
@@ -62,7 +62,7 @@ let container: HTMLDivElement;
 let root: Root;
 let connectionId: ConnectionId;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(AccountCard, { client, company: "alpha", connectionId }));
   });

@@ -57,7 +57,7 @@ import {
   writeRefusalHandsOverForm,
 } from "@/lib/workflow-create-surface";
 import { isSafeId, slugifyWorkflowId } from "@/lib/workflow-id";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { CronPreviewLine } from "@/views/CronPreviewLine";
 import { NodeConfigFields } from "@/views/workflows/NodeConfigFields";
@@ -891,7 +891,7 @@ export function WorkflowCreateDialog({
   onConflict,
   prefilledDraft = null,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -3272,7 +3272,7 @@ function NodeRow({
   node: DraftNode;
   /** Threaded through solely so the trigger row's schedule field can ask the
    * host what its cron means (issue #262). */
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   roster: TeamMemberDto[];
   /** The company's wired chat channels (#813): the output-node channel-destination
@@ -3591,7 +3591,7 @@ function ScheduleField({
   onChange,
   onBlurValidate,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** True on a new workflow, to disclose the created-paused default (#813). */
   createMode: boolean;

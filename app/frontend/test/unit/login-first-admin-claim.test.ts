@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { MIN_PASSWORD_LENGTH } from "@/lib/generate-password";
 
@@ -34,7 +34,7 @@ afterEach(() => {
 function client(
   config: { claimable: boolean; magicLink?: boolean },
   postSignIn: ReturnType<typeof vi.fn> = vi.fn(),
-): OpenCompanyClient & { postSignIn: ReturnType<typeof vi.fn> } {
+): CodeguardClient & { postSignIn: ReturnType<typeof vi.fn> } {
   return {
     scopeFor: () => "/api/v1/company",
     get: vi.fn().mockImplementation(async (path: string) => {
@@ -50,10 +50,10 @@ function client(
     }),
     post: vi.fn(),
     postSignIn,
-  } as unknown as OpenCompanyClient & { postSignIn: ReturnType<typeof vi.fn> };
+  } as unknown as CodeguardClient & { postSignIn: ReturnType<typeof vi.fn> };
 }
 
-async function renderLogin(c: OpenCompanyClient, onSignedIn: () => void = () => {}) {
+async function renderLogin(c: CodeguardClient, onSignedIn: () => void = () => {}) {
   await act(async () => {
     root.render(createElement(Login, { client: c, company: "acme", onSignedIn }));
     await Promise.resolve();

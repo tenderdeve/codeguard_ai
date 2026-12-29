@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 
 import { fetchAuthConfig, logout, me as fetchMe, type Me, type UserRole } from "@/api/auth";
-import type { LifecycleAction, OpenCompanyClient } from "@/api/client";
+import type { LifecycleAction, CodeguardClient } from "@/api/client";
 import { memoryStatus, type MemoryStatus } from "@/api/memory";
 import { ApiError } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
@@ -54,7 +54,7 @@ import { offersCompanyCreation } from "@/components/create-company-dialog";
 import { personName } from "@/lib/person";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   feed: CompanyFeed;
   onFlag: () => void;
@@ -264,7 +264,7 @@ export function LifecycleControls({
   feed,
   onReset,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string;
   feed: CompanyFeed;
   /** Open the reset (archive + start clean) flow for this company (#1807). */
@@ -523,7 +523,7 @@ export function AccountCard({
   company,
   connectionId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   connectionId: ConnectionId;
 }) {
@@ -637,7 +637,7 @@ function MemoryStatusCard({
   client,
   company,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }) {
   const [status, setStatus] = useState<MemoryStatus | undefined>(undefined);

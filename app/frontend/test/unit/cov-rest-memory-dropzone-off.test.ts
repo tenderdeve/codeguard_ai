@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { DropZone } from "@/views/memory/DropZone";
 
 /**
@@ -34,7 +34,7 @@ function dataTransferWith(files: File[]): DataTransfer {
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, off: boolean) {
+async function show(client: CodeguardClient, off: boolean) {
   await act(async () => {
     root.render(
       createElement(DropZone, {
@@ -71,7 +71,7 @@ describe("a drop while memory is off ingests nothing", () => {
       scopeFor: () => "/api/v1/company/acme",
       postForm,
       post: vi.fn(),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(client, true);
 
     const file = new File(["hello"], "note.txt", { type: "text/plain" });
@@ -95,7 +95,7 @@ describe("a drop while memory is off ingests nothing", () => {
       scopeFor: () => "/api/v1/company/acme",
       postForm,
       post: vi.fn(),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(client, false);
 
     const file = new File(["hello"], "note.txt", { type: "text/plain" });

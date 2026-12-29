@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, BadgeCheck, Check, Loader2, Plus } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   getMcpRegistryEntry,
   searchMcpRegistry,
@@ -53,7 +53,7 @@ export type DirectoryState =
  * outage with a reason, never an exception.
  */
 export function useMcpDirectory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   query: string,
 ): { state: DirectoryState; loadMore: () => void } {
@@ -310,7 +310,7 @@ function McpDirectoryDialog({
   onInstall,
   onClose,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   entry: McpCatalogueEntry | null;
   installedAs: string | null;
@@ -445,7 +445,7 @@ export function McpDiscover({
   canManage,
   onInstall,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   query: string;
   layout: "cards" | "list";

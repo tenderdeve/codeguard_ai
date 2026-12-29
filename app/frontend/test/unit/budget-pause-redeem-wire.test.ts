@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 
 /**
  * Issue #1846 review (Codex #3866418876 / #3866802268) — the `?id=` wire
@@ -43,7 +43,7 @@ function recordingClient() {
     },
     subscribe: () => () => {},
   };
-  const client = new OpenCompanyClient(
+  const client = new CodeguardClient(
     { baseUrl: "", company: "acme", operatorToken: "t0ken", sessionHeader: null },
     transport as never,
   );

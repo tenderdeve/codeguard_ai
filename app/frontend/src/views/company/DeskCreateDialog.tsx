@@ -11,7 +11,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, Crown } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskDto, TeamMemberDto } from "@/api/types";
 import { TeammateAvatar } from "@/components/teammate-avatar";
 import { avatarRef } from "@/lib/avatar";
@@ -38,7 +38,7 @@ export function DeskCreateDialog({
   onOpenChange,
   onCreated,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;

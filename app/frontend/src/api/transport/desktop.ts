@@ -105,7 +105,7 @@ export function registerConnection(
  * Hands a sign-in's session to the core, as `id`'s credential (issue #1855).
  *
  * The desktop cannot hold a session the way a hub console does: the proxy
- * strips a webview-supplied `x-opencompany-session` (`RESERVED_HEADERS`) and
+ * strips a webview-supplied `x-codeguard-session` (`RESERVED_HEADERS`) and
  * the event stream never takes caller headers at all — both on purpose, so the
  * page never decides what a request authenticates as. The one place a sign-in's
  * token can live and work is the core, which is where pairing always kept it.
@@ -314,7 +314,7 @@ export async function startLocalInstance(id: string): Promise<LocalInstance> {
  * Stops a host, freeing its port and its data root.
  *
  * Freeing the root is the part worth wanting: it is what lets an
- * `opencompany serve` in a terminal take over the same company.
+ * `codeguard serve` in a terminal take over the same company.
  */
 export async function stopLocalInstance(id: string): Promise<LocalInstance> {
   const desktop = tauriCore();
@@ -655,7 +655,7 @@ export interface AppUpdateStaged {
  * **Never rejects.** The core already answers "no update" for every failure —
  * offline, endpoint down, a build carrying no signing key — and this runs on a
  * background timer nobody asked for, so an error here would be one nobody could
- * act on. See `oc_app_update_check` in `crates/opencompany-app/src/commands.rs`.
+ * act on. See `oc_app_update_check` in `crates/codeguard-app/src/commands.rs`.
  */
 export async function checkAppUpdate(): Promise<AppUpdateInfo | null> {
   const desktop = tauriCore();
@@ -697,7 +697,7 @@ export async function installAppUpdate(): Promise<void> {
 
 /**
  * How the most recent analytics send ended. Mirrors `LastSend` in
- * `crates/opencompany-core/src/analytics/status.rs`, which serializes kebab-case.
+ * `crates/codeguard-core/src/analytics/status.rs`, which serializes kebab-case.
  */
 export type AnalyticsLastSend =
   | "never"
@@ -730,7 +730,7 @@ export interface AnalyticsStatus {
 
 /**
  * The user's analytics choice and what the tracker is doing about it. Mirrors
- * `AnalyticsPreference` in `crates/opencompany-app/src/commands_analytics.rs`.
+ * `AnalyticsPreference` in `crates/codeguard-app/src/commands_analytics.rs`.
  */
 export interface AnalyticsPreference {
   /** On as far as the user and the operator have said. */

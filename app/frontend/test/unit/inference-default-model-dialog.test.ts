@@ -9,7 +9,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { DefaultModelDialog } from "@/inference/DefaultModelDialog";
 import type { Provider } from "@/inference/types";
 
@@ -31,7 +31,7 @@ function provider(over: Partial<Provider> = {}): Provider {
   };
 }
 
-function stubClient(): OpenCompanyClient {
+function stubClient(): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     // A rejected catalog read settles ModelField into free text with no
@@ -40,7 +40,7 @@ function stubClient(): OpenCompanyClient {
     get: async () => {
       throw new Error("no catalog in this test");
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 beforeEach(() => {

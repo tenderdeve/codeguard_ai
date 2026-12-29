@@ -15,7 +15,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { cachedAcpModels, ensureAcpModels, type AcpHarnessModel } from "@/api/transport/desktop";
 import type { TeamMemberDto } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
@@ -40,7 +40,7 @@ import {
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The harness this is about, or `null` when nothing is open. */
   row: HarnessRow | null;
@@ -273,7 +273,7 @@ function BoundTeammates({
   harnessId,
   defaultHarnessId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   harnessId: string;
   defaultHarnessId: string | undefined;

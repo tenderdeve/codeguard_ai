@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Task } from "@/api/tasks";
 
 /**
@@ -49,7 +49,7 @@ function task(over: Partial<Task> = {}): Task {
   } as Task;
 }
 
-function clientAs(patch: (path: string, body: unknown) => Promise<Task>): OpenCompanyClient {
+function clientAs(patch: (path: string, body: unknown) => Promise<Task>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => {
@@ -59,7 +59,7 @@ function clientAs(patch: (path: string, body: unknown) => Promise<Task>): OpenCo
       throw new Error("the control bar must not read on mount");
     },
     patch,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -73,7 +73,7 @@ function button(label: string): HTMLButtonElement | undefined {
   return buttons().find((b) => b.textContent?.trim() === label);
 }
 
-async function render(client: OpenCompanyClient, over: Partial<Task> = {}, finished = false) {
+async function render(client: CodeguardClient, over: Partial<Task> = {}, finished = false) {
   const onChanged = vi.fn();
   await act(async () => {
     root.render(

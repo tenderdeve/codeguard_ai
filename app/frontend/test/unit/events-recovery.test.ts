@@ -4,16 +4,16 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useEvents, type CompanyStreamEvent } from "@/hooks/use-events";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 (
   globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT?: boolean }
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
-type StreamHandlers = Parameters<OpenCompanyClient["subscribeToEvents"]>[1];
+type StreamHandlers = Parameters<CodeguardClient["subscribeToEvents"]>[1];
 
 function mountEvents(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   onResync: () => Promise<void> | void,
   onRecoveryError = vi.fn(),
 ) {
@@ -49,7 +49,7 @@ describe("event-stream recovery", () => {
         handlers = next;
         return vi.fn();
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     return { client, handlers: () => handlers! };
   }
 

@@ -8,7 +8,7 @@
 // The stored reference grammar mirrors `src/company/avatar.rs` exactly; see
 // `docs/spec/runtime/avatars.md` for why it is closed rather than "store a URL".
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * The mascots shipped in `public/avatars/blob-<flavour>.webp`.
@@ -361,18 +361,18 @@ function evictOldestBlobUrl(): boolean {
   return false;
 }
 
-function avatarCacheKey(client: OpenCompanyClient, company: string | null, nodeId: string): string {
+function avatarCacheKey(client: CodeguardClient, company: string | null, nodeId: string): string {
   return `${client.baseUrl}|${company ?? ""}|${nodeId}`;
 }
 
 /** Pin an uploaded avatar while its component is mounted. */
-export function retainAvatar(client: OpenCompanyClient, company: string | null, nodeId: string): void {
+export function retainAvatar(client: CodeguardClient, company: string | null, nodeId: string): void {
   const key = avatarCacheKey(client, company, nodeId);
   blobUrlRefs.set(key, (blobUrlRefs.get(key) ?? 0) + 1);
 }
 
 /** Release a mounted avatar's cache pin. */
-export function releaseAvatar(client: OpenCompanyClient, company: string | null, nodeId: string): void {
+export function releaseAvatar(client: CodeguardClient, company: string | null, nodeId: string): void {
   const key = avatarCacheKey(client, company, nodeId);
   const count = blobUrlRefs.get(key) ?? 0;
   if (count <= 1) {
@@ -409,7 +409,7 @@ export function releaseAvatar(client: OpenCompanyClient, company: string | null,
  * coloured square rather than to a broken-image glyph.
  */
 export function resolveAvatarSrc(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   ref: string,
 ): string | Promise<string | null> {
@@ -493,7 +493,7 @@ export function resolveAvatarSrc(
  * holding the deleted face until it unmounts.
  */
 export function forgetAvatarNode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   nodeId: string,
 ): void {
@@ -518,7 +518,7 @@ export function forgetAvatarNode(
  * though, so this is how a fresh mount finds and forgets it again.
  */
 export function cachedAvatarNodeIds(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): string[] {
   const prefix = `${client.baseUrl}|${company ?? ""}|`;
@@ -541,7 +541,7 @@ export function cachedAvatarNodeIds(
  * call it on unmount, or the registry leaks one entry per mounted tile.
  */
 export function subscribeAvatarNode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   nodeId: string,
   notify: () => void,
@@ -578,7 +578,7 @@ export interface UploadedAvatar {
  * preview an image before it is committed.
  */
 export async function uploadAvatar(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   file: File,
 ): Promise<UploadedAvatar> {

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bug, ExternalLink, Lightbulb, MessageSquare } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { BoardItem, BoardStatus, BoardVote } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
 import { BoardComments } from "@/components/feedback/board-comments";
@@ -11,7 +11,7 @@ import { timeAgo } from "@/lib/language";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   item: BoardItem;
   /** Cast (or retract) a vote. The parent owns the optimistic update. */

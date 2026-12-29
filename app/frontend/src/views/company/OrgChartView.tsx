@@ -36,7 +36,7 @@ import {
 import { toast } from "sonner";
 
 import { listPeople } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type DeskDto, type TeamMemberDto } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -86,7 +86,7 @@ import {
   type NewMemberFields,
 } from "@/views/room/AddMemberDialog";
 
-const SEAT_MIME = "application/x-opencompany-seat";
+const SEAT_MIME = "application/x-codeguard-seat";
 
 /**
  * The seat currently being dragged, if any — lifted to `Chart` (issue #1227).
@@ -155,7 +155,7 @@ function blueprintMoveRefusal(seatName: string): string {
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * A desk to bring into view on arrival — the second segment of

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -65,7 +65,7 @@ function clientFor(agent: AgentDetailDto, updateAgent = vi.fn()) {
     listHarnesses: vi.fn(() => Promise.resolve([])),
     put: vi.fn(),
     scopeFor: () => "/api/v1/company",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -91,7 +91,7 @@ function switchIsOn(slug: string) {
   );
 }
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   // Skills is its own tab, and `PageTabPanel` renders nothing for an inactive
   // one, so the address has to open that tab before the mount.
   window.location.hash = "#/team/jamie?tab=skills";

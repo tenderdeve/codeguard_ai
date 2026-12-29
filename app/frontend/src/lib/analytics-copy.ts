@@ -14,7 +14,7 @@
 // Each line of `ANALYTICS_COLLECTED` and `ANALYTICS_NEVER_COLLECTED` is a
 // restatement of the payload contract, not of intent:
 //
-//   - `crates/opencompany-core/src/analytics/types.rs` — a property value is a
+//   - `crates/codeguard-core/src/analytics/types.rs` — a property value is a
 //     word from a compiled-in list, a count, an amount or a flag; there is no
 //     string variant, so free text cannot be sent.
 //   - `types/event.rs` — the three events and their properties
@@ -30,7 +30,7 @@
 
 /** The page this wording is the plain-language form of. */
 export const ANALYTICS_DOCS_URL =
-  "https://github.com/tinyhumansai/opencompany/blob/main/docs/spec/runtime/analytics-desktop.md";
+  "upstream/blob/main/docs/spec/runtime/analytics-desktop.md";
 
 /** What is sent, one plain sentence each. */
 export const ANALYTICS_COLLECTED: readonly string[] = [
@@ -75,7 +75,7 @@ export const PRIVACY = {
   restartNote:
     "Turning this on takes effect the next time you open the app. Nothing is sent until then.",
   envNote:
-    "This is set by the OPENCOMPANY_ANALYTICS environment variable, which overrides the switch. Change or remove the variable to change it here.",
+    "This is set by the CODEGUARD_ANALYTICS environment variable, which overrides the switch. Change or remove the variable to change it here.",
   collectedTitle: "What is sent",
   collectedIntro: "Only these things, and only as counts, short fixed words and numbers:",
   neverTitle: "What is never sent",

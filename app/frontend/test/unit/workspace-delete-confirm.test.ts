@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
 
@@ -31,12 +31,12 @@ function node(over: {
 function client(
   tree: ReturnType<typeof node>[],
   del: (path: string) => Promise<unknown>,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi.fn().mockResolvedValue(tree),
     del: vi.fn(del),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -97,7 +97,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(host: OpenCompanyClient) {
+async function render(host: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(ConnectionScopeProvider, {

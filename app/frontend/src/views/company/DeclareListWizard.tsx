@@ -13,7 +13,7 @@
 import { useMemo, useState } from "react";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { defineLedger, type FieldRole, type LedgerSummary } from "@/api/ledgers";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -61,7 +61,7 @@ const CUSTOM_ROLE_OPTIONS: readonly { value: FieldRole; label: string }[] = [
 ];
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string;
   /** Every slug this company already holds, so the derived slug never collides. */
   existingSlugs: readonly string[];

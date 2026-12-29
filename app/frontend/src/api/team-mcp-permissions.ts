@@ -4,7 +4,7 @@
 // Declared servers only — a directory install's per-teammate rules are read
 // through the registry route with `?agent=`.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { ApprovalMode, ToolPolicyRow } from "./mcp-tool-policy";
 
 /** One configured server, as it stands for one teammate. */
@@ -69,7 +69,7 @@ export const EFFECT_WORDS: Record<ApprovalMode, string> = {
 
 /** Read one teammate's whole MCP picture. */
 export function readAgentMcpPermissions(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   agentId: string,
 ): Promise<AgentMcpPermissions> {

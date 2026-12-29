@@ -1,8 +1,8 @@
 {
-  "name": "opencompany-console",
+  "name": "codeguard-console",
   "private": true,
   "version": "0.3.2",
-  "description": "A company-agnostic operator console for any OpenCompany host, built with Vite + React.",
+  "description": "A company-agnostic operator console for any Codeguard host, built with Vite + React.",
   "type": "module",
   "engines": {
     "node": ">=22",
@@ -19,7 +19,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "tauri:dev": "../scripts/desktop-dev.sh",
-    "tauri:build": "npm run build && cd ../crates/opencompany-app && ../../frontend/node_modules/.bin/tauri build -- --features opencompany-core/acp,opencompany-core/composio"
+    "tauri:build": "npm run build && cd ../crates/codeguard-app && ../../frontend/node_modules/.bin/tauri build -- --features codeguard-core/acp,codeguard-core/composio"
   },
   "dependencies": {
     "@base-ui/react": "^1.6.0",

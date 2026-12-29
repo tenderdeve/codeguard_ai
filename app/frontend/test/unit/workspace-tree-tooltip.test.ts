@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
@@ -27,7 +27,7 @@ function member(id: string, name: string): TeamMemberDto {
 const LONG =
   "A note with a deliberately very long file name that will not fit.md";
 
-function host(team: TeamMemberDto[] = []): OpenCompanyClient {
+function host(team: TeamMemberDto[] = []): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi.fn().mockResolvedValue([
@@ -42,7 +42,7 @@ function host(team: TeamMemberDto[] = []): OpenCompanyClient {
       },
     ]),
     listTeam: vi.fn().mockResolvedValue(team),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

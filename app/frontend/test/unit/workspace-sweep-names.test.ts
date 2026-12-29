@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
@@ -30,7 +30,7 @@ const SWEEPABLE = [
   { id: "f-3", name: "01JQZY8T7Z" },
 ];
 
-function client(team: TeamMemberDto[]): OpenCompanyClient {
+function client(team: TeamMemberDto[]): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi
@@ -38,7 +38,7 @@ function client(team: TeamMemberDto[]): OpenCompanyClient {
       .mockResolvedValue([{ id: "agents", name: "Agents", kind: "folder", updatedAt: 1 }]),
     post: vi.fn().mockResolvedValue({ wouldRemove: SWEEPABLE }),
     listTeam: vi.fn().mockResolvedValue(team),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -126,7 +126,7 @@ describe("the tidy names the agent, not the id (issue #1479)", () => {
         .mockResolvedValue([{ id: "agents", name: "Agents", kind: "folder", updatedAt: 1 }]),
       post: vi.fn().mockResolvedValue({ wouldRemove: selfSlugged }),
       listTeam: vi.fn().mockResolvedValue([member("ops", "ops")]),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(

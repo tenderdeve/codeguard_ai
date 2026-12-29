@@ -11,7 +11,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ImagePlus, Loader2, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { TeammateAvatar } from "@/components/teammate-avatar";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ const LazyMascotAvatar = lazy(() =>
 );
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The chosen reference, or `undefined` for "nobody has chosen".

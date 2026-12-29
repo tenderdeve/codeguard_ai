@@ -133,7 +133,7 @@ the run check to read `deliveries` was.
 
 An agent with browser access can run parts 1–3. Paste this:
 
-> You are running the OpenCompany release parity pass against `<TENANT URL>`,
+> You are running the Codeguard release parity pass against `<TENANT URL>`,
 > which is rolled to commit `<SHA>`. Follow `scripts/qa/MASTER-QA.md` in the repo.
 >
 > 1. Confirm the tenant is on `<SHA>` before anything else. If you cannot

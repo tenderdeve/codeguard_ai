@@ -10,7 +10,7 @@ import {
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CapabilityStatusDto, CognitionState } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { RoomView } from "@/views/RoomView";
@@ -49,7 +49,7 @@ let root: Root;
  */
 function clientWith(
   cognition: CognitionState | undefined | "reject" | "pending",
-): OpenCompanyClient {
+): CodeguardClient {
   const capabilityStatus = vi.fn(() => {
     if (cognition === "reject") {
       return Promise.reject(new Error("no capability surface on this host"));
@@ -88,7 +88,7 @@ function clientWith(
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 // `createElement` rather than JSX because the unit suite's vitest `include` is
@@ -101,12 +101,12 @@ async function render(
   const scopeRef = createRef<{
     connection: string;
     company: string | null;
-    client: OpenCompanyClient;
+    client: CodeguardClient;
   }>() as {
     current: {
       connection: string;
       company: string | null;
-      client: OpenCompanyClient;
+      client: CodeguardClient;
     };
   };
   scopeRef.current = { connection: "c1", company: "acme", client };
@@ -278,17 +278,17 @@ describe("the chat cognition banner", () => {
     const client = new Proxy(named, {
       get: (target, prop: string) =>
         target[prop] ?? (() => Promise.resolve([])),
-    }) as unknown as OpenCompanyClient;
+    }) as unknown as CodeguardClient;
 
     const scopeRef = createRef<{
       connection: string;
       company: string | null;
-      client: OpenCompanyClient;
+      client: CodeguardClient;
     }>() as {
       current: {
         connection: string;
         company: string | null;
-        client: OpenCompanyClient;
+        client: CodeguardClient;
       };
     };
     scopeRef.current = { connection: "c1", company: "acme", client };
@@ -402,17 +402,17 @@ describe("the chat cognition banner", () => {
     const client = new Proxy(named, {
       get: (target, prop: string) =>
         target[prop] ?? (() => Promise.resolve([])),
-    }) as unknown as OpenCompanyClient;
+    }) as unknown as CodeguardClient;
 
     const scopeRef = createRef<{
       connection: string;
       company: string | null;
-      client: OpenCompanyClient;
+      client: CodeguardClient;
     }>() as {
       current: {
         connection: string;
         company: string | null;
-        client: OpenCompanyClient;
+        client: CodeguardClient;
       };
     };
     scopeRef.current = { connection: "c1", company: "acme", client };
@@ -490,16 +490,16 @@ describe("the chat cognition banner", () => {
     // console has been told nothing about B yet.
     const clientB = clientWith("pending");
 
-    function show(client: OpenCompanyClient, company: string) {
+    function show(client: CodeguardClient, company: string) {
       const scopeRef = createRef<{
         connection: string;
         company: string | null;
-        client: OpenCompanyClient;
+        client: CodeguardClient;
       }>() as {
         current: {
           connection: string;
           company: string | null;
-          client: OpenCompanyClient;
+          client: CodeguardClient;
         };
       };
       scopeRef.current = { connection: "c1", company, client };

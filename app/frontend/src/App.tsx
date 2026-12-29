@@ -262,7 +262,7 @@ function Console() {
       //
       // Only the same-origin *default* is refused, not the config path: a
       // desktop given an explicit host through `?api=` or an injected
-      // `OPENCOMPANY_CONFIG` still gets its bootstrap connection.
+      // `CODEGUARD_CONFIG` still gets its bootstrap connection.
       if (!isAddressableBaseUrl(config.baseUrl)) return null;
       // A hub's own origin serves this bundle and nothing else — there is no
       // host there and there never will be. Adding one anyway reproduces #613

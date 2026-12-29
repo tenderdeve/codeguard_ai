@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type HarnessDto } from "@/api/types";
 import { ExternalHarnesses } from "@/components/external-harnesses";
 
@@ -25,11 +25,11 @@ function harness(over: Partial<HarnessDto> = {}): HarnessDto {
   return { id: "claude", kind: "acp", default: false, detected: true, ...over };
 }
 
-function fakeClient(listHarnesses: () => Promise<HarnessDto[]>): OpenCompanyClient {
-  return { listHarnesses } as unknown as OpenCompanyClient;
+function fakeClient(listHarnesses: () => Promise<HarnessDto[]>): CodeguardClient {
+  return { listHarnesses } as unknown as CodeguardClient;
 }
 
-async function show(client: OpenCompanyClient, company: string | null = "acme") {
+async function show(client: CodeguardClient, company: string | null = "acme") {
   await act(async () => {
     root.render(createElement(ExternalHarnesses, { client, company }));
   });

@@ -1,6 +1,6 @@
 import { lazy, Suspense, type ReactNode } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { RouteLoading } from "@/components/route-loading";
 import type { CompanyFeed } from "@/hooks/use-company";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,7 @@ const ObservatoryView = lazy(() =>
 );
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   feed: CompanyFeed;
   /** The hash's second segment, e.g. `people` in `#/settings/people`. */
@@ -254,7 +254,7 @@ export function SettingsSection({
             `connection-pages.ts` carries the argument. */}
         {/* Billing was here. It moved to Finance → Invoicing and Finance → Wallet
             (docs/spec/runtime/finance-console.md): a credential form belongs
-            beside the data it unlocks, and "Billing" read as *what OpenCompany
+            beside the data it unlocks, and "Billing" read as *what Codeguard
             charges me* — which is Usage, two rows down. */}
         {/* Observatory has a row on this rail but renders nothing here: the row
             is a doorway, and `#/settings/observatory` is rewritten onto

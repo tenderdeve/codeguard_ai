@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Task } from "@/api/tasks";
 import type { TeamMemberDto } from "@/api/types";
 import type { TaskColumn } from "@/lib/board-columns";
@@ -70,11 +70,11 @@ const COLUMNS: TaskColumn[] = [
   { id: "done", label: "Done", closed: true },
 ];
 
-function fakeClient(): OpenCompanyClient {
+function fakeClient(): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     listTeam: async () => ROSTER,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -97,7 +97,7 @@ afterEach(async () => {
   container.remove();
 });
 
-function render(client: OpenCompanyClient, company = "acme", refreshKey = 0) {
+function render(client: CodeguardClient, company = "acme", refreshKey = 0) {
   return act(async () => {
     root.render(
       createElement(TeamView, {

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph } from "@/api/workflows";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
 
@@ -39,7 +39,7 @@ const SCOPE = "/api/v1/companies/acme";
 function stubClient(opts: {
   onCreate?: (path: string, body: unknown) => void;
   put?: (path: string, body?: unknown) => Promise<unknown>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     scopeFor: () => SCOPE,
     // Creating a workflow is one description box now, on every company —
@@ -60,7 +60,7 @@ function stubClient(opts: {
       return Promise.resolve(body as WorkflowGraph);
     },
     put: opts.put ?? (() => Promise.reject(new Error("no put expected"))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -141,7 +141,7 @@ function typeDescription(value: string) {
  * a name. That leaves exactly the blank create form this suite is about: no id,
  * no name, and the id still derivable from the first name typed.
  */
-async function openCreate(client: OpenCompanyClient) {
+async function openCreate(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {
@@ -161,7 +161,7 @@ async function openCreate(client: OpenCompanyClient) {
   expect(inDialog(ID_INPUT), "the hand-over should have put the fields back").toBeTruthy();
 }
 
-async function openEditing(client: OpenCompanyClient, workflow: WorkflowGraph) {
+async function openEditing(client: CodeguardClient, workflow: WorkflowGraph) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {

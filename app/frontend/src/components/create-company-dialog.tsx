@@ -21,7 +21,7 @@
 import { useEffect, useState } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import { adminEmailProblem } from "@/lib/company-setup";
 import {
@@ -91,7 +91,7 @@ export const CREATE_UNAVAILABLE_NOTE =
  * reached in here would make the shipped dialog inert while its tests went on
  * passing against logic nothing could run.
  */
-export function canCreateCompanies(client: OpenCompanyClient): boolean {
+export function canCreateCompanies(client: CodeguardClient): boolean {
   return client.carriesPlatformBearer;
 }
 
@@ -109,12 +109,12 @@ export function canCreateCompanies(client: OpenCompanyClient): boolean {
  * questions, and answering both with one predicate is what turned a hidden
  * button into a disabled code path.
  */
-export function offersCompanyCreation(client: OpenCompanyClient): boolean {
+export function offersCompanyCreation(client: CodeguardClient): boolean {
   return !COMPANY_SWITCHING_HIDDEN && canCreateCompanies(client);
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /** The open request, or `null` when the dialog is closed. */
   request: CreateCompanyRequest | null;
   /**
@@ -302,9 +302,9 @@ export function CreateCompanyDialog({
     // same reason (codex review on #1828, PR comment 3862711345).
     //
     // `required: true` — this dialog cannot tell whether the host has a
-    // deployment-wide `OPENCOMPANY_ADMIN_EMAIL` bootstrap grant (`serve`
+    // deployment-wide `CODEGUARD_ADMIN_EMAIL` bootstrap grant (`serve`
     // without a manager injecting it is a documented no-op, AGENTS.md
-    // "OPENCOMPANY_ADMIN_EMAIL"), so it must not assume one exists the way
+    // "CODEGUARD_ADMIN_EMAIL"), so it must not assume one exists the way
     // the help text below used to. Leaving this blank on a host with no
     // bootstrap admin provisions — or, on a reset, *reprovisions* —  a
     // company whose manifest names nobody: `no_env_admin_leaves_a_provisioned

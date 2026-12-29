@@ -9,7 +9,7 @@
  */
 import { describe, expect, it, vi } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import {
   blobCacheKey,
   fetchTree,
@@ -30,7 +30,7 @@ function client(handler: (req: { method: string; url: string; body?: string }) =
     }),
     subscribe: () => () => {},
   };
-  return new OpenCompanyClient(
+  return new CodeguardClient(
     { baseUrl: "", company: "acme", operatorToken: "t0ken", sessionHeader: null },
     transport as never,
   );

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { RunArtifactRow, WorkflowRunOutcome } from "@/api/workflows";
 import { artifactHref } from "@/lib/task-output";
 import { RunHistoryPanel } from "@/views/workflows/RunHistoryPanel";
@@ -31,14 +31,14 @@ function filesClient(
   rows: RunArtifactRow[],
   sink: { calls: string[] },
   truncated = false,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async <T>(path: string): Promise<T> => {
       sink.calls.push(path);
       return { files: rows, truncated } as T;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** A client whose `get` answers nothing until the test settles it, in order —
@@ -47,7 +47,7 @@ function filesClient(
 function deferredFilesClient(deferred: {
   resolve: (rows: RunArtifactRow[]) => void;
   reject: (err: unknown) => void;
-}[]): OpenCompanyClient {
+}[]): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async <T>(path: string): Promise<T> => {
@@ -61,7 +61,7 @@ function deferredFilesClient(deferred: {
         void path;
       });
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** A client that fails every request while `modes.fail` is true and answers
@@ -72,7 +72,7 @@ function modeFilesClient(
   rows: RunArtifactRow[],
   sink: { calls: string[] },
   modes: { fail: boolean },
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async <T>(path: string): Promise<T> => {
@@ -80,14 +80,14 @@ function modeFilesClient(
       if (modes.fail) return Promise.reject(new Error("boom")) as never;
       return { files: rows, truncated: false } as T;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** Re-renders the same root with a different company/runId but the same
  * `run.seq` — the exact way `WorkflowsView` reuses a row on a company switch —
  * passing through the client so the deferred request queue keeps accumulating. */
 async function swapScope(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   runId: string,
 ): Promise<void> {
@@ -133,7 +133,7 @@ const FILE: RunArtifactRow = {
 
 async function renderPanel(
   run: WorkflowRunOutcome,
-  client: OpenCompanyClient,
+  client: CodeguardClient,
 ): Promise<void> {
   await act(async () => {
     root.render(

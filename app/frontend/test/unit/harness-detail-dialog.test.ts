@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { HarnessDetailDialog } from "@/components/harness-detail";
 import { agentHref } from "@/lib/agent-profile";
@@ -32,12 +32,12 @@ function member(id: string, harness?: string): TeamMemberDto {
   return harness === undefined ? base : { ...base, harness };
 }
 
-function fakeClient(roster: TeamMemberDto[]): OpenCompanyClient {
-  return { listTeam: async () => roster } as unknown as OpenCompanyClient;
+function fakeClient(roster: TeamMemberDto[]): CodeguardClient {
+  return { listTeam: async () => roster } as unknown as CodeguardClient;
 }
 
 async function open(props: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   row: HarnessRow | null;
   defaultHarnessId?: string;
 }) {

@@ -4,7 +4,7 @@
 // `workflow-sample` illustrative data.
 
 import type { ArtifactKind } from "./artifacts";
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** A one-line workflow entry, as the picker lists it. */
 export interface WorkflowSummary {
@@ -706,14 +706,14 @@ export interface WorkflowRunOutcome {
 }
 
 export function listWorkflows(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<WorkflowSummary[]> {
   return client.get<WorkflowSummary[]>(`${client.scopeFor(company)}/workflows`);
 }
 
 export function getWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
 ): Promise<WorkflowGraph> {
@@ -768,7 +768,7 @@ export interface WorkflowToolSlugs {
  * copilot.
  */
 export function listWorkflowToolSlugs(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<WorkflowToolSlugs> {
   return client
@@ -801,7 +801,7 @@ interface WiredChannelsResponse {
  * blocking authoring.
  */
 export function listWiredChannels(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<string[]> {
   return client
@@ -843,7 +843,7 @@ export function listWiredChannels(
  * asked to be dry comes back without the marker.
  */
 export function runWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   input?: unknown,
@@ -876,7 +876,7 @@ export function runWorkflow(
  * the run history, and approvals earlier nodes parked stay valid in the queue.
  */
 export function cancelWorkflowRun(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   runId: string,
 ): Promise<{ cancelling: boolean }> {
@@ -930,7 +930,7 @@ export interface WorkflowRunsPage {
  * without it.
  */
 export function listWorkflowRuns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   options?: { workflow?: string; limit?: number; beforeSeq?: number },
 ): Promise<WorkflowRunsPage> {
@@ -991,7 +991,7 @@ export interface WorkflowRunOutputRecord {
  * state, not surface an error.
  */
 export function workflowRunOutput(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   runId: string,
 ): Promise<WorkflowRunOutputRecord> {
@@ -1068,7 +1068,7 @@ export interface RunArtifactsResponse {
  * state off an empty array rather than off a caught 404.
  */
 export function fetchRunArtifacts(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   runId: string,
 ): Promise<RunArtifactsResponse> {
@@ -1086,7 +1086,7 @@ export function fetchRunArtifacts(
  * `agent` node the graph can't support).
  */
 export function createWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   graph: WorkflowGraph,
 ): Promise<WorkflowGraph> {
@@ -1113,7 +1113,7 @@ export function createWorkflow(
  * save time, so a `200` here still permits a `409` there.
  */
 export function validateWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   graph: WorkflowGraph,
 ): Promise<{ valid: boolean }> {
@@ -1170,7 +1170,7 @@ export interface WorkflowDraftFromDescription {
  * answer. An empty description is a `400`.
  */
 export function draftWorkflowFromDescription(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   description: string,
 ): Promise<WorkflowDraftFromDescription> {
@@ -1241,7 +1241,7 @@ export interface PrefilledDraft {
  * recorded error and no `errorHint` is a `400`.
  */
 export function fixWorkflowFromRun(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   args: { runId: string; errorHint?: string },
@@ -1277,7 +1277,7 @@ export function fixWorkflowFromRun(
  * intervening read.
  */
 export function updateWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   graph: WorkflowGraph,
@@ -1317,7 +1317,7 @@ export function updateWorkflow(
  * pre-request guess.
  *
  * **Tolerates an older host** (Codex review, PR #2053): before B-121 this
- * route answered `204` with an empty body, and `OpenCompanyClient`'s generic
+ * route answered `204` with an empty body, and `CodeguardClient`'s generic
  * request reader turns that into `undefined` rather than `{}`. Destructuring
  * `stoppedRuns` straight off that would throw — after the host had already
  * deleted the workflow — which would misreport a successful delete as a
@@ -1326,7 +1326,7 @@ export function updateWorkflow(
  * never ran a sweep at all can give.
  */
 export async function deleteWorkflow(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   expectedVersion?: string | null,
@@ -1360,7 +1360,7 @@ export async function deleteWorkflow(
  * nothing.
  */
 export function setWorkflowEnabled(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   enabled: boolean,
@@ -1409,7 +1409,7 @@ interface WorkflowRevisionsResponse {
  * fetched by {@link restoreWorkflowRevision} when an operator picks one.
  */
 export async function listWorkflowRevisions(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
 ): Promise<WorkflowRevision[]> {
@@ -1440,7 +1440,7 @@ export async function listWorkflowRevisions(
  * source-defined / body-less workflow or a name collision.
  */
 export function restoreWorkflowRevision(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   wid: string,
   revisionId: string,
@@ -1495,7 +1495,7 @@ export interface CronPreview {
  *
  * **Answers 200 even for a malformed expression**, with the parser's message in
  * `error`. The console calls this while the author is still typing, so a
- * half-written expression is the normal state — and {@link OpenCompanyClient}
+ * half-written expression is the normal state — and {@link CodeguardClient}
  * throws on any non-2xx, so a 400 per keystroke would make an ordinary parse
  * failure arrive as a thrown error. Callers still need a `catch` for genuine
  * network failure; they should render nothing in that case rather than block
@@ -1505,7 +1505,7 @@ export interface CronPreview {
  * to now.
  */
 export function previewCron(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   expr: string,
   after?: number,
@@ -1552,7 +1552,7 @@ export function nodeKindLabel(kind: string): string {
 }
 
 /**
- * Every node kind the host accepts in a saved graph — the OpenCompany authoring
+ * Every node kind the host accepts in a saved graph — the Codeguard authoring
  * contract, mirroring `WORKFLOW_NODE_KINDS` in `src/company/workflow_file.rs`.
  *
  * Derived from {@link NODE_KINDS}, so the authoring palette, inspector labels,

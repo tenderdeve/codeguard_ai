@@ -8,7 +8,7 @@
 // `/memory/status` answers `409 not_configured`, so the console reads status
 // first.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import { ApiError } from "./types";
 
 /**
@@ -155,7 +155,7 @@ export const LEARNING_KIND_LABELS: Record<LearningKind, string> = {
 
 /** The company's memory, one page at a time, optionally filtered server-side. */
 export function listMemory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   opts?: ListMemoryOptions,
 ): Promise<MemoryList> {
@@ -171,7 +171,7 @@ export function listMemory(
 
 /** Stores a learning at the company root. */
 export function createMemory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: CreateLearning,
 ): Promise<MemoryEntry> {
@@ -180,7 +180,7 @@ export function createMemory(
 
 /** Forgets one memory item by id. */
 export function deleteMemory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<void> {
@@ -189,7 +189,7 @@ export function deleteMemory(
 
 /** Whether memory is on — the one route that answers when it is off. */
 export function memoryStatus(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<MemoryStatus> {
   return client.get<MemoryStatus>(`${client.scopeFor(company)}/memory/status`);
@@ -197,7 +197,7 @@ export function memoryStatus(
 
 /** The teammates that have conversation memory, with their turn counts. */
 export function memoryAgents(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<MemoryAgents> {
   return client.get<MemoryAgents>(`${client.scopeFor(company)}/memory/agents`);
@@ -205,7 +205,7 @@ export function memoryAgents(
 
 /** Forgets everything one teammate remembers of its conversations. */
 export function forgetAgentMemory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   agentId: string,
 ): Promise<{ forgotten: number }> {
@@ -216,7 +216,7 @@ export function forgetAgentMemory(
 
 /** Asks memory a question, optionally as one teammate. */
 export function recallMemory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   question: string,
   agent?: string,
@@ -229,7 +229,7 @@ export function recallMemory(
 
 /** The brain's documents, grouped by source kind. */
 export function brainSources(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<BrainSources> {
   return client.get<BrainSources>(`${client.scopeFor(company)}/memory/brain`);
@@ -270,7 +270,7 @@ export interface DroppedFile {
 
 /** Uploads one batch of files for extraction into memory. */
 export function ingestDocuments(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   files: DroppedFile[],
 ): Promise<Ingested> {
@@ -283,7 +283,7 @@ export function ingestDocuments(
 
 /** Fetches links host-side and remembers what they said. */
 export function ingestLinks(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   urls: string[],
 ): Promise<Ingested> {
@@ -297,7 +297,7 @@ export function ingestLinks(
  * source kind is the unit the host can forget in one call.
  */
 export function forgetDocument(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   source: string,
 ): Promise<{ forgotten: number }> {

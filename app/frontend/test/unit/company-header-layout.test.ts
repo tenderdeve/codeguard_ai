@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskDto, TeamMemberDto } from "@/api/types";
 import { OrgChartView } from "@/views/company/OrgChartView";
 import { TeamView } from "@/views/TeamView";
@@ -75,7 +75,7 @@ function assertHeadingActionsShareRowDescriptionBeneath(headerTestId: string, he
 }
 
 describe("Company header (#1207)", () => {
-  function client(over: { team?: TeamMemberDto[] } = {}): OpenCompanyClient {
+  function client(over: { team?: TeamMemberDto[] } = {}): CodeguardClient {
     return {
       scopeFor: () => "/api/v1/company/acme",
       get: vi.fn(async (path: string) => {
@@ -85,7 +85,7 @@ describe("Company header (#1207)", () => {
         return [];
       }),
       listTeam: vi.fn().mockResolvedValue(over.team ?? []),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("puts the heading and its actions on one row, with the description beneath", async () => {
@@ -110,14 +110,14 @@ describe("Company header (#1207)", () => {
 });
 
 describe("Desks header (#1207)", () => {
-  function client(over: { desks?: DeskDto[]; team?: TeamMemberDto[] } = {}): OpenCompanyClient {
+  function client(over: { desks?: DeskDto[]; team?: TeamMemberDto[] } = {}): CodeguardClient {
     return {
       scopeFor: () => "/api/v1/company/acme",
       listDesks: vi.fn().mockResolvedValue(over.desks ?? []),
       listTeam: vi.fn().mockResolvedValue(over.team ?? []),
       get: vi.fn().mockResolvedValue([]),
       status: vi.fn().mockResolvedValue({ name: "Acme" }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("puts the heading and its actions on one row, with the description beneath", async () => {

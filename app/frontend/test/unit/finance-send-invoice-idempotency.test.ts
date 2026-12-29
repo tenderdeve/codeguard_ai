@@ -12,7 +12,7 @@ import { act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Invoice, SendInvoice } from "@/api/finance";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { readUnresolvedForceNew } from "@/views/finance/forceNewNonceStore";
@@ -31,7 +31,7 @@ vi.mock("sonner", () => ({
 const { SendInvoiceDialog } = await import("@/views/finance/SendInvoiceDialog");
 const { deriveInvoiceIdempotencyKey } = await import("@/views/finance/invoiceKey");
 
-const CLIENT = { scopeFor: () => "/api/v1/companies/acme" } as unknown as OpenCompanyClient;
+const CLIENT = { scopeFor: () => "/api/v1/companies/acme" } as unknown as CodeguardClient;
 
 function invoiceReply(overrides: Partial<Invoice> = {}): Invoice {
   return {

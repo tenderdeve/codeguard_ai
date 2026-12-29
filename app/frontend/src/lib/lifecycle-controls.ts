@@ -31,7 +31,7 @@ import type { LifecycleAction } from "@/api/client";
  *
  * `pause` / `resume` resolve through `resolve_principal`, which prefers a
  * resolved session over a bearer whenever both are present — a console that
- * sends both (`OpenCompanyClient` does) reaches those routes as the signed-in
+ * sends both (`CodeguardClient` does) reaches those routes as the signed-in
  * person, not the platform, and a bearer only decides them when no session
  * was found at all. `suspend` / `archive` resolve through `resolve_claims`,
  * which never looks at a session, so `platform` alone still governs them.

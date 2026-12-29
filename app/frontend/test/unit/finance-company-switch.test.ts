@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { InvoicingView } from "@/views/finance/InvoicingView";
 
@@ -29,7 +29,7 @@ import { InvoicingView } from "@/views/finance/InvoicingView";
  */
 
 /** A client that answers the Chargebee status read and fails the data read. */
-function clientFor(company: string): OpenCompanyClient {
+function clientFor(company: string): CodeguardClient {
   return {
     scopeFor: () => `/api/v1/companies/${company}`,
     get: async (path: string) => {
@@ -46,7 +46,7 @@ function clientFor(company: string): OpenCompanyClient {
       // render the form — that is the point of the state being a 409.
       throw Object.assign(new Error("not configured"), { code: "not_configured" });
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

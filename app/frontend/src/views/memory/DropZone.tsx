@@ -32,13 +32,13 @@ import {
   type Ingested,
   type IngestedItem,
 } from "@/api/memory";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Called after a drop lands, so the page can re-read memory. */
   onIngested: () => void;

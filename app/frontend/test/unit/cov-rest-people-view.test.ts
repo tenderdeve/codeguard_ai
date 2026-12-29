@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { Person } from "@/api/auth";
 import { PeopleView } from "@/views/PeopleView";
@@ -50,7 +50,7 @@ function clientAs(opts: {
   patch?: () => Promise<Person>;
   post?: () => Promise<Person>;
   del?: () => Promise<{ revoked: number }>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   const get = vi.fn((path: string) => {
     if (path.endsWith("/auth/me")) {
       return Promise.resolve({ id: "me", email: "me@acme.test", role: opts.role, company: "acme", hasPassword: true, mustChangePassword: false });
@@ -65,13 +65,13 @@ function clientAs(opts: {
     patch: vi.fn(opts.patch ?? (() => Promise.resolve(person()))),
     post: vi.fn(opts.post ?? (() => Promise.resolve(person()))),
     del: vi.fn(opts.del ?? (() => Promise.resolve({ revoked: 1 }))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(PeopleView, { client, company: "acme" }));
   });

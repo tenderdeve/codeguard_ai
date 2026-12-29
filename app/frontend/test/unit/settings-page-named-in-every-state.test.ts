@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { FinancesView } from "@/views/FinancesView";
 import { HostingView } from "@/views/HostingView";
@@ -42,7 +42,7 @@ import { WalletView } from "@/views/finance/WalletView";
  */
 
 /** A client whose one read resolves, rejects, or never settles. */
-function clientWith(answer: unknown): OpenCompanyClient {
+function clientWith(answer: unknown): CodeguardClient {
   // One answer for every read these pages make. `finances` is its own client
   // method rather than a bare `get`, so a stub with only `get` reported
   // "client.finances is not a function" and told us nothing about headings.
@@ -57,7 +57,7 @@ function clientWith(answer: unknown): OpenCompanyClient {
     get: (url?: string) => reply(url),
     post: (url?: string) => reply(url),
     finances: () => reply(),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 const HOSTING_OK = {

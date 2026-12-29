@@ -6,7 +6,7 @@
  * *settling* — a `catch` block retries, or a `.then` clears the wait. None of that machinery ever runs for a
  * request that neither resolves nor rejects: a stalled proxy, a backend that
  * accepted the connection and then never answered, or any other case where
- * the browser's own `fetch` simply never produces an event. `OpenCompanyClient`
+ * the browser's own `fetch` simply never produces an event. `CodeguardClient`
  * has no timeout anywhere in its request path (`api/transport/browser.ts`
  * calls bare `fetch` with no `AbortSignal`), so that is not a hypothetical —
  * it is the only way any of the three surfaces above can hang forever despite
@@ -15,7 +15,7 @@
  * This turns "never settles" into "settles late, as a rejection" so the
  * existing per-surface handling (all of which already treats a non-terminal
  * rejection as a retryable failure) sees a normal failure instead of nothing
- * at all. It does not cancel the underlying request — `OpenCompanyClient`'s
+ * at all. It does not cancel the underlying request — `CodeguardClient`'s
  * `get`/`fetchMe`/`listTeam` do not accept an `AbortSignal` (only `getBlob`
  * does), and threading one through every call site the three surfaces above
  * use is a materially larger change than closing the hang. A late response

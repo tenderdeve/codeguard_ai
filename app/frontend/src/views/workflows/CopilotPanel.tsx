@@ -31,7 +31,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bot, Loader2, Send } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getInferenceStatus, type CognitionPath } from "@/api/inference";
 import { ApiError, type WorkflowProblem } from "@/api/types";
 import {
@@ -97,7 +97,7 @@ export function CopilotPanel({
   onConflict,
   onClose,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The workflow this copilot is scoped to. The panel renders nothing without
    * one — there is no such thing as an unscoped workflow copilot. */

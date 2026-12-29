@@ -204,7 +204,7 @@ function CloudHost({ onAdd }: { onAdd: (baseUrl: string) => void }) {
         <Label htmlFor="cloud-url">Company address</Label>
         <Input
           id="cloud-url"
-          placeholder="https://acme.opencompany.cloud"
+          placeholder="https://acme.codeguard.cloud"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
@@ -257,7 +257,7 @@ function RemoteHost({
         {desktop ? null : (
           <p className="text-muted-foreground text-xs">
             A gateway you run yourself. It has to allow this console&apos;s address in{" "}
-            <code>OPENCOMPANY_CORS_ORIGINS</code>, or your browser will block every
+            <code>CODEGUARD_CORS_ORIGINS</code>, or your browser will block every
             reply.
           </p>
         )}
@@ -379,7 +379,7 @@ function LocalInstances({
    * Runs one command, keeping its failure on screen.
    *
    * Every one of these can fail for a reason the operator has to read — most
-   * often the data root being held by an `opencompany serve` in a terminal —
+   * often the data root being held by an `codeguard serve` in a terminal —
    * and a rejected promise with no `catch` is a console that silently does
    * nothing when the button is pressed.
    */

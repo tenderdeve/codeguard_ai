@@ -1,4 +1,4 @@
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   Dialog,
   DialogContent,
@@ -9,7 +9,7 @@ import {
 import { FeedbackForm } from "@/components/feedback-form";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;

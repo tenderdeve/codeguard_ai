@@ -447,7 +447,7 @@ describe("the embedded host", () => {
   });
 
   it("does not hand a different instance the previous one's row", () => {
-    // A second data root — `OPENCOMPANY_DATA_DIR` pointed elsewhere, say. It is
+    // A second data root — `CODEGUARD_DATA_DIR` pointed elsewhere, say. It is
     // a different host that happens to run in the same application, and
     // adopting the row would merge two hosts' scoped local state: exactly the
     // silent mixing `types.ts` exists to prevent.
@@ -468,7 +468,7 @@ describe("the embedded host", () => {
   });
 
   it("leaves a loopback host the operator added by hand alone", () => {
-    // The margin on the recovery above. Somebody running `opencompany serve` in
+    // The margin on the recovery above. Somebody running `codeguard serve` in
     // a terminal and adding it is ordinary, and deleting their connection would
     // be a worse bug than the one being fixed. They are labelled by authority,
     // never with the name this client gives its own host.
@@ -610,7 +610,7 @@ describe("a same-origin profile", () => {
  * A credential is not sent to a host anyone on the path can read.
  *
  * Issue #731. The core is what enforces this — `may_carry_a_credential` in
- * `crates/opencompany-app/src/proxy/mod.rs`, which a console-side check cannot be a
+ * `crates/codeguard-app/src/proxy/mod.rs`, which a console-side check cannot be a
  * substitute for, since anything invoking `oc_connect` directly bypasses this
  * module entirely. What is under test here is the *other* half: that the
  * console asks the question before it contacts anything, so the row names the
@@ -706,7 +706,7 @@ describe("a credentialed host on plain http", () => {
   it("leaves the web build alone, where the credential is the browser's", async () => {
     // A cookie is the browser's to send, with `Secure` and the origin's own
     // rules doing this job. Narrowing here would refuse the plain-http
-    // deployments `opencompany serve` exists for, on the transport where the
+    // deployments `codeguard serve` exists for, on the transport where the
     // console is not the thing holding the secret.
     desktop(false);
     const transport = new SilentTransport();

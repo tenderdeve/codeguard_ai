@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type { Transport, TransportRequest, TransportResponse } from "@/api/transport";
 
 /**
@@ -20,7 +20,7 @@ function harness(payload: unknown = {}) {
     subscribe: () => () => {},
     cancelsInFlight: true,
   };
-  const client = new OpenCompanyClient(
+  const client = new CodeguardClient(
     { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
     transport,
   );

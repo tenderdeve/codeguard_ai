@@ -2,7 +2,7 @@
 // configured with, and apply a completed wizard.
 //
 // Standalone functions over the shared client, mirroring `api/policy.ts` and
-// `api/inference.ts`, so neither `OpenCompanyClient` nor the shared
+// `api/inference.ts`, so neither `CodeguardClient` nor the shared
 // `api/types.ts` needs to change.
 //
 // Field names are snake_case here rather than the camelCase most console
@@ -11,7 +11,7 @@
 // camel-casing the wrapper around snake_case keys reads worse than being
 // consistent with the file the whole surface exists to write.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { ComposioApiKeyTest } from "./composio";
 import type { AddProviderInput, ProbeResult } from "./inference";
 import { INFERENCE_MANAGED_HIDDEN } from "@/product-scope";
@@ -25,7 +25,7 @@ export type ConfigLayer = "env" | "config.toml" | "manifest" | "default";
  * The layer is the important part. Config resolution is
  * `env ⟵ config.toml ⟵ manifest ⟵ default`, and setup can only write the
  * `config.toml` layer — so on a hosted instance, where the control plane
- * injects `OPENCOMPANY_*`, an edit to an env-owned field would write a file
+ * injects `CODEGUARD_*`, an edit to an env-owned field would write a file
  * that the next boot ignores. `editable` is the host's answer to that, and the
  * UI must render a non-editable field read-only rather than letting an operator
  * submit a change that will be refused.
@@ -220,7 +220,7 @@ export interface InferenceTestResult {
  * to it are separate acts.
  */
 export function testInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   body: { provider: string; key?: string | null; baseUrl?: string | null },
 ): Promise<InferenceTestResult> {
   return client.post<InferenceTestResult>("/api/v1/setup/inference/test", body);
@@ -240,7 +240,7 @@ export function testInference(
  * operator never gave.
  */
 export function probeSetupDraft(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   body: { baseUrl: string; key?: string; kind?: string },
 ): Promise<ProbeResult> {
   return client.post<ProbeResult>("/api/v1/setup/inference/probe", body);
@@ -258,7 +258,7 @@ export function probeSetupDraft(
  * open Connections and find an empty tool belt.
  */
 export function testSetupComposioKey(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   apiKey: string,
 ): Promise<ComposioApiKeyTest> {
   return client.post<ComposioApiKeyTest>("/api/v1/setup/composio/api-key/test", {
@@ -497,7 +497,7 @@ export interface SetupRoster {
  * it and discards it — the apply that persists it is still a single atomic step.
  */
 export function proposeSetupRoster(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   body: {
     industry: string;
     teamHint: string;
@@ -557,13 +557,13 @@ export interface SetupApplied {
 }
 
 /** Read this instance's setup state. */
-export function getSetup(client: OpenCompanyClient): Promise<SetupStatus> {
+export function getSetup(client: CodeguardClient): Promise<SetupStatus> {
   return client.get<SetupStatus>("/api/v1/setup");
 }
 
 /** Apply a completed wizard. All-or-nothing: a refusal writes nothing. */
 export function submitSetup(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   body: SetupInput,
 ): Promise<SetupApplied> {
   return client.post<SetupApplied>("/api/v1/setup", body);

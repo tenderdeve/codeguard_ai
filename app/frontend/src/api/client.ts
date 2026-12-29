@@ -1,4 +1,4 @@
-// A typed, company-agnostic client for the OpenCompany operator API.
+// A typed, company-agnostic client for the Codeguard operator API.
 //
 // The same instance serves both deployment shapes:
 //   - Single-company (prosumer): construct with `company = null`; calls use the
@@ -105,7 +105,7 @@ export const DEFAULT_REQUEST_TIMEOUT_MS = 30_000;
  */
 const BLOCKER_VERDICT_CAPABILITY = "blocker-verdict";
 
-export class OpenCompanyClient {
+export class CodeguardClient {
   readonly baseUrl: string;
   readonly defaultCompany: string | null;
   private readonly token: string | null;
@@ -149,7 +149,7 @@ export class OpenCompanyClient {
     // different origin from its host. Same-origin consoles leave this null and
     // keep the HttpOnly cookie, which nothing here can read. See
     // `SESSION_CARRIER_HEADER` in the host's `users/cookie.rs`.
-    if (this.session) headers["x-opencompany-session"] = this.session;
+    if (this.session) headers["x-codeguard-session"] = this.session;
     return headers;
   }
 
@@ -527,7 +527,7 @@ export class OpenCompanyClient {
       "POST",
       path,
       body,
-      this.carriesOwnSession ? { "x-opencompany-session-carrier": "header" } : undefined,
+      this.carriesOwnSession ? { "x-codeguard-session-carrier": "header" } : undefined,
     );
   }
 
@@ -998,7 +998,7 @@ export class OpenCompanyClient {
    * `credentials: "include"` alone (still set unconditionally inside
    * `BrowserTransport`) only carries a same-origin cookie, and a console
    * authenticated cross-origin holds its session in
-   * `x-opencompany-session`/`authorization` instead.
+   * `x-codeguard-session`/`authorization` instead.
    *
    * Best-effort by design, and allowed to fail silently: if it does not land,
    * the host's lease expires the dot within a few minutes anyway. That is the
@@ -1562,14 +1562,14 @@ export class OpenCompanyClient {
   /**
    * The URL to load as an iframe `src` for one page — a fixed HTML shell the
    * host serves (not agent content) that sets up an import map for `react`,
-   * `react-dom/client`, and `@opencompany/site`, then mounts the page's own
+   * `react-dom/client`, and `@codeguard/site`, then mounts the page's own
    * `bundle.mjs`. Absolute, since the iframe's `src` is resolved against its
    * own (opaque, sandboxed) document rather than the console's.
    *
    * The iframe is a normal navigation and so can only carry the credentials a
    * browser attaches to a same-origin request — the operator's HttpOnly
    * session cookie. It cannot send this client's `authorization` /
-   * `x-opencompany-session` headers, so the shell and its bundle load only
+   * `x-codeguard-session` headers, so the shell and its bundle load only
    * when the console is same-origin with the host (the console's supported
    * deployment); a cross-origin console therefore cannot host pages.
    */

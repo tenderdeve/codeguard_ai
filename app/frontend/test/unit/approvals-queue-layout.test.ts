@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, StandingGrant } from "@/api/types";
 import type { CompanyFeed } from "@/hooks/use-company";
 import { ApprovalsView } from "@/views/ApprovalsView";
@@ -38,7 +38,7 @@ const client = {
   listTeam: async () => [],
   revokeGrant: async () => undefined,
   scopeFor: () => "/api/v1/company",
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 const feed: CompanyFeed = {
   status: {} as CompanyFeed["status"],
@@ -121,7 +121,7 @@ describe("the approvals backlog queue (#1427)", () => {
     const revokingClient = {
       ...client,
       listGrants: async () => (granted ? [GRANT] : []),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(

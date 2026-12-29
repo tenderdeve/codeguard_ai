@@ -1,6 +1,6 @@
 // The per-agent inbox helpers the generated client doesn't cover.
 //
-// The reads themselves live on `OpenCompanyClient` — `listInboxes`,
+// The reads themselves live on `CodeguardClient` — `listInboxes`,
 // `inboxMessages`, `markInboxRead` — against the host's `…/inboxes` routes
 // (REST, camelCase over the wire), backed by the same `InboxStore` the ingest
 // webhook, the IMAP poller, and every outbound send append to. This module adds
@@ -13,7 +13,7 @@
 // (issue #173). There is deliberately no seed and no local fallback: an empty
 // inbox renders as empty, so a backend failure can't be masked by fake data.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { InboxDto } from "./types";
 
 /** The `PUT …/team/{agentId}/inbox` acknowledgement. */
@@ -24,7 +24,7 @@ export interface InboxAck {
 
 /** Give a teammate an inbox, or take it away. Keyed by the roster **agent id**. */
 export function setInboxEnabled(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   agentId: string,
   enabled: boolean,

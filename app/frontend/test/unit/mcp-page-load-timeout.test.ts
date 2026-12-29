@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_REQUEST_TIMEOUT_MS, OpenCompanyClient } from "@/api/client";
+import { DEFAULT_REQUEST_TIMEOUT_MS, CodeguardClient } from "@/api/client";
 import type {
   StreamHandlers,
   Transport,
@@ -40,8 +40,8 @@ class StallingTransport implements Transport {
   }
 }
 
-function stalledClient(): OpenCompanyClient {
-  return new OpenCompanyClient(
+function stalledClient(): CodeguardClient {
+  return new CodeguardClient(
     { baseUrl: "https://host.test", company: "acme", operatorToken: null, sessionHeader: null },
     new StallingTransport(),
   );

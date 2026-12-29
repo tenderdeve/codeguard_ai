@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * The screen a `none`-mode host puts in front of somebody who arrived from
@@ -25,7 +25,7 @@ import type { OpenCompanyClient } from "@/api/client";
  * draw a form whose every field is refused.
  *
  * The absence of the address field is the assertion that matters. The desktop
- * used to hand this view a synthetic `operator@opencompany.local` to prefill,
+ * used to hand this view a synthetic `operator@codeguard.local` to prefill,
  * and the whole channel that carried it is gone; a form reappearing here would
  * be offering a credential that cannot exist.
  */
@@ -46,7 +46,7 @@ afterEach(() => {
 });
 
 /** A host that answers `/auth/config` the way a desktop install does. */
-function noSignInClient(): OpenCompanyClient {
+function noSignInClient(): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: vi.fn().mockImplementation(async (path: string) => {
@@ -57,7 +57,7 @@ function noSignInClient(): OpenCompanyClient {
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 it("offers no way in, and no address to try it with", async () => {

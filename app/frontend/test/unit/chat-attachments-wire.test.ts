@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { uploadChatAttachment } from "@/api/chat";
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 
 /**
  * Issue #1682: the chat-attachment wire contract — what the send path puts on
@@ -31,7 +31,7 @@ function recordingClient() {
     },
     subscribe: () => () => {},
   };
-  const client = new OpenCompanyClient(
+  const client = new CodeguardClient(
     { baseUrl: "", company: "acme", operatorToken: "t0ken", sessionHeader: null },
     transport as never,
   );
@@ -71,7 +71,7 @@ describe("uploadChatAttachment", () => {
         );
       }),
     );
-    const client = new OpenCompanyClient({
+    const client = new CodeguardClient({
       baseUrl: "",
       company: "acme",
       operatorToken: "t0ken",

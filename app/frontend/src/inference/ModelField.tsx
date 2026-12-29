@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ChevronDown } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listProviderModels } from "@/api/inference";
 import type { ProviderCatalog } from "@/api/inference";
 import { Button } from "@/components/ui/button";
@@ -108,7 +108,7 @@ export function ModelField({
   freeTextOnly,
   catalogError,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The provider whose catalog to read live, or `null` when `models` is given or none is chosen yet. */
   slug: string | null;

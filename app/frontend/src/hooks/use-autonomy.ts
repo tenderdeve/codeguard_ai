@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getPolicy, isPolicyStatus, type PolicyStatus } from "@/api/policy";
 import { startVisiblePolling } from "@/lib/visible-poll";
 
@@ -22,7 +22,7 @@ const POLL_MS = 30000;
 
 /** One mounted {@link useAutonomy}, with the scope it is reading. */
 interface Reader {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Take a policy the host has just returned, in place of the next poll. */
   accept: (next: PolicyStatus) => void;
@@ -45,7 +45,7 @@ interface Reader {
  * documents as a real answer, and which the pill renders as nothing at all.
  */
 interface Snapshot {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   policy: PolicyStatus;
 }
@@ -80,7 +80,7 @@ const readers = new Set<Reader>();
  * same company id.
  */
 export function applyAutonomy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   next: PolicyStatus,
 ): void {
@@ -106,7 +106,7 @@ export function applyAutonomy(
  * the console override where one is set, the manifest everywhere else.
  */
 export function useAutonomy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): PolicyStatus | null {
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);

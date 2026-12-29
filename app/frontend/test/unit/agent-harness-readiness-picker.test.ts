@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto, HarnessDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -90,7 +90,7 @@ function uninstallBridge(): void {
   delete (window as unknown as { __TAURI__?: unknown }).__TAURI__;
 }
 
-function client(harnesses: HarnessDto[] = HARNESSES): OpenCompanyClient {
+function client(harnesses: HarnessDto[] = HARNESSES): CodeguardClient {
   return {
     getAgent: vi.fn(async () => detail()),
     listTeam: vi.fn(async () => []),
@@ -99,10 +99,10 @@ function client(harnesses: HarnessDto[] = HARNESSES): OpenCompanyClient {
     updateAgent: vi.fn(),
     put: vi.fn(),
     scopeFor: () => "/api/v1/company",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
-async function mount(c: OpenCompanyClient) {
+async function mount(c: CodeguardClient) {
   // Harness & model lives on the Model tab, and the tab rides the hash.
   window.location.hash = "#/team/researcher?tab=model";
   await act(async () => {
@@ -114,7 +114,7 @@ async function mount(c: OpenCompanyClient) {
   await act(async () => {});
 }
 
-async function openEditor(c: OpenCompanyClient) {
+async function openEditor(c: CodeguardClient) {
   await mount(c);
   const pencil = container.querySelector('[data-testid="agent-harness-edit"]') as HTMLElement | null;
   if (!pencil) throw new Error(`no harness edit affordance; saw: ${container.innerHTML}`);

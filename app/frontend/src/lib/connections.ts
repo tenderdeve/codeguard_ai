@@ -23,7 +23,7 @@
 //    It is reported as `credentialSource: "static"`, but no agent can use it.
 //
 // Until #599 every tile hard-routed to native. On a hosted tenant no
-// `OPENCOMPANY_OAUTH_*` variable is injected, so all eleven Connect buttons
+// `CODEGUARD_OAUTH_*` variable is injected, so all eleven Connect buttons
 // 400'd with "provider is not enabled on this host" — a grid of buttons that
 // could never succeed. [`connectRoute`] is now the single place that decides,
 // and it can answer "neither", so a button that cannot work is never rendered.
@@ -367,7 +367,7 @@ export type ConnectRoute =
  * Precedence, and why:
  *
  * 1. **Composio, when it can authorize this toolkit.** The hosted path, the only
- *    one on a tenant — which is injected no `OPENCOMPANY_OAUTH_*` variable at
+ *    one on a tenant — which is injected no `CODEGUARD_OAUTH_*` variable at
  *    all — and now the only one this console offers anywhere. It is also the
  *    only one that makes a connection a *capability*: `src/harness/composio.rs`
  *    turns it into tools the agents receive.

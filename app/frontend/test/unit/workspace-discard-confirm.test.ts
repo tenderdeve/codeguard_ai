@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
 
@@ -51,11 +51,11 @@ const SCRATCHPAD = JSON.stringify([
   },
 ]);
 
-function client(): OpenCompanyClient {
+function client(): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi.fn().mockResolvedValue([]),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -189,7 +189,7 @@ describe("declining the offer is not the same as destroying it (issue #1472)", (
  */
 describe("the rescued-text Discard asks before it destroys (issue #1472)", () => {
   /** A host whose tree empties once `gone` flips — the deletion the frame reports. */
-  function vanishingClient(gone: { now: boolean }): OpenCompanyClient {
+  function vanishingClient(gone: { now: boolean }): CodeguardClient {
     return {
       scopeFor: () => "/api/v1/company/acme",
       get: vi.fn(async (path: string) => {
@@ -207,7 +207,7 @@ describe("the rescued-text Discard asks before it destroys (issue #1472)", () =>
         }
         return [];
       }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   async function rescueBanner() {

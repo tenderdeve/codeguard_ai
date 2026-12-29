@@ -18,7 +18,7 @@
 import { useEffect, useState } from "react";
 
 import { previewCron, type CronPreview } from "@/api/workflows";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /** How long the author must pause before a preview is fetched.
  *
@@ -36,7 +36,7 @@ const PREVIEW_DEBOUNCE_MS = 350;
  * into an error message on a field the author is still filling in.
  */
 function useCronPreview(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   expr: string,
   enabled: boolean,
@@ -133,7 +133,7 @@ export function CronPreviewLine({
   schedule,
   suppressError = false,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   schedule: string;
   suppressError?: boolean;

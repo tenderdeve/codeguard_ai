@@ -1,4 +1,4 @@
-// `@opencompany/site` — the small, curated set of the console's own site
+// `@codeguard/site` — the small, curated set of the console's own site
 // components an agent-authored dashboard page builds with, plus the
 // postMessage `client` it reaches live company data through. See
 // docs/spec/runtime/pages.md and the plan's §3/§6.

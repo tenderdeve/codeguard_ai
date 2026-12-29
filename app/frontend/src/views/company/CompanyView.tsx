@@ -40,7 +40,7 @@
 // own screen. See `docs/spec/runtime/ledgers-console-ia.md`'s Rule 2 and
 // `LedgersView.MANAGE_SEGMENT`.
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { OrgChartView } from "@/views/company/OrgChartView";
 import { CommsView } from "@/views/comms/CommsView";
 import type { CommsObservation } from "@/views/comms/model";
@@ -79,7 +79,7 @@ export const AGENTS_SEGMENT = "agents";
 export const COMMS_SEGMENT = "comms";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The hash's second segment: nothing, {@link DESKS_SEGMENT}, or a desk id.

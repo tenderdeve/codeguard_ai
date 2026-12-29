@@ -19,7 +19,7 @@ import { useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { updateSkill, type RegistrySkill, type Skill } from "@/api/skills";
 import { Button } from "@/components/ui/button";
 import {
@@ -50,7 +50,7 @@ export function UpdateSkillDialog({
   onOpenChange,
   onUpdated,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The row under review, or `null` when the dialog is closed. */
   skill: Skill | null;

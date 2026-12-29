@@ -27,7 +27,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   workflowRunOutput,
   type WorkflowRunOutcome,
@@ -58,7 +58,7 @@ export function RunTraceSheet({
   workflowName,
   onClose,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   run: WorkflowRunOutcome | null;
   workflowName: string;

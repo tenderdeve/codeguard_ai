@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph, WorkflowSummary } from "@/api/workflows";
 
 /**
@@ -99,7 +99,7 @@ function graphFor(id: string): WorkflowGraph {
  */
 function makeClient(
   listFor: () => Promise<WorkflowSummary[]>,
-): { client: OpenCompanyClient; graphGets: string[] } {
+): { client: CodeguardClient; graphGets: string[] } {
   const graphGets: string[] = [];
   const client = {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
@@ -122,7 +122,7 @@ function makeClient(
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, graphGets };
 }
 

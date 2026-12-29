@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { HostingView } from "@/views/HostingView";
 
 /**
@@ -36,7 +36,7 @@ const HOSTING_OK = {
  * control, and a client that rejected every `GET` alike would leave every test
  * here asserting a non-admin's view by accident. `role` makes that explicit.
  */
-function clientWith(answer: unknown, role: "admin" | "member" = "admin"): OpenCompanyClient {
+function clientWith(answer: unknown, role: "admin" | "member" = "admin"): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) =>
@@ -45,13 +45,13 @@ function clientWith(answer: unknown, role: "admin" | "member" = "admin"): OpenCo
         : answer instanceof Error
           ? Promise.reject(answer)
           : Promise.resolve(answer ?? HOSTING_OK),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(HostingView, { client, company: "acme" }));
   });

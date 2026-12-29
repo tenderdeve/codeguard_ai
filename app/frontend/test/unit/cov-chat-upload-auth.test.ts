@@ -7,7 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AttachmentDto } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { RoomView } from "@/views/RoomView";
 
@@ -27,7 +27,7 @@ const REFERENCE: AttachmentDto = { nodeId: "n1", name: "diagram.png", mime: "ima
 const DESK_DTO = { id: "main", name: "main", description: "The main channel", members: [] as string[] };
 const MEMBER_DTO = { id: "m1", name: "Ada", role: "engineer" };
 
-function clientAs(role: "admin" | "member"): OpenCompanyClient {
+function clientAs(role: "admin" | "member"): CodeguardClient {
   const named: Record<string, unknown> = {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) => {
@@ -42,7 +42,7 @@ function clientAs(role: "admin" | "member"): OpenCompanyClient {
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -73,7 +73,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function tree(client: OpenCompanyClient): ReactNode {
+function tree(client: CodeguardClient): ReactNode {
   const view = createElement(RoomView, {
     client,
     company: "acme",
@@ -97,7 +97,7 @@ async function flush() {
   });
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(tree(client));
   });

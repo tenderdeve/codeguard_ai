@@ -1,9 +1,9 @@
 // Company-agnostic runtime configuration.
 //
-// The console works against ANY OpenCompany host and ANY company. Resolution
+// The console works against ANY Codeguard host and ANY company. Resolution
 // order (first match wins), so the same build drops in anywhere:
 //   1. URL query params: ?api=<url>&company=<id>&token=<t>&hub
-//   2. window.OPENCOMPANY_CONFIG (injected in index.html for static hosting)
+//   2. window.CODEGUARD_CONFIG (injected in index.html for static hosting)
 //   3. Vite build-time env: VITE_OC_API / VITE_OC_COMPANY / VITE_OC_TOKEN /
 //      VITE_OC_HUB
 //   4. Defaults: same-origin API, single-company mode (no id), not a hub
@@ -13,7 +13,7 @@
 // build (see `hub`) resolves no bootstrap connection at all.
 
 export interface ConsoleConfig {
-  /** Base URL of the OpenCompany host. Empty string means same-origin. */
+  /** Base URL of the Codeguard host. Empty string means same-origin. */
   baseUrl: string;
   /**
    * The company id to operate. `null` selects single-company mode, which uses
@@ -29,7 +29,7 @@ export interface ConsoleConfig {
    */
   operatorToken: string | null;
   /**
-   * A ready-made `x-opencompany-session` value, when this client carries its
+   * A ready-made `x-codeguard-session` value, when this client carries its
    * own session instead of relying on a cookie.
    *
    * Never resolved from the environment or the URL — only supplied per
@@ -58,7 +58,7 @@ export interface ConsoleConfig {
 
 declare global {
   interface Window {
-    OPENCOMPANY_CONFIG?: Partial<ConsoleConfig> & {
+    CODEGUARD_CONFIG?: Partial<ConsoleConfig> & {
       /** Enables the browser-only OpenPanel loader when explicitly true. */
       analytics?: boolean;
       /** The host-configured OpenPanel collector endpoint. */
@@ -112,7 +112,7 @@ function isTruthy(value: string): boolean {
 export function resolveConfig(): ConsoleConfig {
   const merged: Partial<ConsoleConfig> = {
     ...fromEnv(),
-    ...(window.OPENCOMPANY_CONFIG ?? {}),
+    ...(window.CODEGUARD_CONFIG ?? {}),
     ...fromQuery(),
   };
   // Normalize a trailing slash off the base URL.
@@ -122,7 +122,7 @@ export function resolveConfig(): ConsoleConfig {
     // `|| null`, not `?? null` — an empty `?company=` (how
     // `retargetCompanyUrlParam` clears an explicit-company connection's
     // abandon-path override, since removing the param outright would let a
-    // lower-priority `window.OPENCOMPANY_CONFIG`/`VITE_OC_COMPANY` company
+    // lower-priority `window.CODEGUARD_CONFIG`/`VITE_OC_COMPANY` company
     // show back through) must resolve to the same `null` a persisted
     // profile's cleared `defaultCompany` does. `profileStore.findProfile`
     // matches on strict `(baseUrl, defaultCompany)` equality, so an

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { IrreversibleEffect, Task } from "@/api/tasks";
 
 /**
@@ -58,14 +58,14 @@ function fakeClient(patchImpl: () => Promise<Task>) {
       throw new Error("the control bar must not read on mount");
     },
     patch,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, patch };
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(client: OpenCompanyClient, onChanged = vi.fn()) {
+async function render(client: CodeguardClient, onChanged = vi.fn()) {
   await act(async () => {
     root.render(
       createElement(ControlBar, {

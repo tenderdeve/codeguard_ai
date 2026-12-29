@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -36,7 +36,7 @@ function detail(): AgentDetailDto {
 function clientWith(opts: {
   getAgent: () => Promise<AgentDetailDto>;
   listTeam?: () => Promise<{ id: string }[]>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     getAgent: vi.fn(opts.getAgent),
     listTeam: vi.fn(opts.listTeam ?? (() => Promise.resolve([]))),
@@ -44,13 +44,13 @@ function clientWith(opts: {
     get: vi.fn(() => Promise.resolve({ role: "member" })),
     listHarnesses: vi.fn(() => Promise.resolve([])),
     scopeFor: () => "",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, agentId = "jamie") {
+async function show(client: CodeguardClient, agentId = "jamie") {
   await act(async () => {
     root.render(
       createElement(AgentDetailView, { client, company: null, agentId, onBack: () => {} }),

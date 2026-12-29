@@ -7,7 +7,7 @@ import {
   saveBilling,
   type BillingStatus,
 } from "@/api/billing";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import {
   AlertDialog,
@@ -24,7 +24,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   status: BillingStatus;
   /** Hands the fresh status back so the panel's verdict updates in place. */
@@ -166,7 +166,7 @@ export function ChargebeeForm({ client, company, status, onStatus }: Props) {
           // operator to configure a webhook that silently never arrives.
           <p className="text-xs text-muted-foreground" data-testid="billing-no-webhook-url">
             This host has no public URL, so Chargebee cannot reach it. Set{" "}
-            <code>OPENCOMPANY_PUBLIC_URL</code> to an https address to get a webhook URL.
+            <code>CODEGUARD_PUBLIC_URL</code> to an https address to get a webhook URL.
           </p>
         )}
         <Input

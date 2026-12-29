@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
@@ -96,7 +96,7 @@ async function openMoveDialog(patch: ReturnType<typeof vi.fn>) {
       createElement(ConnectionScopeProvider, {
         scope: { connection: "c1", company: "acme" },
         children: createElement(WorkspaceView, {
-          client: client as unknown as OpenCompanyClient,
+          client: client as unknown as CodeguardClient,
           company: "acme",
         }),
       }),

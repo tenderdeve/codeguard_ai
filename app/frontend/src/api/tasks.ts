@@ -2,7 +2,7 @@
 // through the host's `…/tasks` routes (REST, camelCase over the wire). Replaces
 // the client-side illustrative data the console shipped before it had one.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { ArtifactKind } from "./artifacts";
 import type { RunSummary } from "./runs";
 import type { TurnStepFailure } from "./types";
@@ -217,7 +217,7 @@ export type TaskDeliverable = "once" | "workflow";
  * is message-scoped, and the host draws the same line (`MessageIntent` beside
  * `TaskDeliverable` in `src/ports/types.rs`).
  *
- * Sent only when it is not the default — see `OpenCompanyClient.chat`.
+ * Sent only when it is not the default — see `CodeguardClient.chat`.
  */
 export type MessageIntent = "chat" | TaskDeliverable;
 
@@ -421,7 +421,7 @@ export interface PatchTask {
 }
 
 export function listTasks(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<Task[]> {
   return client.get<Task[]>(`${client.scopeFor(company)}/tasks`);
@@ -757,7 +757,7 @@ export interface TaskDetail {
  * so a long one is not re-sent whole every 4s.
  */
 export function getTaskDetail(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   discussionBefore?: number,
@@ -783,7 +783,7 @@ export function getTaskDetail(
  * work. Dispatching stays the board's column drag.
  */
 export function postTaskDiscussion(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   text: string,
@@ -808,7 +808,7 @@ export function postTaskDiscussion(
  * on this card is a `404`; withdrawing twice is a no-op success.
  */
 export function redactTaskDiscussion(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   seq: number,
@@ -826,7 +826,7 @@ export function redactTaskDiscussion(
  * same document — under the same name — reaches a `curl -OJ` or a scheduled job.
  */
 export function exportTaskRecord(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<{ text: string; filename?: string }> {
@@ -836,7 +836,7 @@ export function exportTaskRecord(
 }
 
 export function createTask(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: CreateTask,
 ): Promise<Task> {
@@ -844,7 +844,7 @@ export function createTask(
 }
 
 export function patchTask(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   body: PatchTask,
@@ -856,7 +856,7 @@ export function patchTask(
 }
 
 export function deleteTask(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<void> {
@@ -874,7 +874,7 @@ export function deleteTask(
  * rejects with a 400 and leaves the card In Review with its proposal intact.
  */
 export function applyWorkflowProposal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<Task> {
@@ -890,7 +890,7 @@ export function applyWorkflowProposal(
  * dragging it back into In Progress builds again. Returns the updated card.
  */
 export function rejectWorkflowProposal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<Task> {
@@ -990,7 +990,7 @@ export interface SteerInput {
 
 /** The runs currently in flight for a company, steerable from company chat. */
 export function listInflight(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InflightRun[]> {
   return client.get<InflightRun[]>(
@@ -1004,7 +1004,7 @@ export function listInflight(
  * 202 with no body; callers should refetch {@link listInflight} afterwards.
  */
 export function steerTask(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   key: string,
   body: SteerInput,

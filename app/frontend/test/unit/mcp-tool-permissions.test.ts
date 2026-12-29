@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type McpServer, type McpSource } from "@/api/types";
 import type { ToolPolicyDocument, ToolPolicyRow } from "@/api/mcp-tool-policy";
 
@@ -95,7 +95,7 @@ describe("which routes a row's permissions live behind", () => {
   });
 });
 
-const client = {} as unknown as OpenCompanyClient;
+const client = {} as unknown as CodeguardClient;
 
 let container: HTMLDivElement;
 let root: Root;

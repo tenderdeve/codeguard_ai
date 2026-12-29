@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { handleEvent, type CompanyStreamEvent } from "@/hooks/use-events";
 import { ROSTER_REFETCH_DELAY_MS, RoomView } from "@/views/RoomView";
@@ -56,7 +56,7 @@ describe("roster frames reach onRosterChanged", () => {
 describe("RoomView re-reads desks and roster when rosterRevision moves", () => {
   let container: HTMLDivElement;
   let root: Root;
-  let client: OpenCompanyClient;
+  let client: CodeguardClient;
   let listDesks: ReturnType<typeof vi.fn>;
   let listTeam: ReturnType<typeof vi.fn>;
 
@@ -88,7 +88,7 @@ describe("RoomView re-reads desks and roster when rosterRevision moves", () => {
       chat: vi.fn(),
       reactToMessage: vi.fn(),
       getBudgetPause: vi.fn(async () => null),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     vi.useFakeTimers();
   });
 

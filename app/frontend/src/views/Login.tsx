@@ -26,7 +26,7 @@ import { generatePassword, passwordProblem } from "@/lib/generate-password";
 import { resendLabel, secondsUntilResend } from "@/views/login/resend";
 import { ssoTokenFromHash } from "@/views/login/sso";
 import { arrivedViaSetupHandoff, SETUP_HANDOFF_FRAGMENT } from "@/setup/state";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ import { NewPasswordField } from "@/components/new-password-field";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Why they landed here, when it was not simply "not signed in yet".
@@ -135,7 +135,7 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
    */
   const [authConfig, setAuthConfig] = useState<AuthConfig>(ASSUMED_CONFIG);
   // Always blank. The desktop used to prefill a synthetic
-  // `operator@opencompany.local` here, because a packaged install admitted that
+  // `operator@codeguard.local` here, because a packaged install admitted that
   // one address and mailed nothing, so a blank field asked a person to guess a
   // credential they had never seen (#632). The desktop now runs `none` mode and
   // has no address at all, and it was the only caller that ever knew one — so

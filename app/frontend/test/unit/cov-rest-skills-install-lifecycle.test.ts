@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { RegistrySkill, Skill } from "@/api/skills";
 import { SkillsView } from "@/views/SkillsView";
 
@@ -30,7 +30,7 @@ const REGISTRY: RegistrySkill = {
   name: "Standup writer",
   description: "Drafts a standup update.",
   category: "productivity",
-  publisher: "opencompany",
+  publisher: "codeguard",
 };
 
 const INSTALLED: Skill = {
@@ -47,7 +47,7 @@ function clientAs(opts: {
   role?: "admin" | "member";
   install?: () => Promise<Skill>;
   uninstall?: () => Promise<void>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   const install = opts.install ?? (() => Promise.resolve(INSTALLED));
   const uninstall = opts.uninstall ?? (() => Promise.resolve());
   const role = opts.role ?? "admin";
@@ -64,7 +64,7 @@ function clientAs(opts: {
       if (path.endsWith("/uninstall")) return uninstall();
       return install();
     }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { DEFAULT_REQUEST_TIMEOUT_MS, OpenCompanyClient } from "@/api/client";
+import { DEFAULT_REQUEST_TIMEOUT_MS, CodeguardClient } from "@/api/client";
 import type {
   StreamHandlers,
   Transport,
@@ -56,8 +56,8 @@ class StubTransport implements Transport {
 /** A transport that accepts the connection and never answers. */
 const NEVER = () => new Promise<Partial<TransportResponse>>(() => {});
 
-function clientOn(transport: Transport): OpenCompanyClient {
-  return new OpenCompanyClient(
+function clientOn(transport: Transport): CodeguardClient {
+  return new CodeguardClient(
     { baseUrl: "https://host.test", company: null, operatorToken: null, sessionHeader: null },
     transport,
   );

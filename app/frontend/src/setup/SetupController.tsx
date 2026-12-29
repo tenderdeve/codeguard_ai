@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { useLocalScope } from "@/connections/ConnectionContext";
 import type { LocalScope } from "@/connections/types";
@@ -60,7 +60,7 @@ const MODEL_SETTINGS_LEGACY = "#/settings/inference";
  * The `catch` around that call already treats any rejection as "cannot tell
  * a fresh company from a staffed one, offer nothing" and settles `checked`
  * regardless — the one thing it cannot handle is a promise that never
- * settles at all. `client.listTeam` goes through `OpenCompanyClient`, whose
+ * settles at all. `client.listTeam` goes through `CodeguardClient`, whose
  * request path has no timeout of its own (`api/transport/browser.ts` calls
  * bare `fetch`, no `AbortSignal`), so a stalled proxy or a backend that
  * accepts the connection and never answers leaves `roster = await
@@ -106,7 +106,7 @@ const SETUP_ROSTER_TIMEOUT_MS = 20000;
  * would risk masking a real backend fault as one more timeout.
  */
 async function readRoster(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<TeamMemberDto[]> {
   try {
@@ -193,7 +193,7 @@ export function SetupController({
   onCompleted,
   onRouteDismiss,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Opened by hand from the Team page's prompt, regardless of the skip flag. */
   force?: boolean;

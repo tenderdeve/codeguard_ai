@@ -11,9 +11,9 @@
 // `PUT .../composio/token`, stored in the host's secret store, never returned. The
 // read shape carries only `credentialSource` plus non-secret routing (backend URL,
 // toolkit allowlist). Standalone functions over the shared client (mirrors
-// `api/inference.ts`), so no change to `OpenCompanyClient` is needed.
+// `api/inference.ts`), so no change to `CodeguardClient` is needed.
 
-import type { OpenCompanyClient, RequestOptions } from "./client";
+import type { CodeguardClient, RequestOptions } from "./client";
 import type { UsedBy } from "./types";
 
 /**
@@ -379,7 +379,7 @@ export const CATALOG_READ_TIMEOUT_MS = 15_000;
  * it wants a bound of its own and a way to drop a superseded read.
  */
 export function getComposioStatus(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   options?: RequestOptions,
 ): Promise<ComposioStatus> {
@@ -400,7 +400,7 @@ export function getComposioStatus(
  * guarded, so `confirmInUse` matters only on an empty `token`.
  */
 export function setComposioToken(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   token: string,
   confirmInUse = false,
@@ -437,7 +437,7 @@ export function setComposioToken(
  * route is never guarded — see `src/server/ops/composio.rs::set_api_key`.
  */
 export function setComposioApiKey(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   apiKey: string,
   /**
@@ -481,7 +481,7 @@ export function setComposioApiKey(
  * instead of offering one that can only fail.
  */
 export function testComposioApiKey(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<ComposioApiKeyTest> {
   return client.post<ComposioApiKeyTest>(
@@ -498,7 +498,7 @@ export function testComposioApiKey(
  * the feature is not in the build, or no per-tenant token is configured yet.
  */
 export function startComposioAuthorize(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   toolkit: string,
 ): Promise<ComposioAuthorize> {
@@ -517,7 +517,7 @@ export function startComposioAuthorize(
  * the feature is not in the build, or no per-tenant token is configured yet.
  */
 export function listComposioConnections(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<ComposioConnection[]> {
   return client.get<ComposioConnection[]>(
@@ -554,7 +554,7 @@ export interface ComposioDefaultMutation {
  * when Composio is not in the build.
  */
 export function disconnectComposioConnection(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   connectionId: string,
 ): Promise<ComposioDisconnect> {
@@ -572,7 +572,7 @@ export function disconnectComposioConnection(
  * caller to repeat it would only let the two disagree.
  */
 export function setComposioDefaultAccount(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   connectionId: string,
 ): Promise<ComposioDefaultMutation> {
@@ -588,7 +588,7 @@ export function setComposioDefaultAccount(
  * account is gone or the backend is unreachable.
  */
 export function clearComposioDefaultAccount(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   connectionId: string,
 ): Promise<ComposioDefaultMutation> {
@@ -614,7 +614,7 @@ export function clearComposioDefaultAccount(
  * different, non-empty key of its own — both before any write.
  */
 export function copyAccountKeyToComposio(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<ComposioMutation> {
   return client.post<ComposioMutation>(

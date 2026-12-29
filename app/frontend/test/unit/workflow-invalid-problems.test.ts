@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type {
   StreamHandlers,
   Transport,
@@ -52,7 +52,7 @@ class StubTransport implements Transport {
 
 /** The `ApiError` a refused call threw, typed so assertions need no casts. */
 async function refusal(body: unknown, status = 400): Promise<ApiError> {
-  const client = new OpenCompanyClient(
+  const client = new CodeguardClient(
     { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
     new StubTransport({ status, text: JSON.stringify(body) }),
   );

@@ -21,7 +21,7 @@ import { EpisodeGroup } from "@/views/room/EpisodeGroup";
 import { DeskRoutingPanel } from "@/views/company/routing/DeskRoutingPanel";
 import { CommsGraphView } from "@/views/comms/CommsGraphView";
 import { applyObservations, structuralGraph } from "@/views/comms/model";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskRoutingDto } from "@/api/types";
 import { MessageRow } from "@/views/room/MessageRow";
 import { buildTimeline, buildTimelineItems, type Channel, type TimelineItem } from "@/views/room/model";
@@ -1420,7 +1420,7 @@ const FIXTURE_ROUTING_CLIENT = {
   getDeskRouting: () => Promise.resolve(FIXTURE_ROUTING),
   putDeskRouting: () => Promise.resolve(FIXTURE_ROUTING),
   resetDeskRouting: () => Promise.resolve(FIXTURE_ROUTING),
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 /**
  * A small company's wiring: declared reach, plus what has actually happened.

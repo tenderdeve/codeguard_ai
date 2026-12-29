@@ -13,7 +13,7 @@ import {
   updateSearchProvider,
   type SearchStatus,
 } from "@/api/search";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { UsedBy } from "@/api/types";
 import { AdminOnlyNotice } from "@/components/admin-only-notice";
 import { PageHeader } from "@/components/page-header";
@@ -55,7 +55,7 @@ import type {
 } from "@/search-providers/types";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

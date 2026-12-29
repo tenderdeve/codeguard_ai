@@ -4,7 +4,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PolicyStatus } from "@/api/policy";
 import { useAutonomy } from "@/hooks/use-autonomy";
 
@@ -110,18 +110,18 @@ describe("a policy written on the settings page", () => {
           path.endsWith("/policy") ? policy(before) : { slugs: [], unwired: [] },
         put,
         del: vi.fn(async () => policy(before)),
-      } as unknown as OpenCompanyClient,
+      } as unknown as CodeguardClient,
     };
   }
 
   /** The settings card and a title-row reader, in the same scope, as the shell mounts them. */
-  function Both({ api, seen }: { api: OpenCompanyClient; seen: string[] }): ReactNode {
+  function Both({ api, seen }: { api: CodeguardClient; seen: string[] }): ReactNode {
     const status = useAutonomy(api, "acme");
     seen.push(status?.mode ?? "unknown");
     return createElement(PolicySettings, { client: api, company: "acme", canManage: true });
   }
 
-  async function mount(api: OpenCompanyClient, seen: string[]) {
+  async function mount(api: CodeguardClient, seen: string[]) {
     await act(async () => {
       root.render(createElement(Both, { api, seen }));
       await Promise.resolve();
@@ -195,7 +195,7 @@ describe("a policy written on the settings page", () => {
           path.endsWith("/policy") ? policy("auto") : { slugs: [], unwired: [] },
         put,
         del: vi.fn(),
-      } as unknown as OpenCompanyClient;
+      } as unknown as CodeguardClient;
       const seen: string[] = [];
       await mount(client, seen);
 
@@ -230,7 +230,7 @@ describe("a company switch", () => {
     company,
     seen,
   }: {
-    api: OpenCompanyClient;
+    api: CodeguardClient;
     company: string;
     seen: Array<[string, string | null]>;
   }): ReactNode {
@@ -249,7 +249,7 @@ describe("a company switch", () => {
         path.startsWith("/api/v1/company/acme") ? policy("full") : policy("readonly"),
       put: vi.fn(),
       del: vi.fn(),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     const seen: Array<[string, string | null]> = [];
     await act(async () => {

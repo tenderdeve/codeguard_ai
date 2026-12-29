@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { callsForProvider } from "@/lib/connection-detail";
 
 /** The window the usage figure covers. Matches the Usage view's own default. */
@@ -23,7 +23,7 @@ export interface Usage {
  * another's name.
  */
 export function useConnectionUsage(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   usageKey: string | null,
 ): Usage {

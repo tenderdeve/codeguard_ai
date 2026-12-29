@@ -4,30 +4,30 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { usePresence } from "@/hooks/use-presence";
 import { PRESENCE_HEARTBEAT_MS } from "@/lib/awareness";
 
-function fakeClient(over: Partial<OpenCompanyClient> = {}): OpenCompanyClient {
+function fakeClient(over: Partial<CodeguardClient> = {}): CodeguardClient {
   return {
     presence: vi.fn(async () => ({ people: [] })),
     announcePresence: vi.fn(async () => undefined),
     disconnectPresenceBeacon: vi.fn(),
     ...over,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 let lastState: ReturnType<typeof usePresence> | null;
 
-function Probe({ client }: { client: OpenCompanyClient }) {
+function Probe({ client }: { client: CodeguardClient }) {
   lastState = usePresence(client, "acme");
   return null;
 }
 
-function mount(client: OpenCompanyClient) {
+function mount(client: CodeguardClient) {
   return act(async () => {
     root.render(createElement(Probe, { client }));
   });

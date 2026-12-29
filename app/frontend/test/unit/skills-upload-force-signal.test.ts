@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SkillUploadRow } from "@/api/skills";
 import { UploadSkillDialog } from "@/views/skills/UploadSkillDialog";
 
@@ -24,15 +24,15 @@ import { UploadSkillDialog } from "@/views/skills/UploadSkillDialog";
 let container: HTMLDivElement;
 let root: Root;
 
-function clientReturning(row: Omit<SkillUploadRow, "file">): OpenCompanyClient {
+function clientReturning(row: Omit<SkillUploadRow, "file">): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     postForm: () => Promise.resolve({ results: [{ file: "probe.md", ...row }] }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** Renders the dialog with `open` as given, leaving its own handler inert. */
-async function render(client: OpenCompanyClient, open: boolean) {
+async function render(client: CodeguardClient, open: boolean) {
   await act(async () => {
     root.render(
       createElement(UploadSkillDialog, {
@@ -47,7 +47,7 @@ async function render(client: OpenCompanyClient, open: boolean) {
 }
 
 /** Renders the dialog, drops one file in, and sends it. */
-async function uploadOne(client: OpenCompanyClient) {
+async function uploadOne(client: CodeguardClient) {
   await render(client, true);
 
   const input = document.querySelector('input[type="file"]') as HTMLInputElement;

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CompanyFeed } from "@/hooks/use-company";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import { LifecycleControls } from "@/views/SettingsView";
 
@@ -75,11 +75,11 @@ function feedWith(lifecycle: string): CompanyFeed {
 }
 
 /** A client whose lifecycle call never resolves, so a click leaves it `busy`. */
-function clientWith(platform: boolean, hang = false): OpenCompanyClient {
+function clientWith(platform: boolean, hang = false): CodeguardClient {
   return {
     carriesPlatformBearer: platform,
     lifecycle: () => (hang ? new Promise<CompanyStatus>(() => {}) : Promise.resolve(statusWith("paused"))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -104,7 +104,7 @@ function resetButton(): HTMLButtonElement | undefined {
   );
 }
 
-async function render(client: OpenCompanyClient, lifecycle: string, onReset?: () => void) {
+async function render(client: CodeguardClient, lifecycle: string, onReset?: () => void) {
   await act(async () => {
     root.render(
       createElement(LifecycleControls, {

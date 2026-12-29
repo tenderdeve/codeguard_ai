@@ -18,7 +18,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import {
   fetchRecentRuns,
@@ -47,7 +47,7 @@ const LIVE_POLL_MS = 4_000;
 const IDLE_POLL_MS = 30_000;
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /** The active company, or `null` while the shell is between them. */
   company: string | null;
   /** The run named by the address, or `null` on the index. */

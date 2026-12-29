@@ -25,7 +25,7 @@
 import { useEffect, useState } from "react";
 import { ArrowLeft, Sparkles } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Skill, SkillAgentScope } from "@/api/skills";
 import type { TeamMemberDto } from "@/api/types";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -76,7 +76,7 @@ export function SkillPage({
   onClose,
   onSaved,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The skill on screen, or `null` when nothing is open. */
   skill: Skill | null;

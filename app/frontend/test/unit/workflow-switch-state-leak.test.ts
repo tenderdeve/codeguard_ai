@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type {
   WorkflowFixFromRun,
@@ -165,7 +165,7 @@ function makeClient(script: {
   listFailsFor?: string[];
   /** Hold one company's list read open, so a test can look at the gap it leaves. */
   holdList?: { company: string; gate: Promise<null> };
-}): OpenCompanyClient {
+}): CodeguardClient {
   let listReads = 0;
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
@@ -222,7 +222,7 @@ function makeClient(script: {
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -253,7 +253,7 @@ function inView<T extends Element>(testId: string): T | null {
 }
 
 async function show(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   sub: string | null,
   listEventTick = 0,

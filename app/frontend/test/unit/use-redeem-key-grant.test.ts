@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { captureKeyLink } from "@/lib/pending-key-link";
 import { useRedeemKeyGrant } from "@/views/connections/use-redeem-key-grant";
 
@@ -29,15 +29,15 @@ function client(post: unknown) {
     scopeFor: (company: string | null) =>
       company ? `/api/v1/companies/${company}` : "/api/v1/company",
     post,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
-function Harness(props: { client: OpenCompanyClient; onConnected?: () => void }) {
+function Harness(props: { client: CodeguardClient; onConnected?: () => void }) {
   useRedeemKeyGrant(props.client, "acme", props.onConnected);
   return null;
 }
 
-async function mount(props: { client: OpenCompanyClient; onConnected?: () => void }) {
+async function mount(props: { client: CodeguardClient; onConnected?: () => void }) {
   await act(async () => {
     root.render(createElement(Harness, props));
   });

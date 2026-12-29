@@ -1,5 +1,5 @@
 /**
- * The typed unwrap around {@link OpenCompanyClient.graphqlRequest}.
+ * The typed unwrap around {@link CodeguardClient.graphqlRequest}.
  *
  * No GraphQL client library, deliberately. `graphqlRequest` already POSTs
  * through this client's pluggable `Transport`, so it inherits the auth headers,
@@ -16,7 +16,7 @@
  * which is a bad hour for whoever debugs it.
  */
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 
 /** One entry of a GraphQL `errors` array, as much of it as we rely on. */
@@ -63,7 +63,7 @@ function isRefusal(errors: GraphQLErrorEntry[]): boolean {
  * were whole, so it is refused rather than passed on.
  */
 export async function runQuery<T>(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   document: string,
   variables?: Record<string, unknown>,
   company?: string | null,

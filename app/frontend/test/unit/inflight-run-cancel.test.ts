@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { InflightRun } from "@/api/tasks";
 
@@ -37,7 +37,7 @@ const { InflightRunBar } = await import("@/views/room/InflightRunBar");
 
 const CLIENT = {
   scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 /** A delegation: running, and with no card behind it. */
 function delegation(over: Partial<InflightRun> = {}): InflightRun {

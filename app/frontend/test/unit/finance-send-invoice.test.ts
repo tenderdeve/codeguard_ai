@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { SendInvoiceDialog } from "@/views/finance/SendInvoiceDialog";
 
@@ -20,7 +20,7 @@ import { SendInvoiceDialog } from "@/views/finance/SendInvoiceDialog";
 const sent = vi.fn();
 const CLIENT = {
   scopeFor: () => "/api/v1/companies/acme",
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 // The dialog owns its own field state, so rather than trying to drive React
 // through a portal we mount a fresh instance per input value. The `due` value

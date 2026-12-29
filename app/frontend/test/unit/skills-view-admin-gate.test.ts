@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SkillsView } from "@/views/SkillsView";
 
 /**
@@ -33,11 +33,11 @@ const REGISTRY = [
     name: "Customer Follow-up",
     description: "Check back in after a sale.",
     category: "Ops",
-    publisher: "OpenCompany",
+    publisher: "Codeguard",
   },
 ];
 
-function clientAs(role: "admin" | "member"): OpenCompanyClient {
+function clientAs(role: "admin" | "member"): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     listTeam: () => Promise.resolve([]),
@@ -55,13 +55,13 @@ function clientAs(role: "admin" | "member"): OpenCompanyClient {
       if (path.endsWith("/skills")) return Promise.resolve(INSTALLED);
       return Promise.reject(new Error(`unexpected GET ${path}`));
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** A client whose `/auth/me` never settles, so a test can prove a reset
  *  happened before the new scope's role is known, rather than because it
  *  happened to arrive quickly. */
-function clientWithHungAuth(company = "beta"): OpenCompanyClient {
+function clientWithHungAuth(company = "beta"): CodeguardClient {
   return {
     scopeFor: () => `/api/v1/companies/${company}`,
     listTeam: () => Promise.resolve([]),
@@ -71,13 +71,13 @@ function clientWithHungAuth(company = "beta"): OpenCompanyClient {
       if (path.endsWith("/skills")) return Promise.resolve([]);
       return Promise.reject(new Error(`unexpected GET ${path}`));
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });

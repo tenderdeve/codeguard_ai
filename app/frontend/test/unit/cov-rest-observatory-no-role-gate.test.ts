@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ObservatoryView } from "@/views/observatory/ObservatoryView";
 
 /**
@@ -36,7 +36,7 @@ describe("the observatory reads run history with no role check of its own", () =
   it("never calls a member/admin resolving read before fetching runs", async () => {
     const get = vi.fn(() => Promise.reject(new Error("no REST reads expected here")));
     const graphqlRequest = vi.fn(() => Promise.resolve({ data: { runs: [] } }));
-    const client = { get, graphqlRequest } as unknown as OpenCompanyClient;
+    const client = { get, graphqlRequest } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(

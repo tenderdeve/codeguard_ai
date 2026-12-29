@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Plus } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { ProbeResult } from "@/api/inference";
 import { TEST_RESULT_MS } from "./classify";
@@ -69,7 +69,7 @@ export function ProvidersTab({
   actions,
   canManage,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   state: InferenceState;
   actions: InferenceActions;

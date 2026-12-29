@@ -18,7 +18,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ChatHistoryMessageDto } from "@/api/types";
 import { searchWorkspace, type SearchHit } from "@/api/workspace";
 import type { Desk } from "@/lib/desks";
@@ -79,7 +79,7 @@ export interface SearchState {
  * the same roster.
  */
 export function useSearch(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   query: SearchQuery,
   enabled: boolean,
@@ -232,7 +232,7 @@ export function useSearch(
  * start of the conversation and there is nothing behind it.
  */
 async function readConversation(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   threadId: string,
 ): Promise<ChatHistoryMessageDto[]> {

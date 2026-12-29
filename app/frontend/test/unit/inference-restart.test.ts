@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { restartInference } from "@/api/inference";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * The action behind the "Restart required" notice.
@@ -15,7 +15,7 @@ import type { OpenCompanyClient } from "@/api/client";
 
 /** A client stub that records the call and answers with a staged body. */
 function stubClient(reply: unknown): {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   calls: Array<{ path: string; body: unknown }>;
 } {
   const calls: Array<{ path: string; body: unknown }> = [];
@@ -26,7 +26,7 @@ function stubClient(reply: unknown): {
       calls.push({ path, body });
       return reply;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, calls };
 }
 
@@ -38,7 +38,7 @@ describe("restarting a company from the console", () => {
   });
 
   it("uses the single-company alias when no id is addressed", async () => {
-    // A prosumer `opencompany serve` has no company id, and hard-coding the
+    // A prosumer `codeguard serve` has no company id, and hard-coding the
     // multi-company form would 404 there.
     const { client, calls } = stubClient({ status: { restartRequired: false }, note: "" });
     await restartInference(client, null);

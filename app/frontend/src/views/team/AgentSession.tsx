@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Braces, Loader2, MessageSquare, MessagesSquare } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentSessionMessageDto } from "@/api/types";
 import { TeammateAvatar } from "@/components/teammate-avatar";
 import { Badge } from "@/components/ui/badge";
@@ -76,7 +76,7 @@ export function AgentSession({
   agentName,
   agentNames,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string;
   agentName: string;

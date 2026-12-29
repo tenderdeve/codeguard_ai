@@ -6,9 +6,9 @@
 // there is no field on this type that could leak a key into a rendered page.
 //
 // Standalone functions over the shared client, mirroring `api/mcp.ts` and
-// `api/skills.ts`, so `OpenCompanyClient` needs no new methods.
+// `api/skills.ts`, so `CodeguardClient` needs no new methods.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /**
  * The non-secret view of a company's Chargebee configuration.
@@ -45,7 +45,7 @@ export interface BillingConfig {
 
 /** Reads the company's Chargebee configuration status. */
 export async function getBilling(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<BillingStatus> {
   return client.get<BillingStatus>(`${client.scopeFor(company)}/billing/chargebee`);
@@ -59,7 +59,7 @@ export async function getBilling(
  * an operator cannot do anyway, since it is never shown back to them.
  */
 export async function saveBilling(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   config: BillingConfig,
 ): Promise<BillingStatus> {
@@ -68,7 +68,7 @@ export async function saveBilling(
 
 /** Clears every stored Chargebee credential. */
 export async function clearBilling(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<BillingStatus> {
   return client.del<BillingStatus>(`${client.scopeFor(company)}/billing/chargebee/key`);
@@ -98,7 +98,7 @@ export interface PaypalConfig {
 
 /** Reads the company's PayPal configuration status. */
 export async function getPaypal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<PaypalStatus> {
   return client.get<PaypalStatus>(`${client.scopeFor(company)}/billing/paypal`);
@@ -106,7 +106,7 @@ export async function getPaypal(
 
 /** Saves whatever is supplied, and returns the resulting status. */
 export async function savePaypal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   config: PaypalConfig,
 ): Promise<PaypalStatus> {
@@ -115,7 +115,7 @@ export async function savePaypal(
 
 /** Clears the stored PayPal credentials and resets the environment. */
 export async function clearPaypal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<PaypalStatus> {
   return client.del<PaypalStatus>(`${client.scopeFor(company)}/billing/paypal/key`);

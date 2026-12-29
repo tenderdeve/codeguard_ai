@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SkillsView } from "@/views/SkillsView";
 
 /**
@@ -47,7 +47,7 @@ const REGISTRY: Array<{
     name: "Cold outreach",
     description: "Drafts a cold email sequence.",
     category: "Marketing",
-    publisher: "OpenCompany",
+    publisher: "Codeguard",
   },
 ];
 
@@ -68,7 +68,7 @@ const REGISTRY: Array<{
 function clientWith(
   session: "admin" | "member" | "none" | "error" = "admin",
   carriesPlatformBearer = false,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     listTeam: () => Promise.resolve([]),
@@ -88,13 +88,13 @@ function clientWith(
       }
       return Promise.resolve(INSTALLED);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });

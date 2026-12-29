@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph, WorkflowRunOutcome } from "@/api/workflows";
 
 /**
@@ -208,7 +208,7 @@ describe("windowHasRunStart asks the window, not a growing set", () => {
 
 // ── The lifetime, on the mounted view ────────────────────────────────────────
 
-function fakeClient(): OpenCompanyClient {
+function fakeClient(): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => {
@@ -222,7 +222,7 @@ function fakeClient(): OpenCompanyClient {
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

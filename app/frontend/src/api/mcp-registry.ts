@@ -28,7 +28,7 @@
 // build, not a failure. Callers classify that with
 // [`registryOutage`](@/lib/mcp-registry) rather than showing the raw error.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import { ApiError } from "./types";
 import type { McpHealth, McpServer } from "./types";
 import type { McpAuthKind } from "./mcp";
@@ -126,7 +126,7 @@ export function expectCatalogue(body: unknown): McpCatalogueSearch {
 
 /** Browse the upstream directories. An empty `q` is the directory's own front page. */
 export async function searchMcpRegistry(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   query: { q?: string; page?: number; pageSize?: number },
 ): Promise<McpCatalogueSearch> {
@@ -143,7 +143,7 @@ export async function searchMcpRegistry(
 
 /** One directory entry in full — the env keys an install must collect live here. */
 export function getMcpRegistryEntry(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   qualifiedName: string,
 ): Promise<McpCatalogueDetail> {
@@ -165,7 +165,7 @@ export function getMcpRegistryEntry(
  * secret travels is chosen rather than guessed. Show the keys as guidance.
  */
 export function installMcpRegistryEntry(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: {
     qualifiedName: string;
@@ -183,7 +183,7 @@ export function installMcpRegistryEntry(
 
 /** Dial an installed server. Keyed by `serverId`, never by the row's name. */
 export function connectMcpRegistryServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   serverId: string,
 ): Promise<McpRegistryMutation> {
@@ -195,7 +195,7 @@ export function connectMcpRegistryServer(
 
 /** Drop the live session, keeping the install and its stored credentials. */
 export function disconnectMcpRegistryServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   serverId: string,
 ): Promise<McpRegistryMutation> {
@@ -212,7 +212,7 @@ export function disconnectMcpRegistryServer(
  * form that sends only the field the operator retyped does not erase the rest.
  */
 export function updateMcpRegistryEnv(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   serverId: string,
   env: Record<string, string>,
@@ -231,7 +231,7 @@ export function updateMcpRegistryEnv(
  * row does not have.
  */
 export function uninstallMcpRegistryServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   serverId: string,
 ): Promise<void> {

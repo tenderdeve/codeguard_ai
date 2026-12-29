@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { Me } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ProfileRow } from "@/components/profile-row";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
@@ -65,7 +65,7 @@ function host() {
       const company = path.match(/companies\/([^/]+)\//)?.[1] ?? "";
       return meFor(company);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, reads, patches, releaseBeta: (who: Me) => beta.settle(who) };
 }
 
@@ -94,7 +94,7 @@ function stubMatchMedia() {
   });
 }
 
-async function show(client: OpenCompanyClient, company: string | null) {
+async function show(client: CodeguardClient, company: string | null) {
   await act(async () => {
     root.render(
       createElement(

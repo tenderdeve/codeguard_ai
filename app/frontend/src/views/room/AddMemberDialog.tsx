@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { Button } from "@/components/ui/button";
 import {
@@ -70,7 +70,7 @@ interface Props {
    */
   onAdd: (fields: NewMemberFields) => boolean | Promise<boolean>;
   /** For the avatar picker's upload route. This dialog writes nothing itself. */
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

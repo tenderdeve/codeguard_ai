@@ -13,7 +13,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { McpHealth, McpServer, McpSource } from "@/api/types";
 
 const api = vi.hoisted(() => ({
@@ -88,7 +88,7 @@ const NEEDS_SIGN_IN: McpHealth = {
 
 const client = {
   capabilityStatus: () => Promise.resolve({ mcpInBuild: true }),
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 let container: HTMLDivElement;
 let root: Root;

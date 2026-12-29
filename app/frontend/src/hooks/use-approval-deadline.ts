@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getPolicy } from "@/api/policy";
 import { startVisiblePolling } from "@/lib/visible-poll";
 
@@ -31,7 +31,7 @@ const POLL_MS = 5000;
  * backgrounded tab costs the host nothing.
  */
 export function useApprovalDeadline(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): number {
   const [hours, setHours] = useState(DEFAULT_TTL_HOURS);

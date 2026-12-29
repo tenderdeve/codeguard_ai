@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { InflightRun, Task } from "@/api/tasks";
 
 /**
@@ -66,7 +66,7 @@ const RUNNING: InflightRun = {
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(client: OpenCompanyClient, over: Partial<Task> = {}) {
+async function render(client: CodeguardClient, over: Partial<Task> = {}) {
   await act(async () => {
     root.render(
       createElement(ControlBar, {
@@ -109,14 +109,14 @@ afterEach(async () => {
 
 describe("Cancel reaches a live run through an ordinary member client", () => {
   /** A client that would fail if `ControlBar` ever asked who the viewer is. */
-  function memberClient(post: (path: string, body: unknown) => Promise<unknown>): OpenCompanyClient {
+  function memberClient(post: (path: string, body: unknown) => Promise<unknown>): CodeguardClient {
     return {
       scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
       get: async () => {
         throw new Error("ControlBar must not read a role before offering Cancel");
       },
       post: async (path: string, body: unknown) => post(path, body),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("opens the confirm gate, then steers by key with confirm:true and refreshes the card", async () => {
@@ -178,7 +178,7 @@ describe("a cancel the host refuses", () => {
       post: async () => {
         throw new Error("the host fell over");
       },
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
 
     await act(async () => {
       button("Cancel").click();
@@ -202,7 +202,7 @@ describe("Export offers no role gate either", () => {
       get: async () => {
         throw new Error("ControlBar must not read a role before offering Export");
       },
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
     const exportButton = button("Export");
     expect(exportButton.disabled).toBe(false);
   });
@@ -213,7 +213,7 @@ describe("Export offers no role gate either", () => {
       getDocument: async () => {
         throw new Error("could not reach the host");
       },
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
 
     await act(async () => {
       button("Export").click();

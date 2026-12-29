@@ -7,9 +7,9 @@
 // a rendered page.
 //
 // Standalone functions over the shared client, mirroring `api/hosting.ts`, so
-// `OpenCompanyClient` needs no new methods.
+// `CodeguardClient` needs no new methods.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { ConnectOutcome, SearchProvider } from "@/search-providers/types";
 
 /**
@@ -81,7 +81,7 @@ export interface SearchConfig {
 
 /** Reads the company's search configuration status. */
 export async function getSearch(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<SearchStatus> {
   return client.get<SearchStatus>(`${client.scopeFor(company)}/search`);
@@ -99,7 +99,7 @@ export async function getSearch(
  * *that* provider and to nothing else.
  */
 export async function saveSearch(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   config: SearchConfig,
 ): Promise<SearchStatus> {
@@ -108,7 +108,7 @@ export async function saveSearch(
 
 /** Connects one provider, probing it and reporting what the probe meant. */
 export async function connectSearchProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: { slug: string; apiKey?: string; endpoint?: string },
 ): Promise<SearchConnectResult> {
@@ -126,7 +126,7 @@ export async function connectSearchProvider(
  * or a re-address alone, and ignored when there is nothing to confirm.
  */
 export async function updateSearchProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   body: { enabled?: boolean; endpoint?: string },
@@ -146,7 +146,7 @@ export async function updateSearchProvider(
  * body on this API (`docs/key-reworks/in-use-guards.md` §2).
  */
 export async function removeSearchProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   confirmInUse?: boolean,
@@ -167,7 +167,7 @@ export async function removeSearchProvider(
  * {@link updateSearchProvider}) — ignored on a set/rotate.
  */
 export async function replaceSearchProviderKey(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   apiKey: string,
@@ -181,7 +181,7 @@ export async function replaceSearchProviderKey(
 
 /** Marks which provider the teammates search through, or unmarks it. */
 export async function setSearchDefault(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string | null,
 ): Promise<SearchStatus> {
@@ -198,7 +198,7 @@ export async function setSearchDefault(
  * committing to it are separate acts, and the host discards what it is given.
  */
 export async function testSearchProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: { slug: string; apiKey?: string; endpoint?: string },
 ): Promise<SearchConnectResult> {
@@ -217,7 +217,7 @@ export async function testSearchProvider(
  * ahead of the host's own guard landing on this route.
  */
 export async function clearSearch(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   confirmInUse?: boolean,
 ): Promise<SearchStatus> {

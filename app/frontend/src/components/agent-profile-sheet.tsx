@@ -10,7 +10,7 @@ import {
 } from "react";
 import { Pencil, Sparkles, Users, Wrench } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type AgentDetailDto } from "@/api/types";
 import { AgentFace } from "@/components/agent-face";
 import { TeammateAvatar } from "@/components/teammate-avatar";
@@ -212,7 +212,7 @@ export function AgentProfileProvider({
   company,
   children,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   children: ReactNode;
 }) {
@@ -259,7 +259,7 @@ export function AgentProfileSheet({
   agentId,
   onClose,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string | null;
   onClose: () => void;

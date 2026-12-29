@@ -1,5 +1,5 @@
 // The versioned-artifacts API (#187) behind the Task Detail **Artifacts** tab
-// (#306). Mirrors `tasks.ts`: plain functions over `OpenCompanyClient`, the
+// (#306). Mirrors `tasks.ts`: plain functions over `CodeguardClient`, the
 // company scope resolved by `client.scopeFor`, and the host's wire shapes
 // re-transcribed here so `tsc` pins the contract.
 //
@@ -12,7 +12,7 @@
 //     Detail screen can alter or delete a past event, and an artifact version
 //     is exactly that.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** What an artifact holds; picks the renderer. Binary kinds carry a reference, never bytes. */
 export type ArtifactKind = "text" | "markdown" | "image" | "file";
@@ -134,7 +134,7 @@ export interface AppendVersionInput {
 
 /** One task's artifacts, most-recently-updated first. */
 export function listTaskArtifacts(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   taskId: string,
 ): Promise<ArtifactView[]> {
@@ -145,7 +145,7 @@ export function listTaskArtifacts(
 
 /** One artifact with its full version history. 404s when the id names nothing. */
 export function getArtifact(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   artifactId: string,
 ): Promise<ArtifactView> {
@@ -169,7 +169,7 @@ export function getArtifact(
  * the now-present `humanEditDiff` — without a follow-up read.
  */
 export function appendArtifactVersion(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   artifactId: string,
   body: AppendVersionInput,
@@ -189,7 +189,7 @@ export function appendArtifactVersion(
  * after a re-run, say — which nothing else answers.
  */
 export function diffArtifact(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   artifactId: string,
   from: number,

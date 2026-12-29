@@ -29,7 +29,7 @@ import { InstalledSkillsList } from "@/views/skills/InstalledSkillsList";
 import { SkillPage } from "@/views/skills/SkillPage";
 import { UpdateSkillDialog } from "@/views/skills/UpdateSkillDialog";
 import { UploadSkillDialog } from "@/views/skills/UploadSkillDialog";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -78,7 +78,7 @@ import {
 } from "@/lib/skills";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

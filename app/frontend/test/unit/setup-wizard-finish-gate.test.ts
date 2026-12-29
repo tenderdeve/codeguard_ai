@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SetupWizard } from "@/views/setup/SetupWizard";
 
@@ -55,7 +55,7 @@ function status(over: Partial<SetupStatus> = {}): SetupStatus {
 function clientWith(
   s: SetupStatus,
   over: { post?: (path: string, body: unknown) => Promise<unknown> } = {},
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     get: async () => s,
     post: async (path: string, body: unknown) => {
@@ -67,13 +67,13 @@ function clientWith(
         seeded_company: null,
       };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });

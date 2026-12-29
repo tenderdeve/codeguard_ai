@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { CheckCircle2, ExternalLink, ShieldAlert } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type FeedbackCategory, type FeedbackResponse } from "@/api/types";
 import { FEEDBACK_CATEGORIES } from "@/lib/language";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -21,7 +21,7 @@ const CATEGORY_LABELS = Object.fromEntries(
 ) as Record<FeedbackCategory, string>;
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Called when the flow is finished (submitted or dismissed). */
   onDone: () => void;

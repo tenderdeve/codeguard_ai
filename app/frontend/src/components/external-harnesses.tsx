@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu, RefreshCw, Server } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { isDesktopRuntime } from "@/api/transport";
 import { ApiError, type HarnessDto } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
@@ -49,7 +49,7 @@ import { useHarnessRows } from "@/lib/use-harness-rows";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

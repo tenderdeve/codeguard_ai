@@ -4,24 +4,24 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { useTyping } from "@/hooks/use-typing";
 import { TYPING_RECEIVE_TTL_MS } from "@/lib/awareness";
 
-function fakeClient(): OpenCompanyClient {
-  return { typing: vi.fn(async () => undefined) } as unknown as OpenCompanyClient;
+function fakeClient(): CodeguardClient {
+  return { typing: vi.fn(async () => undefined) } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 let lastState: ReturnType<typeof useTyping> | null;
 
-function Probe({ client }: { client: OpenCompanyClient }) {
+function Probe({ client }: { client: CodeguardClient }) {
   lastState = useTyping(client, "acme");
   return null;
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(Probe, { client }));
   });

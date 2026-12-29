@@ -15,7 +15,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import {
   defaultTransport,
@@ -73,7 +73,7 @@ function mintId(): ConnectionId {
 
 interface Entry {
   connection: Connection;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /**
    * Kept beside the client because the client holds it privately, and
    * `adoptCredential` has to rebuild the client over the *same* transport — a
@@ -139,7 +139,7 @@ function patch(id: ConnectionId, change: Partial<Connection>): void {
  * True when a probe working against `address` is describing a connection that
  * has since moved on.
  *
- * `reseat` swaps in a new `OpenCompanyClient` (built from a new address) for
+ * `reseat` swaps in a new `CodeguardClient` (built from a new address) for
  * the same id, so a probe that captured the previous one would otherwise patch
  * identity, companies, and status fetched from the *old* address over the new
  * connection's row. Discarding by address rather than by client identity lets
@@ -176,7 +176,7 @@ export function getConnection(id: ConnectionId): Connection | undefined {
  * client do not re-fire on every render — and so a connection's `onUnauthorized`
  * hook belongs to that connection alone.
  */
-export function clientFor(id: ConnectionId): OpenCompanyClient | undefined {
+export function clientFor(id: ConnectionId): CodeguardClient | undefined {
   return entries.find((e) => e.connection.id === id)?.client;
 }
 
@@ -255,7 +255,7 @@ export function addConnection(input: AddConnection): ConnectionId {
   // build keeps `fetch`. `defaultTransport` decides, so neither the registry
   // nor the client has to know which shell it is in.
   const transport = input.transport ?? defaultTransport(id);
-  const client = new OpenCompanyClient(connectionConfig(connection), transport);
+  const client = new CodeguardClient(connectionConfig(connection), transport);
   // Per connection, so one host refusing this client's credential marks that
   // row and leaves the other N-1 alone. The globally-fatal version of this is
   // what made a single expired session blank the whole console.
@@ -328,7 +328,7 @@ function adoptCredential(id: ConnectionId, credential: Credential): void {
 function reseat(id: ConnectionId, connection: Connection): void {
   const existing = entries.find((e) => e.connection.id === id);
   if (!existing) return;
-  const client = new OpenCompanyClient(connectionConfig(connection), existing.transport);
+  const client = new CodeguardClient(connectionConfig(connection), existing.transport);
   client.onUnauthorized = () => patch(id, { status: "unauthenticated" });
   entries = entries.map((e) =>
     e.connection.id === id ? { connection, client, transport: existing.transport } : e,
@@ -698,7 +698,7 @@ export function unpairConnection(id: ConnectionId): void {
 export async function adoptSession(id: ConnectionId, session: string): Promise<void> {
   // On the desktop the session goes to the CORE, not into this client
   // (issue #1855). The webview cannot use it: the proxy strips a caller-
-  // supplied `x-opencompany-session` (`RESERVED_HEADERS`) and the event
+  // supplied `x-codeguard-session` (`RESERVED_HEADERS`) and the event
   // stream carries only the core-held credential — both deliberate, so the
   // page never decides what a request authenticates as. The core stores it in
   // the keychain under this connection id, which is exactly where a paired
@@ -811,7 +811,7 @@ export function clearDefaultCompany(id: ConnectionId): void {
  *
  * {@link retargetDefaultCompany} fixes the persisted profile, but
  * `resolveConfig()` re-derives its `company` fresh on every load from THREE
- * sources, in ascending priority — `VITE_OC_COMPANY`, `window.OPENCOMPANY
+ * sources, in ascending priority — `VITE_OC_COMPANY`, `window.CODEGUARD
  * _CONFIG`, then `?company=` (see `config.ts`) — and a reset never touches
  * any of them. Left stale, the *next* reload's bootstrap `addConnection`
  * call looks up `findProfile(baseUrl, archivedId)`, which no longer matches
@@ -821,7 +821,7 @@ export function clearDefaultCompany(id: ConnectionId): void {
  * exists.
  *
  * Only the query layer can be rewritten at runtime — `VITE_OC_COMPANY` is
- * baked in at build time and `window.OPENCOMPANY_CONFIG` is injected once in
+ * baked in at build time and `window.CODEGUARD_CONFIG` is injected once in
  * `index.html`, so neither this function nor anything else client-side can
  * touch them directly. But the query layer outranks both in `resolveConfig`'s
  * merge, so writing an override there works regardless of which of the three
@@ -1063,7 +1063,7 @@ async function ensureTunnel(id: ConnectionId): Promise<boolean> {
  */
 async function probeUntilAwake(
   id: ConnectionId,
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   address: string | undefined,
 ): Promise<void> {
   const startedAt = Date.now();
@@ -1104,7 +1104,7 @@ function sleep(ms: number): Promise<void> {
  */
 async function runProbe(
   id: ConnectionId,
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   address: string | undefined,
 ): Promise<Partial<Connection> | null> {
   // The connection moved while this attempt was in flight: everything below
@@ -1148,7 +1148,7 @@ async function runProbe(
 }
 
 /** Reads `/spec`, tolerating a host that has no identity fields yet. */
-async function readIdentity(client: OpenCompanyClient): Promise<InstanceIdentity | null> {
+async function readIdentity(client: CodeguardClient): Promise<InstanceIdentity | null> {
   try {
     const spec = await client.get<Record<string, unknown>>("/spec");
     return {
@@ -1178,7 +1178,7 @@ async function readIdentity(client: OpenCompanyClient): Promise<InstanceIdentity
  * Desktop only **for the ambient credentials**. A browser's cookie is one the
  * browser decides about, with `Secure` and the origin's own rules doing this
  * job — narrowing the web build there would refuse the plain-HTTP deployments
- * `opencompany serve` is built for, on the transport where the console is not
+ * `codeguard serve` is built for, on the transport where the console is not
  * the thing holding the secret.
  *
  * A `session` credential is the exception, and gated everywhere: a hub console

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Skill } from "@/api/skills";
 import { SkillsView } from "@/views/SkillsView";
 
@@ -23,7 +23,7 @@ const REGISTRY = [
     name: "Cold Outreach",
     description: "Open a conversation with a stranger.",
     category: "Marketing",
-    publisher: "OpenCompany",
+    publisher: "Codeguard",
     version: "2.0.0",
   },
 ];
@@ -68,13 +68,13 @@ function clientWith(skills: Skill[], posted: { path: string; body: unknown }[] =
       posted.push({ path, body });
       return Promise.resolve(skill({ id: "cold-outreach", version: "2.0.0", modified: false }));
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });
@@ -217,7 +217,7 @@ describe("the update review", () => {
 
     expect(testid("skill-update-versions")?.textContent).toContain("v1.0.0");
     expect(testid("skill-update-versions")?.textContent).toContain("v2.0.0");
-    expect(testid("skill-update-live")?.textContent).toContain("OpenCompany v2.0.0");
+    expect(testid("skill-update-live")?.textContent).toContain("Codeguard v2.0.0");
     expect(testid("skill-update-no-body")?.textContent).toContain("full text isn't shown");
   });
 

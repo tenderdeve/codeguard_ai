@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BUDGET_PAUSE_NOTICE_PREFIX } from "@/hooks/use-events";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ChatMessage } from "@/lib/chat";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import type { Transcripts } from "@/views/room/model";
@@ -28,7 +28,7 @@ const MEMBER_DTO = { id: "m1", name: "Ada", role: "engineer" };
 const NOTICE_TEXT = `${BUDGET_PAUSE_NOTICE_PREFIX} Paused — seo's turn ran out of inference budget/credits.`;
 const NOTICE: ChatMessage = { id: "h1", from: "system", text: NOTICE_TEXT, at: Date.UTC(2026, 8, 1, 9, 0, 0) };
 
-function clientAs(role: "admin" | "member"): OpenCompanyClient {
+function clientAs(role: "admin" | "member"): CodeguardClient {
   const named: Record<string, unknown> = {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) => {
@@ -43,7 +43,7 @@ function clientAs(role: "admin" | "member"): OpenCompanyClient {
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -75,7 +75,7 @@ afterEach(() => {
 });
 
 /** Owns `transcripts` state itself, the way `AppShell` does for the real view. */
-function Harness({ client }: { client: OpenCompanyClient }) {
+function Harness({ client }: { client: CodeguardClient }) {
   const [transcripts, setTranscripts] = useState<Transcripts>({ main: [NOTICE] });
   return createElement(RoomView, {
     client,
@@ -89,7 +89,7 @@ function Harness({ client }: { client: OpenCompanyClient }) {
   });
 }
 
-function tree(client: OpenCompanyClient): ReactNode {
+function tree(client: CodeguardClient): ReactNode {
   return createElement(ConnectionScopeProvider, {
     scope: { connection: "local", company: "acme" },
     children: createElement(Harness, { client }),
@@ -103,7 +103,7 @@ async function flush() {
   });
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(tree(client));
   });

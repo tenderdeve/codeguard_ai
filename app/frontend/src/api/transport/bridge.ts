@@ -7,7 +7,7 @@
 // bare `__TAURI__.invoke` is the **v1** shape, and under v2 it is `undefined`.
 //
 // That one level of nesting cost the desktop every command it makes
-// ([#616](https://github.com/tinyhumansai/opencompany/issues/616)). Two readers
+// ([#616](upstream/issues/616)). Two readers
 // dereferenced the v1 shape, so `oc_connect` never ran, no connection was
 // registered, and the console reported an unreachable host — a network-shaped
 // symptom for a bug that never opened a socket.

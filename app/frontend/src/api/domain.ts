@@ -5,7 +5,7 @@
 //
 // This module exists because the console used to fabricate them: a
 // `dnsRecords(domain)` helper in `src/lib/domain.ts` hashed the domain into a
-// verification token and pasted it into a hardcoded `opencompany.host` target,
+// verification token and pasted it into a hardcoded `codeguard.invalid` target,
 // client-side. Every value it produced was a guess. An operator who copied
 // those five rows into their registrar had added five records the host had
 // never heard of, and the card's "Pending" badge — which nothing could ever
@@ -17,9 +17,9 @@
 // empty list — a fallback is the same lie with a narrower blast radius.
 //
 // Standalone functions over the shared client, mirroring `api/hosting.ts`, so
-// `OpenCompanyClient` needs no new methods.
+// `CodeguardClient` needs no new methods.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** One DNS record the operator must create at their registrar. */
 export interface DnsRecord {
@@ -65,7 +65,7 @@ export interface DomainStatus {
 
 /** Reads the company's domain configuration, or null if none was ever set. */
 export async function getDomain(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<DomainStatus | null> {
   return client.get<DomainStatus | null>(`${client.scopeFor(company)}/domain`);
@@ -78,7 +78,7 @@ export async function getDomain(
  * renders next.
  */
 export async function saveDomain(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   domain: string,
 ): Promise<DomainStatus> {
@@ -93,7 +93,7 @@ export async function saveDomain(
  * a DELETE of the route.
  */
 export async function clearDomain(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<DomainStatus> {
   return saveDomain(client, company, "");
@@ -108,7 +108,7 @@ export async function clearDomain(
  * for the `not_wired` code rather than for the status.
  */
 export async function verifyDomain(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<DomainStatus> {
   return client.post<DomainStatus>(`${client.scopeFor(company)}/domain/verify`);

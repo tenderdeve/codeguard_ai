@@ -1,9 +1,9 @@
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { LocalHarnesses } from "@/inference/LocalHarnesses";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

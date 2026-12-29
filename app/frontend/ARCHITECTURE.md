@@ -16,7 +16,7 @@ surface rows below now read **real/backed** rather than seam/client-only.
 
 ## How the console is wired
 
-The console is a company-agnostic SPA. It talks to an **OpenCompany host** over
+The console is a company-agnostic SPA. It talks to an **Codeguard host** over
 a scoped REST surface:
 
 - Multi-company: `/api/v1/companies/{id}/…`
@@ -32,7 +32,7 @@ connection. Three deployment shapes fall out of that:
   cookie that nothing in the page can read. The ordinary case, unchanged.
 - **Hub** — one deployment at its own origin operating hosts on other origins,
   built with `VITE_OC_HUB=1`. No cookie crosses an origin, so it carries a
-  session token itself in `x-opencompany-session`, and its event stream runs
+  session token itself in `x-codeguard-session`, and its event stream runs
   over `fetch` because `EventSource` cannot set a header. See
   [hub-console.md](../docs/spec/runtime/hub-console.md).
 - **Desktop** — routes through its own Rust core, where neither CORS nor the

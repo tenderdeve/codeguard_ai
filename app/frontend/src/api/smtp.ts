@@ -21,7 +21,7 @@
 //
 // Standalone functions over the shared client, mirroring `api/hosting.ts`.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** How the connection to the SMTP server is secured. */
 export type SmtpSecurity = "none" | "starttls" | "ssl";
@@ -79,7 +79,7 @@ export interface SmtpTestResult {
 
 /** Reads the company's SMTP configuration status. Never the password. */
 export async function getSmtp(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<SmtpStatus> {
   return client.get<SmtpStatus>(`${client.scopeFor(company)}/smtp`);
@@ -93,7 +93,7 @@ export async function getSmtp(
  * see.
  */
 export async function saveSmtp(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   config: SmtpConfig,
 ): Promise<SmtpStatus> {
@@ -107,7 +107,7 @@ export async function saveSmtp(
  * credentials are still stored and a build that has the feature will use them.
  */
 export async function testSmtp(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   to?: string,
 ): Promise<SmtpTestResult> {

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Loader2, ShieldCheck, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { grantTool } from "@/api/tool-grants";
 import { Button } from "@/components/ui/button";
 
@@ -15,7 +15,7 @@ import { Button } from "@/components/ui/button";
  * to guarantee that is for there to be one place that says them.
  */
 export async function grantNamespace(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   namespace: string,
 ): Promise<boolean> {
@@ -80,7 +80,7 @@ export function GrantNamespace({
   onGranted,
   testId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The `[tools].allow` namespace to grant, e.g. `chargebee`. */
   namespace: string;

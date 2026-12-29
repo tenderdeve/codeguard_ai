@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph } from "@/api/workflows";
 
 /**
@@ -95,7 +95,7 @@ function graphFor(id: string): WorkflowGraph {
   return { ...CREATED, id, name: id };
 }
 
-function client(): OpenCompanyClient {
+function client(): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => {
@@ -118,7 +118,7 @@ function client(): OpenCompanyClient {
     del: async () => {},
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -126,7 +126,7 @@ let root: Root;
 
 const notesBanner = () => container.querySelector('[data-testid="workflow-created-notes"]');
 
-async function render(c: OpenCompanyClient) {
+async function render(c: CodeguardClient) {
   await act(async () => {
     root.render(createElement(WorkflowsView, { client: c, company: "acme", sub: null }));
   });

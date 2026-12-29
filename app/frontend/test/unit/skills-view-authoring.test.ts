@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SkillsView } from "@/views/SkillsView";
 
 /**
@@ -33,7 +33,7 @@ function clientAs(
   posted: Posted[] = [],
   /** What `…/inference` answers, or `undefined` for a host that does not say. */
   inference?: { designsProfiles: boolean },
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     listTeam: () => Promise.resolve([]),
@@ -67,13 +67,13 @@ function clientAs(
         enabled: true,
       });
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });

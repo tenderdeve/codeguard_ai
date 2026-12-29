@@ -1,7 +1,7 @@
 /**
  * The `#/sso?token=…` auto-login fragment (WS-A design, Part 2).
  *
- * The dashboard opens a company at `https://<slug>.opencompany.work/#/sso?token=<jwt>`.
+ * The dashboard opens a company at `https://<slug>.codeguard.invalid/#/sso?token=<jwt>`.
  * The token rides the URL *fragment* on purpose: a browser never sends a
  * fragment to a server, so it survives the cold-wake auto-refresh the manager's
  * holding page performs and never lands in a server log. `Login.tsx` reads it,

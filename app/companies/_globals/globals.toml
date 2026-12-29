@@ -33,7 +33,7 @@
 # internet and provisions databases the company pays for).
 #
 # `repo` is not an oversight either: a host on filesystem storage
-# (`OPENCOMPANY_STORAGE=fs`, the default and the desktop's) **refuses to boot a
+# (`CODEGUARD_STORAGE=fs`, the default and the desktop's) **refuses to boot a
 # company whose allow-list names `repo`** — a repository credential would sit on
 # that filesystem in plaintext, readable by the uid an agent shell runs as.
 # Defaulting it on would turn every fs deployment into a boot failure. A company

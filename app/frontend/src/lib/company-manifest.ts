@@ -15,7 +15,7 @@ export interface ManifestInput {
   name: string;
   /**
    * An email that may sign in as an admin without an invite first. Optional:
-   * on a hosted tenant the manager injects `OPENCOMPANY_ADMIN_EMAIL` as a
+   * on a hosted tenant the manager injects `CODEGUARD_ADMIN_EMAIL` as a
    * standing admin, so a company provisioned with none is not a dead end.
    */
   adminEmail?: string;
@@ -472,7 +472,7 @@ export const MAX_EXPLICIT_ID_LENGTH = 128;
  * `Bundle::new` joins it onto `home/companies` unmodified — an id of `..`
  * resolves the bundle directory to `home` itself, and `.` to `home/companies`
  * — landing the manifest save outside any per-company directory instead of
- * failing closed. `OpenCompanyClient.scope()` compounds this on the request
+ * failing closed. `CodeguardClient.scope()` compounds this on the request
  * path: `encodeURIComponent` leaves `.` unescaped, so a `/companies/..`
  * route is collapsed by ordinary URL normalization before it ever reaches
  * the host, making the new company unreachable through its expected

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { FinancesDto } from "@/api/types";
 import { FinancesView } from "@/views/FinancesView";
 
@@ -67,7 +67,7 @@ afterEach(() => {
 async function render(finances: FinancesDto): Promise<void> {
   const client = {
     finances: vi.fn(() => Promise.resolve(finances)),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   await act(async () => {
     root.render(createElement(FinancesView, { client, company: "acme" }));
     await Promise.resolve();

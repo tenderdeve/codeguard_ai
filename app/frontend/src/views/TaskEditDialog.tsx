@@ -16,7 +16,7 @@ import {
   type Task,
   type TaskDeliverable,
 } from "@/api/tasks";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -109,7 +109,7 @@ export function TaskEditDialog({
   onClose: () => void;
   onSaved: (t: Task) => void;
   onDeleted: (id: string) => void;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The run currently holding this card, if any.

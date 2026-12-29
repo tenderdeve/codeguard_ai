@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Task, TaskWorkflowProposal } from "@/api/tasks";
 import { TaskWorkflowProposalPanel } from "@/views/TaskWorkflowProposalPanel";
 
@@ -75,17 +75,17 @@ function task(): Task {
   } as Task;
 }
 
-function clientAs(post: (path: string, body?: unknown) => Promise<unknown>): OpenCompanyClient {
+function clientAs(post: (path: string, body?: unknown) => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/companies/${company ?? "acme"}`,
     post: async (path: string, body?: unknown) => post(path, body),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(client: OpenCompanyClient, onReload = vi.fn()) {
+async function render(client: CodeguardClient, onReload = vi.fn()) {
   await act(async () => {
     root.render(
       createElement(TaskWorkflowProposalPanel, {

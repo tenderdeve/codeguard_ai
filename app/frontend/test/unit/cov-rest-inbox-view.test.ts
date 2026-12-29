@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { InboxDto, InboxMessageDto } from "@/api/types";
 import { ApiError } from "@/api/types";
 import { InboxView } from "@/views/InboxView";
@@ -41,12 +41,12 @@ const MESSAGE: InboxMessageDto = {
 function clientAs(opts: {
   listInboxes?: () => Promise<InboxDto[]>;
   inboxMessages?: () => Promise<InboxMessageDto[]>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     listInboxes: vi.fn(opts.listInboxes ?? (() => Promise.resolve([INBOX]))),
     inboxMessages: vi.fn(opts.inboxMessages ?? (() => Promise.resolve([MESSAGE]))),
     markInboxRead: vi.fn(() => Promise.resolve({ unread: 0 })),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

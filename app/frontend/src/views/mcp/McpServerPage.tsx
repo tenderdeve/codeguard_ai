@@ -10,7 +10,7 @@ import {
   Unplug,
 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { updateMcpServer } from "@/api/mcp";
 import { ApiError, type McpHealth, type McpServer, type RosterAgent } from "@/api/types";
 import { Badge } from "@/components/ui/badge";
@@ -61,7 +61,7 @@ const PRIMARY = {
 } as const;
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   server: McpServer;
   health: McpHealth | undefined;
@@ -370,7 +370,7 @@ function McpDescription({
   server,
   canManage,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   server: McpServer;
   canManage: boolean;

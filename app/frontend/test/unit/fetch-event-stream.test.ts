@@ -54,13 +54,13 @@ describe("the fetch event stream", () => {
     new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: () => {} },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
 
     const [, init] = fetchMock.mock.calls[0];
     const headers = init?.headers as Record<string, string>;
-    expect(headers["x-opencompany-session"]).toBe("acme.tok");
+    expect(headers["x-codeguard-session"]).toBe("acme.tok");
     expect(headers["accept"]).toBe("text/event-stream");
   });
 
@@ -71,7 +71,7 @@ describe("the fetch event stream", () => {
     new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: (d) => seen.push(d) },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
 
@@ -89,7 +89,7 @@ describe("the fetch event stream", () => {
     new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: (d) => seen.push(d) },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
 
@@ -105,7 +105,7 @@ describe("the fetch event stream", () => {
     new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: (d) => seen.push(d) },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
 
@@ -121,7 +121,7 @@ describe("the fetch event stream", () => {
     new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: () => {}, onError: (e) => errors.push(e) },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
 
@@ -144,7 +144,7 @@ describe("the fetch event stream", () => {
     const stop = new BrowserTransport().subscribe(
       "https://acme.example.com/api/v1/company/events",
       { onMessage: () => {} },
-      { "x-opencompany-session": "acme.tok" },
+      { "x-codeguard-session": "acme.tok" },
     );
     await settle();
     stop();

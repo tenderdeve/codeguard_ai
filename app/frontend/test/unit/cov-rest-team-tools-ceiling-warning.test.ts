@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -38,14 +38,14 @@ function overlay(over: Partial<AgentDetailDto> = {}): AgentDetailDto {
   };
 }
 
-function clientAs(agent: AgentDetailDto, updateAgent = vi.fn(async () => agent)): OpenCompanyClient {
+function clientAs(agent: AgentDetailDto, updateAgent = vi.fn(async () => agent)): CodeguardClient {
   return {
     getAgent: vi.fn(async () => agent),
     updateAgent,
     get: vi.fn(async () => ({ role: "admin" })),
     listHarnesses: vi.fn(async () => []),
     scopeFor: () => "",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

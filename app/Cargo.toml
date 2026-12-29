@@ -9,31 +9,31 @@
 # the same shape is proven in `vendor/openhuman/vendor/tinybox/Cargo.toml`.
 #
 # Members:
-# - `crates/opencompany-core` — the host (library crate `opencompany`, binary
-#   `opencompany`), with its `src/`, `tests/`, `benches/`, `examples/` and
+# - `crates/codeguard-core` — the host (library crate `codeguard`, binary
+#   `codeguard`), with its `src/`, `tests/`, `benches/`, `examples/` and
 #   `build.rs` beneath it. The data it embeds (`companies/`) and `vendor/`
 #   stay here at the root.
 #
 # Excluded:
-# - `crates/opencompany-app` — the Tauri desktop shell — stays a detached
+# - `crates/codeguard-app` — the Tauri desktop shell — stays a detached
 #   workspace with its own `Cargo.lock`, for the reasons its manifest gives
 #   (the Tauri tree out of `cargo metadata --locked`, no GTK on server runners).
 # - `worktrees/` holds local git worktrees that must never be walked.
 [workspace]
 resolver = "3"
-members = ["crates/opencompany-core"]
-exclude = ["vendor", "worktrees", "crates/opencompany-app"]
+members = ["crates/codeguard-core"]
+exclude = ["vendor", "worktrees", "crates/codeguard-app"]
 
 [workspace.package]
 version = "0.3.2"
 edition = "2024"
 license = "GPL-3.0-only"
-repository = "https://github.com/tinyhumansai/opencompany"
+repository = "https://github.com/tenderdeve/codeguard_ai"
 
 # Dependencies more than one member shares. A member inherits one with
 # `foo = { workspace = true }`; a member-specific feature is added on top.
 [workspace.dependencies]
-opencompany-core = { path = "crates/opencompany-core" }
+codeguard-core = { path = "crates/codeguard-core" }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -45,7 +45,7 @@ anyhow = "1"
 
 # `[patch]` is only honoured at the workspace root, so the tables live here
 # rather than beside the dependencies they redirect (in
-# `crates/opencompany-core/Cargo.toml`). Paths are relative to this file.
+# `crates/codeguard-core/Cargo.toml`). Paths are relative to this file.
 #
 # Vendored crates name `tinyinference` by git rev, which `[patch.crates-io]`
 # does not rewrite. Without this entry

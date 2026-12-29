@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { ApprovalSummary } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyFeed } from "@/hooks/use-company";
 import { ApprovalsView } from "@/views/ApprovalsView";
 
@@ -38,7 +38,7 @@ const client = {
   listDesks: async () => [],
   revokeGrant: async () => undefined,
   scopeFor: () => "/api/v1/company",
-} as unknown as OpenCompanyClient;
+} as unknown as CodeguardClient;
 
 function feedWith(approvals: ApprovalSummary[]): CompanyFeed {
   return {

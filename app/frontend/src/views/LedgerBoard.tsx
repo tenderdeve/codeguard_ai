@@ -122,7 +122,7 @@ const EDGE_SPEED_PX = 16;
  * `dataTransfer`; a synthesized `DragEvent` — which is how a test may drive
  * these handlers — does not, and the ref fallback covers that case.
  */
-const CARD_MIME = "application/x-opencompany-task";
+const CARD_MIME = "application/x-codeguard-task";
 
 /**
  * The collapsed column's width.

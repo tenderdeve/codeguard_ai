@@ -11,7 +11,7 @@ import {
 } from "recharts";
 import { Coins, CreditCard, Gauge, Plug, Search, TriangleAlert, Zap } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CapabilityStatusDto, UsageDto } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
@@ -71,7 +71,7 @@ const chartConfig = {
 } satisfies ChartConfig;
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

@@ -19,7 +19,7 @@ import type { TransactionEvent } from "@/lib/crash-reporting";
 import type { ErrorEvent } from "@sentry/react";
 
 const DSN = "https://examplePublicKey@o0.ingest.sentry.io/0";
-const RELEASE = "opencompany@0.1.0+d31e532f7c8a";
+const RELEASE = "codeguard@0.1.0+d31e532f7c8a";
 
 /**
  * A credential-shaped string, assembled rather than written down.

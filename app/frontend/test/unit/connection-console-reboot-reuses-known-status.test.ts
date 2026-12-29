@@ -14,7 +14,7 @@ import type { ConnectionId } from "@/connections/types";
  * Codex review on #1828, PR comment 3865401542: an explicit-company
  * connection's reset (or plain create) calls `retargetDefaultCompany`
  * (`onCompanyCreated`), which `reseat`s the connection — a brand new
- * `OpenCompanyClient` and a new `defaultCompany`. `App` reads both off the
+ * `CodeguardClient` and a new `defaultCompany`. `App` reads both off the
  * registry and passes them straight through as `ConnectionConsole`'s props,
  * so that reseat is a prop change on `client` and `defaultCompany` — exactly
  * the boot effect's dependency array. The effect re-runs and, since
@@ -65,7 +65,7 @@ type Handler = (req: TransportRequest) => TransportResponse | null;
  * A transport backed by a handler list rather than a single big switch, so
  * each test can read intent off the list instead of a nested conditional.
  * Rejects (transport-level, not an HTTP status) when nothing matches —
- * `OpenCompanyClient.request` turns that into `network_error`, the same
+ * `CodeguardClient.request` turns that into `network_error`, the same
  * ambiguity a dropped connection produces for real.
  */
 function fakeTransport(handlers: Handler[], onRequest?: (req: TransportRequest) => void): Transport {
@@ -136,7 +136,7 @@ describe("an explicit-company connection resetting its company", () => {
       (req) =>
         req.method === "GET" && path(req) === "/spec"
           ? json(200, {
-              name: "opencompany",
+              name: "codeguard",
               version: "0.0.0",
               api_url: "",
               cycles_available: false,

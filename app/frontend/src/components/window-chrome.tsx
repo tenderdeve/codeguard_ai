@@ -1,7 +1,7 @@
 // The desktop window's own chrome: what replaces the native title bar once the
 // window stops drawing one.
 //
-// `crates/opencompany-app/tauri.conf.json` runs the main window with `titleBarStyle:
+// `crates/codeguard-app/tauri.conf.json` runs the main window with `titleBarStyle:
 // "Overlay"` and `hiddenTitle: true`, which is macOS's transparent title bar:
 // the bar itself is gone, the traffic lights float over the web content, and
 // the window keeps its rounded corners and its resize edges. Two things stop
@@ -56,7 +56,7 @@ export const WINDOW_CONTROLS_WIDTH = 72;
 /**
  * Whether the shell hides the native title bar and draws its own.
  *
- * **This must agree with `crates/opencompany-app/tauri.conf.json`.** The window
+ * **This must agree with `crates/codeguard-app/tauri.conf.json`.** The window
  * runs with `titleBarStyle: "Overlay"` and `hiddenTitle: true` again, so macOS
  * draws no title bar of its own and the traffic lights float over whatever this
  * console puts at its top-left — which means something here has to reserve

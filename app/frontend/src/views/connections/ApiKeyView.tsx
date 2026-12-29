@@ -3,7 +3,7 @@ import { CreditCard, EllipsisVertical, ExternalLink, KeyRound, Wallet } from "lu
 import { toast } from "sonner";
 
 import { me as fetchMe } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   getCompanyBilling,
   getCompanyCredential,
@@ -59,7 +59,7 @@ import { useRedeemKeyGrant } from "@/views/connections/use-redeem-key-grant";
 import { useStartKeyGrant } from "@/views/connections/use-start-key-grant";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

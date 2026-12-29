@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 
 import { getPaypal, type PaypalStatus } from "@/api/billing";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getBalance, listTransactions, testPaypal, type Balance, type Transaction } from "@/api/finance";
 import { ApiError } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
@@ -25,7 +25,7 @@ import {
 import { PaypalForm } from "@/views/finance/PaypalForm";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

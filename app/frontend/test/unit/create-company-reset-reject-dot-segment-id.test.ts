@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 
@@ -15,7 +15,7 @@ import { CreateCompanyDialog } from "@/components/create-company-dialog";
  * filesystem-safe characters, so `Bundle::new` joins a `.` or `..` id onto
  * `home/companies` unmodified — `..` resolves the bundle directory to `home`
  * itself, landing the manifest save outside any per-company directory
- * instead of failing closed. `OpenCompanyClient.scope()` compounds this on
+ * instead of failing closed. `CodeguardClient.scope()` compounds this on
  * the request path: `encodeURIComponent` leaves `.` unescaped, so ordinary
  * URL normalization collapses a `/companies/..` route before it reaches the
  * host, making the new company unreachable through its expected
@@ -39,7 +39,7 @@ function stubClient(opts: {
     provisionCompany:
       opts.provisionCompany ??
       vi.fn(() => Promise.resolve({ id: "whatever" } as unknown as CompanyStatus)),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -60,7 +60,7 @@ function submitButton(): HTMLButtonElement {
 }
 
 async function open(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   request: { kind: "reset"; company: string; name: string } | { kind: "create" },
 ) {
   await act(async () => {

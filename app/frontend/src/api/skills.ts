@@ -4,7 +4,7 @@
 // the operator's deltas. Replaces the client-side `lib/skills` localStorage
 // stub.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** The two revisions either side of a library change, as the host names them.
  *
@@ -88,7 +88,7 @@ export interface CreateSkill {
 }
 
 /** The company's effective skill set, sorted by slug. */
-export function listSkills(client: OpenCompanyClient, company: string | null): Promise<Skill[]> {
+export function listSkills(client: CodeguardClient, company: string | null): Promise<Skill[]> {
   return client.get<Skill[]>(`${client.scopeFor(company)}/skills`);
 }
 
@@ -111,7 +111,7 @@ export interface RegistrySkill {
  *
  * Empty when the host serves no shared library (platform-provisioned mode). */
 export function listRegistrySkills(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<RegistrySkill[]> {
   return client.get<RegistrySkill[]>(`${client.scopeFor(company)}/skills/registry`);
@@ -134,7 +134,7 @@ export interface InstallSkillMeta {
  * the slug — frontmatter and body verbatim — so the agent gets the whole
  * procedure. `404` means the slug is not in the host's registry. */
 export function installSkill(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   meta: InstallSkillMeta,
@@ -147,7 +147,7 @@ export function installSkill(
 
 /** Uninstall a registry or custom skill by slug (a built-in cannot be removed). */
 export function uninstallSkill(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
 ): Promise<void> {
@@ -158,7 +158,7 @@ export function uninstallSkill(
 
 /** Toggle a skill on or off. */
 export function setSkillEnabled(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   enabled: boolean,
@@ -178,7 +178,7 @@ export function setSkillEnabled(
  * The answer is the re-pinned skill, already carrying its post-update drift, so
  * folding it into the list clears the badge it just fixed. */
 export function updateSkill(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   force = false,
@@ -205,7 +205,7 @@ export interface SkillDocument {
 
 /** Read a skill's `SKILL.md`. Open to any member — a `404` means no document. */
 export function getSkillDoc(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
 ): Promise<SkillDocument> {
@@ -223,7 +223,7 @@ export function getSkillDoc(
  * for this request only, the same flag install and upload take.
  */
 export function setSkillDoc(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   markdown: string,
@@ -237,7 +237,7 @@ export function setSkillDoc(
 
 /** Author a custom skill. */
 export function createSkill(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: CreateSkill,
 ): Promise<Skill> {
@@ -278,7 +278,7 @@ export interface SkillUploadRow {
  * so a drop of five files where one is wrong still stores the other four. The
  * promise rejects only when the request as a whole failed. */
 export function uploadSkills(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   files: File[],
   force = false,
@@ -323,7 +323,7 @@ export interface SkillDraftAnswer {
  * no drafter on a `sidecar` or `custom` cognition path, and this route can only
  * answer `no_model` there. */
 export function draftSkill(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   messages: SkillDraftTurn[],
 ): Promise<SkillDraftAnswer> {

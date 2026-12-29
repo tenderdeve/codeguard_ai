@@ -30,7 +30,7 @@ import {
   type MemoryEntry,
   type MemoryStatus,
 } from "@/api/memory";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { VirtualList } from "@/components/virtual-list";
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { DropZone } from "@/views/memory/DropZone";
@@ -68,7 +68,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The third hash segment — `upload` in `#/company/brain/upload`.

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyCredentialStatus } from "@/api/credential";
 import { ApiError } from "@/api/types";
 import { captureKeyLink } from "@/lib/pending-key-link";
@@ -57,7 +57,7 @@ function credential(overrides: Partial<CompanyCredentialStatus> = {}): CompanyCr
 function clientFor(handlers: {
   credential: () => Promise<CompanyCredentialStatus>;
   billing: () => Promise<unknown>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: async (path: string) => {
@@ -66,7 +66,7 @@ function clientFor(handlers: {
       if (path.endsWith("/credential")) return handlers.credential();
       throw new Error(`unexpected GET ${path}`);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** An admin client, so the controls a member never sees are actually rendered.
@@ -75,7 +75,7 @@ function clientFor(handlers: {
 function adminClient(
   credentialFor: () => Promise<CompanyCredentialStatus>,
   writes: unknown[] = [],
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: async (path: string) => {
@@ -88,7 +88,7 @@ function adminClient(
       writes.push(body);
       return { status: await credentialFor(), note: "" };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** Clicks a rendered control and lets the resulting state settle.
@@ -118,7 +118,7 @@ async function pressButtonNamed(text: string) {
   await act(async () => {});
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(ApiKeyView, { client, company: "acme" }));
   });
@@ -350,7 +350,7 @@ describe("ApiKeyView's Connect to TinyHumans dialog", () => {
   function recordingClient(
     writes: { path: string; body: unknown }[],
     put?: () => Promise<unknown>,
-  ): OpenCompanyClient {
+  ): CodeguardClient {
     return {
       scopeFor: () => "/api/v1/companies/acme",
       get: async (path: string) => {
@@ -366,7 +366,7 @@ describe("ApiKeyView's Connect to TinyHumans dialog", () => {
         if (put) return put();
         return { status: credential({ source: "company" }), note: "" };
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("asks for the API key and links to where one is created", async () => {
@@ -409,7 +409,7 @@ describe("ApiKeyView's Connect to TinyHumans dialog", () => {
         posts.push(path);
         return { authorizeUrl: "https://staging.tinyhumans.ai/connect?x=1" };
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     const assign = vi.fn();
     const original = window.location;
     Object.defineProperty(window, "location", {
@@ -513,7 +513,7 @@ describe("ApiKeyView's Remove-key dialog names dependents (KR-L3-01)", () => {
     writes: unknown[],
     responses: (unknown | (() => never))[],
     status: CompanyCredentialStatus,
-  ): OpenCompanyClient {
+  ): CodeguardClient {
     let call = 0;
     return {
       scopeFor: () => "/api/v1/companies/acme",
@@ -530,7 +530,7 @@ describe("ApiKeyView's Remove-key dialog names dependents (KR-L3-01)", () => {
         if (typeof response === "function") return (response as () => never)();
         return response;
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   // State 1: nothing depends on the key when the dialog opens. The generic
@@ -661,7 +661,7 @@ describe("ApiKeyView never renders an unreadable store as an empty one", () => {
         if (path.endsWith("/credential")) throw new Error("secret store unavailable");
         throw new Error(`unexpected GET ${path}`);
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await mount(client);
 
@@ -736,7 +736,7 @@ describe("ApiKeyView redeems a returning grant whatever else failed", () => {
         finished.push({ path, body });
         return { status: credential({ source: "company" }), note: "" };
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await mount(client);
     await act(async () => {});
@@ -764,7 +764,7 @@ describe("ApiKeyView redeems a returning grant whatever else failed", () => {
         finished.push(true);
         return {};
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await mount(client);
     await act(async () => {});
@@ -784,7 +784,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
     writes: unknown[],
     responses: unknown[],
     status: CompanyCredentialStatus = credential({ configured: false, source: "none", hubLink: true }),
-  ): OpenCompanyClient {
+  ): CodeguardClient {
     let call = 0;
     return {
       scopeFor: () => "/api/v1/companies/acme",
@@ -800,7 +800,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
         call += 1;
         return response;
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("the fill line names only the slots saving fills", async () => {
@@ -941,7 +941,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
   // says so — the only way to actually get a Cancel press to land while the
   // save it started is still in flight.
   function deferredClient(writes: unknown[]): {
-    client: OpenCompanyClient;
+    client: CodeguardClient;
     resolve: (value: unknown) => void;
   } {
     const pending: { resolve: (value: unknown) => void } = { resolve: () => {} };
@@ -959,7 +959,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
           pending.resolve = resolve;
         });
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     return { client, resolve: (value: unknown) => pending.resolve(value) };
   }
 
@@ -1010,7 +1010,7 @@ describe("ApiKeyView offers a restart action when the host says one is needed (K
     writes: unknown[],
     responses: unknown[],
     status: CompanyCredentialStatus = credential({ configured: false, source: "none" }),
-  ): OpenCompanyClient {
+  ): CodeguardClient {
     let call = 0;
     return {
       scopeFor: () => "/api/v1/companies/acme",
@@ -1026,7 +1026,7 @@ describe("ApiKeyView offers a restart action when the host says one is needed (K
         call += 1;
         return response;
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("save: renames the toast and wires Restart now to the same endpoint the LLM page uses", async () => {

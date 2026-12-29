@@ -9,7 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { highlightRuns, searchWorkspace } from "@/api/workspace";
 
 function client(handler: (req: { method: string; url: string }) => unknown) {
@@ -23,7 +23,7 @@ function client(handler: (req: { method: string; url: string }) => unknown) {
     }),
     subscribe: () => () => {},
   };
-  return new OpenCompanyClient(
+  return new CodeguardClient(
     { baseUrl: "", company: "acme", operatorToken: "t0ken", sessionHeader: null },
     transport as never,
   );

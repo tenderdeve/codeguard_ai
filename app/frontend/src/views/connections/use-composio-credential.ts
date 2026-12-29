@@ -25,7 +25,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import { me as fetchMe } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   CATALOG_READ_TIMEOUT_MS,
   getComposioStatus,
@@ -88,7 +88,7 @@ export interface ComposioCredential {
 
 /** The Composio credential as both pages under Connections read it. */
 export function useComposioCredential(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): ComposioCredential {
   const [status, setStatus] = useState<ComposioStatus | null>(null);

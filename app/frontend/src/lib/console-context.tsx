@@ -12,7 +12,7 @@
 
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 interface ConsoleScope {
   /**
@@ -22,7 +22,7 @@ interface ConsoleScope {
    * a component rendered outside the shell — a styleguide page, a test — draws
    * what it can without a client rather than taking the tree down.
    */
-  client?: OpenCompanyClient;
+  client?: CodeguardClient;
   company: string | null;
 }
 

@@ -28,7 +28,7 @@ import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   blobCacheKey,
   createNode,
@@ -160,7 +160,7 @@ export interface WorkspaceEvent {
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The latest write anywhere in this company's tree (issue #327). `null` until
@@ -2708,7 +2708,7 @@ function BinaryNodeView({
   company,
   node,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   node: FsNode;
 }) {

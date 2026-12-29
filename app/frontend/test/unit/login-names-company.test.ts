@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * The sign-in screen names the company it is a sign-in to.
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 /** A host answering `/auth/config` with `config`, and no hub buttons. */
-function hostReporting(config: Record<string, unknown>): OpenCompanyClient {
+function hostReporting(config: Record<string, unknown>): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: vi.fn().mockImplementation(async (path: string) => {
@@ -48,10 +48,10 @@ function hostReporting(config: Record<string, unknown>): OpenCompanyClient {
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
-async function render(client: OpenCompanyClient) {
+async function render(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(Login, { client, company: "acme", onSignedIn: () => {} }));
     await Promise.resolve();

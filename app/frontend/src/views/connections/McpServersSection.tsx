@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   discoverMcpTools,
   listMcpServers,
@@ -157,7 +157,7 @@ type McpLoad = "loading" | "ready" | "unavailable" | "error";
 export type McpSectionChrome = "inline" | "standalone";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Whether this viewer may add, edit or remove servers (issue #403). */
   canManage: boolean;

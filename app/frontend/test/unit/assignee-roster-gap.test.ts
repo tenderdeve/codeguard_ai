@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { AssigneeSelect, rosterGapNotice } from "@/views/AssigneeSelect";
 
 /**
@@ -34,7 +34,7 @@ function fakeClient(over: {
     scopeFor: (company: string | null) => `/api/v1/company/${company ?? "acme"}`,
     listDesks: vi.fn(over.desks ?? (async () => [])),
     listTeam: vi.fn(over.team ?? (async () => [])),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 const fails = () => Promise.reject(new Error("host unreachable"));
@@ -56,7 +56,7 @@ afterEach(async () => {
 });
 
 /** Mount the picker and open its popup, which is where the roster is read. */
-async function open(client: OpenCompanyClient, value = "") {
+async function open(client: CodeguardClient, value = "") {
   await act(async () => {
     root.render(
       createElement(AssigneeSelect, {

@@ -51,7 +51,7 @@ import {
 } from "@/api/workflows";
 import type { CompanyStreamEvent } from "@/hooks/use-events";
 import { withHostParam } from "@/hooks/use-host-route";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type {
   ApprovalSummary,
@@ -262,7 +262,7 @@ export function WorkflowsView({
   failedApprovals = EMPTY_FAILED,
   onDecideApproval,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The second hash segment — `#/workflows/<workflowId>` (issue #339), so a

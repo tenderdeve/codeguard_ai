@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { BoardItem, BoardKind, BoardSort, BoardStatus, BoardVote } from "@/api/types";
 import { BoardRow } from "@/components/feedback/board-row";
@@ -43,7 +43,7 @@ const STATUS_LABELS = Object.fromEntries(
 );
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Bumped by the page when a local report is forwarded to the hub, so a

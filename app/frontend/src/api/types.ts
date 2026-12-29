@@ -1,4 +1,4 @@
-// TypeScript mirrors of the OpenCompany operator API payloads.
+// TypeScript mirrors of the Codeguard operator API payloads.
 // Kept in sync with src/runtime/types.rs, src/server/operator.rs, and
 // src/feedback/{types,service}.rs.
 

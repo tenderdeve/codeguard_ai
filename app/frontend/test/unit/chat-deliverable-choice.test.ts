@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type { MessageIntent } from "@/api/tasks";
 import { MessageComposer } from "@/views/room/MessageComposer";
 import type { ChannelKind } from "@/views/room/model";
@@ -66,7 +66,7 @@ function recordingClient() {
     },
     subscribe: () => () => {},
   };
-  const client = new OpenCompanyClient(
+  const client = new CodeguardClient(
     { baseUrl: "", company: "acme", operatorToken: "t0ken", sessionHeader: null },
     transport as never,
   );

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2, RotateCcw, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   getPolicy,
   isPolicyStatus,
@@ -266,7 +266,7 @@ export function gatedBy(list: string[], target: string): boolean {
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Whether this viewer may change the policy.
@@ -374,7 +374,7 @@ export function PolicySettings({ client, company, canManage }: Props) {
 
   /** Whether an async completion still belongs to the scope on screen. */
   const isCurrentScope = (origin: {
-    client: OpenCompanyClient;
+    client: CodeguardClient;
     company: string | null;
   }) => {
     const current = scopeRef.current;

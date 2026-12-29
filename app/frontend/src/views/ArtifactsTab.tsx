@@ -35,7 +35,7 @@ import {
   type ArtifactVersion,
   type ArtifactView,
 } from "@/api/artifacts";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -98,7 +98,7 @@ export function ArtifactsTab({
   openArtifactId,
   openVersion,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   taskId: string;
   /**
@@ -373,7 +373,7 @@ export function ArtifactDetail({
   onRefresh,
   onEditingChange,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   artifact: ArtifactView;
   /**
@@ -757,7 +757,7 @@ function ComparePanel({
   company,
   artifact,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   artifact: ArtifactView;
 }) {

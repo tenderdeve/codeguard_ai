@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { InboxDto, InboxMessageDto } from "@/api/types";
 import { InboxView } from "@/views/InboxView";
 
@@ -39,7 +39,7 @@ function msg(over: Partial<InboxMessageDto> = {}): InboxMessageDto {
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(InboxView, { client, company: "acme" }));
   });
@@ -73,7 +73,7 @@ describe("switching agents never leaks a slower read across the boundary", () =>
     const client = {
       listInboxes: vi.fn(() => Promise.resolve([inbox({ key: "alex" }), inbox({ key: "blair", name: "Blair" })])),
       inboxMessages,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
     // The view lands on the first enabled inbox ("alex"), whose read is still
@@ -112,7 +112,7 @@ describe("a failed mailbox read is never mistaken for an empty one", () => {
     const client = {
       listInboxes: vi.fn(() => Promise.resolve([inbox()])),
       inboxMessages: vi.fn(() => Promise.reject(new Error("mailbox host unreachable"))),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
 

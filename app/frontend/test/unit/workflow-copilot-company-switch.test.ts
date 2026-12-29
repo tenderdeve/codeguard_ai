@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph } from "@/api/workflows";
 import { CopilotPanel } from "@/views/workflows/CopilotPanel";
 
@@ -57,7 +57,7 @@ let sent: string[];
  * composer opens) but leaves the tool-slug read hanging — that is the in-flight
  * window, held open for the length of the test.
  */
-function client(): OpenCompanyClient {
+function client(): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/companies/${company}`,
     get: async (path: string) => {
@@ -89,12 +89,12 @@ function client(): OpenCompanyClient {
       sent.push(message);
       return { responses: [{ text: "ok" }] };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
-let panelClient: OpenCompanyClient;
+let panelClient: CodeguardClient;
 
 /** Renders the panel for a company, WITHOUT remounting it — the real switch. */
 async function showCopilot(company: string) {

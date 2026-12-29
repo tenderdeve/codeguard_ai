@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { BUDGET_PAUSE_NOTICE_PREFIX } from "@/hooks/use-events";
 import { RoomView } from "@/views/RoomView";
@@ -53,7 +53,7 @@ interface Overrides {
   redeemBudgetPause?: () => Promise<unknown>;
 }
 
-function clientAs(overrides: Overrides): OpenCompanyClient {
+function clientAs(overrides: Overrides): CodeguardClient {
   const named: Record<string, unknown> = {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) => {
@@ -72,7 +72,7 @@ function clientAs(overrides: Overrides): OpenCompanyClient {
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -121,7 +121,7 @@ function Harness({
   initialTranscripts,
   taskStatusByTaskId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   initialTranscripts: Transcripts;
   taskStatusByTaskId?: Record<string, TaskStatus>;
 }) {
@@ -143,7 +143,7 @@ function Harness({
   });
 }
 
-function tree(client: OpenCompanyClient, transcripts: Transcripts, taskStatusByTaskId?: Record<string, TaskStatus>): ReactNode {
+function tree(client: CodeguardClient, transcripts: Transcripts, taskStatusByTaskId?: Record<string, TaskStatus>): ReactNode {
   return createElement(Harness, { client, initialTranscripts: transcripts, taskStatusByTaskId });
 }
 
@@ -154,7 +154,7 @@ async function flush() {
   });
 }
 
-async function mount(client: OpenCompanyClient, transcripts: Transcripts = {}, taskStatusByTaskId?: Record<string, TaskStatus>) {
+async function mount(client: CodeguardClient, transcripts: Transcripts = {}, taskStatusByTaskId?: Record<string, TaskStatus>) {
   await act(async () => {
     root.render(tree(client, transcripts, taskStatusByTaskId));
   });

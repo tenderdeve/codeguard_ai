@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { fetchRecentRuns, fetchRun } from "@/api/observatory";
 
 /**
@@ -21,7 +21,7 @@ describe("observatory runs on a host without episode fields", () => {
       .fn()
       .mockResolvedValueOnce(refusing("episodeId"))
       .mockResolvedValueOnce({ data: { company: { agentRuns: [{ id: "r1" }] } } });
-    const client = { graphqlRequest } as unknown as OpenCompanyClient;
+    const client = { graphqlRequest } as unknown as CodeguardClient;
     const runs = await fetchRecentRuns(client, "acme", 10);
     expect(runs).toEqual([{ id: "r1" }]);
     expect(graphqlRequest).toHaveBeenCalledTimes(2);
@@ -34,14 +34,14 @@ describe("observatory runs on a host without episode fields", () => {
 
   it("asks once, with the fields, on a host that has them", async () => {
     const graphqlRequest = vi.fn().mockResolvedValue({ data: { company: { agentRun: { id: "r1", episodeId: "ep" } } } });
-    const client = { graphqlRequest } as unknown as OpenCompanyClient;
+    const client = { graphqlRequest } as unknown as CodeguardClient;
     expect(await fetchRun(client, "acme", "r1")).toEqual({ id: "r1", episodeId: "ep" });
     expect(graphqlRequest).toHaveBeenCalledTimes(1);
   });
 
   it("does not retry any other refusal", async () => {
     const graphqlRequest = vi.fn().mockResolvedValue({ errors: [{ message: "forbidden" }] });
-    const client = { graphqlRequest } as unknown as OpenCompanyClient;
+    const client = { graphqlRequest } as unknown as CodeguardClient;
     await expect(fetchRecentRuns(client, "acme")).rejects.toThrow();
     expect(graphqlRequest).toHaveBeenCalledTimes(1);
   });

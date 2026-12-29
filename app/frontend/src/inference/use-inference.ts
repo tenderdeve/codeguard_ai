@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   addProvider,
   deleteProvider,
@@ -95,7 +95,7 @@ export interface InferenceActions {
  * already had.
  */
 export function useInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): InferenceState & InferenceActions {
   const [load, setLoad] = useState<InferenceLoad>("loading");

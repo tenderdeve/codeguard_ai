@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Loader2, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { sendInvoice, type Invoice } from "@/api/finance";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,7 +26,7 @@ import { deriveInvoiceIdempotencyKey } from "@/views/finance/invoiceKey";
 import { fromMinorUnits, toMinorUnits } from "@/views/finance/money";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The Chargebee site, so the confirm line can name which one is billed. */
   site: string | null;

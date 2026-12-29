@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { AccountChoiceSection } from "@/views/connections/AccountChoiceSection";
 
@@ -29,18 +29,18 @@ import { AccountChoiceSection } from "@/views/connections/AccountChoiceSection";
 /** The reload-me copy `SectionUnreachable` renders. Its presence is the bug. */
 const RELOAD_COPY = "Reload to try again";
 
-function hostThatFails(err: unknown): OpenCompanyClient {
+function hostThatFails(err: unknown): CodeguardClient {
   return {
     scopeFor: (company: string | null) =>
       company === null ? "/api/v1/company" : `/api/v1/companies/${company}`,
     get: async () => {
       throw err;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** Two accounts under one toolkit — the only shape this section renders at all. */
-function hostWithTwoAccounts(): OpenCompanyClient {
+function hostWithTwoAccounts(): CodeguardClient {
   return {
     scopeFor: (company: string | null) =>
       company === null ? "/api/v1/company" : `/api/v1/companies/${company}`,
@@ -54,7 +54,7 @@ function hostWithTwoAccounts(): OpenCompanyClient {
         ],
       },
     ],
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -72,7 +72,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(AccountChoiceSection, { client, company: "acme", canManage: true }));
   });

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type McpHealth, type McpServer, type McpSource } from "@/api/types";
 
 /**
@@ -27,7 +27,7 @@ const { McpAddServerDialog } = await import(
   "@/views/connections/McpAddServerDialog"
 );
 
-const client = {} as unknown as OpenCompanyClient;
+const client = {} as unknown as CodeguardClient;
 
 function server(over: Partial<McpServer> & { source: McpSource }): McpServer {
   return {

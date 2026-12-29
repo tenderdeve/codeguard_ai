@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -41,7 +41,7 @@ export function DefaultModelDialog({
   onCancel,
   onSubmit,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The row being set as default, or `null` when the dialog is closed. */
   provider: Provider | null;

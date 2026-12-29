@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { lifecycleAffordances } from "@/lib/lifecycle-controls";
 
 /**
@@ -20,8 +20,8 @@ import { lifecycleAffordances } from "@/lib/lifecycle-controls";
  */
 
 /** A client as the console builds one for a person: cookie session, no bearer. */
-function humanClient(): OpenCompanyClient {
-  return new OpenCompanyClient({
+function humanClient(): CodeguardClient {
+  return new CodeguardClient({
     baseUrl: "",
     company: "acme",
     operatorToken: null,
@@ -30,8 +30,8 @@ function humanClient(): OpenCompanyClient {
 }
 
 /** A client as a hosting console builds one: `?token=` / `VITE_OC_TOKEN`. */
-function platformClient(): OpenCompanyClient {
-  return new OpenCompanyClient({
+function platformClient(): CodeguardClient {
+  return new CodeguardClient({
     baseUrl: "",
     company: "acme",
     operatorToken: "platform-jwt",
@@ -55,7 +55,7 @@ describe("what the console knows about its own credential", () => {
     // `?token=` with nothing after it resolves to `""`, which would be sent as
     // `Bearer ` and refused. A truthiness check keeps the button decision and
     // the header decision reading the same value the same way.
-    const blank = new OpenCompanyClient({
+    const blank = new CodeguardClient({
       baseUrl: "",
       company: "acme",
       operatorToken: "",
@@ -145,7 +145,7 @@ describe("a console holding only a platform bearer (no session at all)", () => {
 });
 
 describe("a console carrying both a platform bearer and a member session", () => {
-  // The console always sends both when it has them (`OpenCompanyClient`), and
+  // The console always sends both when it has them (`CodeguardClient`), and
   // `resolve_principal` prefers the resolved session over the bearer whenever
   // one exists — so this caller reaches `pause` / `resume` as the member, not
   // the platform, and is refused exactly like the member-only case above.

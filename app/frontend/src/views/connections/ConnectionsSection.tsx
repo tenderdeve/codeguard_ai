@@ -1,4 +1,4 @@
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { resolveConnectionPage } from "@/views/connection-pages";
 import { HostingView } from "@/views/HostingView";
 import { InferenceView } from "@/views/InferenceView";
@@ -6,7 +6,7 @@ import { McpServersView } from "@/views/McpServersView";
 import { SkillsView } from "@/views/SkillsView";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The hash's second segment, e.g. `mcp` in `#/connections/mcp`. */
   sub: string | null;

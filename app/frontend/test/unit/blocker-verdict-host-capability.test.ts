@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type { BlockerVerdict } from "@/api/types";
 import { blockerEventVerdict } from "@/api/types";
 import type { Transport, TransportRequest, TransportResponse } from "@/api/transport";
@@ -27,7 +27,7 @@ import type { Transport, TransportRequest, TransportResponse } from "@/api/trans
 
 /** What the canned host answered, and everything it was asked. */
 interface Harness {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   sent: { method: string; url: string; body: Record<string, unknown> }[];
 }
 
@@ -57,7 +57,7 @@ function hostAdvertising(capabilities: string[] | null): Harness {
     cancelsInFlight: true,
   };
   return {
-    client: new OpenCompanyClient(
+    client: new CodeguardClient(
       { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
       transport,
     ),

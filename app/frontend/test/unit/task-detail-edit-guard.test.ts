@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { IrreversibleEffect, TaskDetail } from "@/api/tasks";
 import { dispatchNeedsConfirm } from "@/lib/task-edit";
 
@@ -97,7 +97,7 @@ function detail(over: Partial<TaskDetail> = {}): TaskDetail {
   } as TaskDetail;
 }
 
-function client(d: TaskDetail): OpenCompanyClient {
+function client(d: TaskDetail): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     listTeam: async () => [],
@@ -107,7 +107,7 @@ function client(d: TaskDetail): OpenCompanyClient {
       if (path.includes("/ledgers")) return { ledgers: [] };
       return {};
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

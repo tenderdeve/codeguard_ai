@@ -19,7 +19,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 
 /** The cache is module-level, so each test re-imports `avatar` fresh. */
 async function freshAvatar() {
@@ -60,7 +60,7 @@ function stubFetch() {
 }
 
 function client() {
-  return new OpenCompanyClient({
+  return new CodeguardClient({
     baseUrl: "https://host",
     company: null,
     operatorToken: null,

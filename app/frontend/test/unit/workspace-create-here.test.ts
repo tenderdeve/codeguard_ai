@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
 
@@ -97,7 +97,7 @@ async function render() {
       createElement(ConnectionScopeProvider, {
         scope: { connection: "c1", company: "acme" },
         children: createElement(WorkspaceView, {
-          client: client as unknown as OpenCompanyClient,
+          client: client as unknown as CodeguardClient,
           company: "acme",
         }),
       }),

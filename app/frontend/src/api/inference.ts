@@ -7,10 +7,10 @@
 // The outbound credential is WRITE-ONLY: a `key` is sent on set and stored in
 // the host's secret store; it is never returned. The read shape carries only a
 // `keyConfigured` boolean. Standalone functions over the shared client (mirrors
-// `api/skills.ts` / `api/mcp.ts`), so no change to `OpenCompanyClient` or the
+// `api/skills.ts` / `api/mcp.ts`), so no change to `CodeguardClient` or the
 // shared `api/types.ts` is needed.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { DefaultChoice, ProbeClass, Provider, ProviderHealth } from "@/inference/types";
 
 /**
@@ -358,7 +358,7 @@ export interface InferenceTestResult {
 
 /** The company's effective inference status. */
 export function getInferenceStatus(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InferenceStatus> {
   return client.get<InferenceStatus>(`${client.scopeFor(company)}/inference`);
@@ -366,7 +366,7 @@ export function getInferenceStatus(
 
 /** The model catalog of the endpoint this company is configured against. */
 export function listInferenceModels(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InferenceModelCatalog> {
   return client.get<InferenceModelCatalog>(`${client.scopeFor(company)}/inference/models`);
@@ -379,7 +379,7 @@ export function listInferenceModels(
  * `SetInferenceInput`.
  */
 export function setInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: SetInferenceInput,
 ): Promise<InferenceMutation> {
@@ -393,7 +393,7 @@ export function setInference(
  * `SetInferenceInput`.
  */
 export function revertInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InferenceMutation> {
   return client.del<InferenceMutation>(`${client.scopeFor(company)}/inference`);
@@ -420,7 +420,7 @@ export function revertInference(
  * the console has to surface the failure rather than assume this always works.
  */
 export function restartInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InferenceMutation> {
   return client.post<InferenceMutation>(`${client.scopeFor(company)}/inference/restart`, {});
@@ -533,7 +533,7 @@ export interface EditProviderInput {
 
 /** Connect a provider. */
 export function addProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: AddProviderInput,
 ): Promise<ProviderMutation> {
@@ -542,7 +542,7 @@ export function addProvider(
 
 /** Change a connected provider. The slug is fixed; the kind cannot change. */
 export function editProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   body: EditProviderInput,
@@ -564,7 +564,7 @@ export function editProvider(
  * param because `DELETE` carries no body on this client.
  */
 export function deleteProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   confirmInUse?: boolean,
@@ -583,7 +583,7 @@ export function deleteProvider(
  * response names which ones.
  */
 export function setProviderEnabled(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   enabled: boolean,
@@ -608,7 +608,7 @@ export function setProviderEnabled(
  * will work.
  */
 export function probeDraft(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: { baseUrl: string; key?: string; kind?: string },
 ): Promise<ProbeResult> {
@@ -622,7 +622,7 @@ export function probeDraft(
  * changes is whether a workload may be routed there.
  */
 export function setManagedEnabled(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   enabled: boolean,
 ): Promise<ProviderMutation> {
@@ -639,7 +639,7 @@ export function setManagedEnabled(
  * exactly as its turns would. It never deletes anything, whatever the answer.
  */
 export function testManaged(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<ProbeResult> {
   return client.post<ProbeResult>(`${client.scopeFor(company)}/inference/managed/test`, {});
@@ -676,7 +676,7 @@ export interface ProviderCatalog {
  * The stored key is presented host-side; the console never sees it.
  */
 export function listProviderModels(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
 ): Promise<ProviderCatalog> {
@@ -704,7 +704,7 @@ export function listProviderModels(
  * `editProvider` against; see `use-inference.ts`'s `saveManagedKey`.
  */
 export function setManagedKey(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   key: string,
 ): Promise<ProviderMutation> {
@@ -724,7 +724,7 @@ export function setManagedKey(
  * refuses a bare `{}` body.
  */
 export function setDefaultProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   model: string,
@@ -750,7 +750,7 @@ export function setDefaultProvider(
  * trap.
  */
 export function testProvider(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   slug: string,
   /** The model a routing row has chosen, so the check answers about that id. */
@@ -765,7 +765,7 @@ export function testProvider(
 
 /** Live-probe the resolved provider (one `ping` turn). */
 export function testInference(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<InferenceTestResult> {
   return client.post<InferenceTestResult>(`${client.scopeFor(company)}/inference/test`, {});

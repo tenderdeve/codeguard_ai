@@ -42,7 +42,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   getRun,
   isRunOpen,
@@ -191,7 +191,7 @@ export function AgentRuns({
   agentId,
   agentName,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string;
   agentName: string;
@@ -708,7 +708,7 @@ function RunDetailPanel({
   onDetail,
   onBack,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   run: RunSummary;
   source: RunSource;

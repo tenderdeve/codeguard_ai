@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { runQuery } from "@/api/graphql";
 import { ApiError } from "@/api/types";
 
@@ -16,12 +16,12 @@ function stub(response: { data?: unknown; errors?: unknown }) {
       calls.push(company);
       return response;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, calls };
 }
 
 /** Runs a document expected to be refused, and hands back the typed error. */
-async function refusalFrom(client: OpenCompanyClient): Promise<ApiError> {
+async function refusalFrom(client: CodeguardClient): Promise<ApiError> {
   try {
     await runQuery(client, "{ company { id } }");
   } catch (err) {

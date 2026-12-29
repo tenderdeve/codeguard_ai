@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Task } from "@/api/tasks";
 
 /**
@@ -89,7 +89,7 @@ function fakeClient(patchImpl: (path: string, body: unknown) => Promise<Task>) {
     del,
     listDesks: vi.fn(async () => []),
     listTeam: vi.fn(async () => []),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, patch, del, paths };
 }
 
@@ -119,7 +119,7 @@ function setValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   const onDeleted = vi.fn();

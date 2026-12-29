@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * `AuthConfig.magicLink` false is a host with no mail transport: the mode is
@@ -31,7 +31,7 @@ afterEach(() => {
   container.remove();
 });
 
-function client(config: { magicLink: boolean; passwords: boolean }): OpenCompanyClient {
+function client(config: { magicLink: boolean; passwords: boolean }): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: vi.fn().mockImplementation(async (path: string) => {
@@ -46,10 +46,10 @@ function client(config: { magicLink: boolean; passwords: boolean }): OpenCompany
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
-async function renderLogin(c: OpenCompanyClient) {
+async function renderLogin(c: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(Login, { client: c, company: "acme", onSignedIn: () => {} }),

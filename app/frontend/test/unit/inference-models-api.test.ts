@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listInferenceModels } from "@/api/inference";
 
 describe("the inference model catalog client", () => {
@@ -16,7 +16,7 @@ describe("the inference model catalog client", () => {
           models: [{ id: "provider/model", name: "Model" }],
         };
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     // The catalog travels whole: the route answers with the endpoint that was
     // read as well as the ids, not just a bare list — the console needs
@@ -39,7 +39,7 @@ describe("the inference model catalog client", () => {
         models: [],
         error: "Could not list models from http://localhost:11434/v1: connection refused.",
       }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     const catalog = await listInferenceModels(client, null);
     expect(catalog.models).toEqual([]);

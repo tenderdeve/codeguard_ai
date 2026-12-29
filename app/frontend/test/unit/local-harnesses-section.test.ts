@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type HarnessDto, type TeamMemberDto } from "@/api/types";
 import { LocalHarnesses } from "@/inference/LocalHarnesses";
 
@@ -33,11 +33,11 @@ function member(id: string, harness?: string): TeamMemberDto {
 function fakeClient(
   listHarnesses: () => Promise<HarnessDto[]>,
   roster: TeamMemberDto[] = [],
-): OpenCompanyClient {
-  return { listHarnesses, listTeam: async () => roster } as unknown as OpenCompanyClient;
+): CodeguardClient {
+  return { listHarnesses, listTeam: async () => roster } as unknown as CodeguardClient;
 }
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(LocalHarnesses, { client, company: "acme" }));
   });
@@ -124,7 +124,7 @@ describe("Local harnesses section", () => {
     // page — and silence is the honest rendering of it, since zero is a claim.
     const client = {
       listHarnesses: async () => [harness({ id: "claude", default: true })],
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(client);
     expect(section()).not.toBeNull();
     expect(container.querySelector('[data-testid="local-harness-bound"]')).toBeNull();

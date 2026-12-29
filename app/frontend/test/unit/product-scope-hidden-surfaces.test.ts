@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ComposioStatus } from "@/api/composio";
 import { ApiError } from "@/api/types";
 import { INFERENCE_PROVIDERS, SETUP_INFERENCE_OPTIONS } from "@/api/setup";
@@ -184,7 +184,7 @@ function composioClient(status: ComposioStatus) {
     put: async () => ({ status, note: "" }),
     post: async () => ({ status, note: "" }),
     del: async () => ({ status, note: "" }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 async function mountComposio(status: ComposioStatus) {
@@ -231,7 +231,7 @@ describe("add anyway is earned by the key that was refused, not by the field", (
       put: async () => {
         throw new ApiError(400, "invalid_request", "Composio rejected this key", true);
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await act(async () => {
       root.render(
         createElement(ComposioSection, {
@@ -378,8 +378,8 @@ describe("company creation is gone from every trigger, not just the switcher", (
    * first was hidden, so the question is asked once, where they all ask it.
    */
   it("answers no at the funnel every trigger goes through", () => {
-    const platform = { carriesPlatformBearer: true } as unknown as OpenCompanyClient;
-    const person = { carriesPlatformBearer: false } as unknown as OpenCompanyClient;
+    const platform = { carriesPlatformBearer: true } as unknown as CodeguardClient;
+    const person = { carriesPlatformBearer: false } as unknown as CodeguardClient;
 
     expect(offersCompanyCreation(platform)).toBe(false);
     expect(offersCompanyCreation(person)).toBe(false);
@@ -391,8 +391,8 @@ describe("company creation is gone from every trigger, not just the switcher", (
     // preflight and submit read it — so a scope flag reaching in there would
     // make the shipped path inert while its tests passed against logic nothing
     // could run.
-    const platform = { carriesPlatformBearer: true } as unknown as OpenCompanyClient;
-    const person = { carriesPlatformBearer: false } as unknown as OpenCompanyClient;
+    const platform = { carriesPlatformBearer: true } as unknown as CodeguardClient;
+    const person = { carriesPlatformBearer: false } as unknown as CodeguardClient;
 
     expect(canCreateCompanies(platform)).toBe(true);
     expect(canCreateCompanies(person)).toBe(false);

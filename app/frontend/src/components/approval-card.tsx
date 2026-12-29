@@ -46,7 +46,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   blockerEventVerdict,
   GRANT_DURATIONS,
@@ -816,7 +816,7 @@ export function approvalThreadLink(
  * would skip a new approval that shares its thread with one already pending.
  */
 export function useApprovalThreadLinks(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   approvals: ApprovalSummary[],
   /**
@@ -1135,7 +1135,7 @@ function askerLabel(
  * the moment it releases.
  */
 export function useAskerNames(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   approvals: ApprovalSummary[],
   /** True while the queue is interaction-held (#1593). Defaults to off so the

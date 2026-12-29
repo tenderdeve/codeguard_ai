@@ -4,7 +4,7 @@ import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { GENERAL_CHANNEL_ID } from "@/lib/chat";
 import { TOUR } from "@/tour/steps";
@@ -25,7 +25,7 @@ const DESK_DTO = {
   members: [] as string[],
 };
 
-function stubClient(cognition: string | null): OpenCompanyClient {
+function stubClient(cognition: string | null): CodeguardClient {
   return {
     listDesks: vi.fn(async () => [DESK_DTO]),
     listTeam: vi.fn(async () => []),
@@ -34,7 +34,7 @@ function stubClient(cognition: string | null): OpenCompanyClient {
     chat: vi.fn(),
     reactToMessage: vi.fn(),
     getBudgetPause: vi.fn(async () => null),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -85,7 +85,7 @@ const INFLIGHT_RUN = {
 } as const;
 
 function tree(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   sub: string,
   typing: string[] = [],
   inflight = false,
@@ -118,7 +118,7 @@ function tree(
 
 /** Render (or re-render) this root at `sub`, then let the reads settle. */
 async function renderAt(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   sub: string,
   typing: string[] = [],
   inflight = false,

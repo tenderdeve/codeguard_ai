@@ -3,7 +3,7 @@
 // ## No new host route, on purpose
 //
 // This talks through the company's existing chat surface — `POST {scope}/chat`,
-// via {@link OpenCompanyClient.chat} — addressed to a thread id derived from the
+// via {@link CodeguardClient.chat} — addressed to a thread id derived from the
 // workflow. Three properties of the host make that a real seam rather than a
 // smuggling route, and all three are load-bearing:
 //
@@ -64,7 +64,7 @@
 // ever fails.
 
 import { NODE_CONFIG_FIELDS } from "@/lib/workflow-node-config";
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import { isDetachedChat } from "./types";
 import { PROPOSAL_FENCE } from "./workflow-proposal";
 import {
@@ -537,13 +537,13 @@ export function questionOf(text: string): string {
 /**
  * Asks the copilot a question and returns the company's replies.
  *
- * Throws whatever {@link OpenCompanyClient} throws — a paused company is a 409,
+ * Throws whatever {@link CodeguardClient} throws — a paused company is a 409,
  * an unreachable host is a network error. Callers surface those; there is no
  * degraded mode worth inventing, because a copilot that silently answers nothing
  * is the failure this whole surface is meant to avoid.
  */
 export async function askCopilot(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   workflowId: string,
   context: CopilotContext,
@@ -571,7 +571,7 @@ export async function askCopilot(
  * can leave the copilot usable while making the degraded history visible.
  */
 export async function loadCopilotHistory(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   workflowId: string,
 ): Promise<

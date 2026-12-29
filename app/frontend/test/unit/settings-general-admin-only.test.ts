@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { DomainCard, SmtpCard } from "@/components/domain-settings";
 import { PolicySettings } from "@/components/policy-settings";
 import { useCanManage, useCanManagePolicy } from "@/hooks/use-can-manage";
@@ -18,7 +18,7 @@ import { useCanManage, useCanManagePolicy } from "@/hooks/use-can-manage";
  * level it belongs to, the same way `domain-settings-host-backed.test.ts`
  * does. `settings-coming-soon.test.ts` covers the gate itself.
  */
-function DomainAndSmtp({ client, company, canManage }: { client: OpenCompanyClient; company: string; canManage: boolean }) {
+function DomainAndSmtp({ client, company, canManage }: { client: CodeguardClient; company: string; canManage: boolean }) {
   return createElement(Fragment, null, [
     createElement(DomainCard, { key: "domain", client, company, canManage }),
     createElement(SmtpCard, { key: "smtp", client, company, canManage }),
@@ -71,7 +71,7 @@ const SMTP_UNCONFIGURED = { configured: false };
 function clientAs(
   role: "admin" | "member",
   overrides: { smtp?: unknown } = {},
-): OpenCompanyClient {
+): CodeguardClient {
   const get = (path: string) => {
     if (path.endsWith("/auth/me")) {
       return Promise.resolve({ id: "u1", email: "a@b.c", role, company: "acme" });
@@ -88,14 +88,14 @@ function clientAs(
     scopeFor: () => "/api/v1/companies/acme",
     get,
     defaultCompany: "acme",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /**
  * The platform bearer (`?token=` / `VITE_OC_TOKEN`), with no human session
  * behind it — `carriesPlatformBearer: true` and every `/auth/me` refused.
  */
-function bearerClient(): OpenCompanyClient {
+function bearerClient(): CodeguardClient {
   const get = (path: string) => {
     if (path.endsWith("/auth/me")) {
       return Promise.reject(new ApiError(401, "unauthorized", "not signed in", true));
@@ -110,7 +110,7 @@ function bearerClient(): OpenCompanyClient {
     carriesPlatformBearer: true,
     get,
     defaultCompany: "acme",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /**
@@ -119,7 +119,7 @@ function bearerClient(): OpenCompanyClient {
  * — so a mismatch between what a principal is granted and what each card is
  * told can only pass if the wiring, not just each hook in isolation, is right.
  */
-function SettingsGeneralSlice({ client }: { client: OpenCompanyClient }) {
+function SettingsGeneralSlice({ client }: { client: CodeguardClient }) {
   const canManage = useCanManage(client, "acme");
   const canManagePolicy = useCanManagePolicy(client, "acme");
   return createElement(

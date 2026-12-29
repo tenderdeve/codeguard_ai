@@ -67,7 +67,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listTasks, patchTask, type Task } from "@/api/tasks";
 import type { ApprovalSummary, DecideApproval, Verdict } from "@/api/types";
 import { CreateTaskDialog } from "@/views/CreateTaskDialog";
@@ -138,7 +138,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Every list this company holds, read once by `app-shell.tsx`'s

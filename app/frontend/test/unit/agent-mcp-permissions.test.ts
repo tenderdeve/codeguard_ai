@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ToolPolicyRow } from "@/api/mcp-tool-policy";
 import type {
   AgentMcpPermissions as Picture,
@@ -72,7 +72,7 @@ function picture(over: Partial<Picture> = {}): Picture {
   };
 }
 
-const client = {} as unknown as OpenCompanyClient;
+const client = {} as unknown as CodeguardClient;
 
 let container: HTMLDivElement;
 let root: Root;

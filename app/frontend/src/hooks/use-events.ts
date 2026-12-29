@@ -5,7 +5,7 @@ import type {
   ChatMentionDto,
   TurnStepFailure,
 } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type {
   DeliveryReport,
   WorkflowBlockedNode,
@@ -928,7 +928,7 @@ interface Options {
   /**
    * Re-reads durable state after a structural stream gap, a healthy stream
    * connection, or a stream that failed to open. The latter keeps the hosted
-   * console current while the manager proxy fix in opencompany-microservice#23
+   * console current while the manager proxy fix in codeguard-microservice#23
    * is rolling out.
    */
   onResync?: () => Promise<void> | void;
@@ -1142,7 +1142,7 @@ export type Subscribers = Omit<Options, "pendingApprovals">;
  * poll keeps the console current.
  */
 export function useEvents(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   {
     pendingApprovals,

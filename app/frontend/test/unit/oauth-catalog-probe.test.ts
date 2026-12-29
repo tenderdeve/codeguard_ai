@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { SERVER_FETCH_TIMEOUT_MS, type ComposioStatus } from "@/api/composio";
 import type {
   StreamHandlers,
@@ -127,8 +127,8 @@ function hostAnswering(composio: Staged, connections: string = CONNECTIONS): Rou
   });
 }
 
-function clientOn(transport: Transport): OpenCompanyClient {
-  return new OpenCompanyClient(
+function clientOn(transport: Transport): CodeguardClient {
+  return new CodeguardClient(
     { baseUrl: "https://host.test", company: null, operatorToken: null, sessionHeader: null },
     transport,
   );
@@ -151,7 +151,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-async function mount(client: OpenCompanyClient, company: string | null = null) {
+async function mount(client: CodeguardClient, company: string | null = null) {
   await act(async () => {
     root.render(createElement(OAuthView, { client, company }));
   });

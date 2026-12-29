@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   isDetached,
   isDryRun,
@@ -23,7 +23,7 @@ import {
  */
 
 /** A fake client that records the last POST body. */
-function capturingClient(sink: { path?: string; body?: unknown }): OpenCompanyClient {
+function capturingClient(sink: { path?: string; body?: unknown }): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     post: async <T>(path: string, body: unknown): Promise<T> => {
@@ -31,7 +31,7 @@ function capturingClient(sink: { path?: string; body?: unknown }): OpenCompanyCl
       sink.body = body;
       return { output: {}, pendingApprovals: [] } as unknown as T;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 describe("runWorkflow dry-run payload", () => {

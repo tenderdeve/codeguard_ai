@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { MemoryEntry, MemoryList } from "@/api/memory";
 import { MemoryView } from "@/views/MemoryView";
@@ -48,7 +48,7 @@ function clientAs(opts: { del?: (path: string) => Promise<void> }) {
     },
     post,
     del: vi.fn(opts.del ?? (() => Promise.resolve())),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, post };
 }
 

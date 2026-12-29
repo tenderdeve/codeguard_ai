@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ComposioConnection } from "@/api/composio";
 import { AccountChoiceSection } from "@/views/connections/AccountChoiceSection";
 
@@ -59,7 +59,7 @@ function deferred<T>() {
 }
 
 interface Host {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /** Every company the connection list was read for, oldest first. */
   reads: string[];
   /** Release the pending `PUT …/default`. */
@@ -93,7 +93,7 @@ function host(): Host {
       if (company !== "alpha") return { toolkit: "gmail", connectionId: "", note: "done" };
       return pending.promise;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return {
     client,
     reads,
@@ -105,7 +105,7 @@ function host(): Host {
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, company: string) {
+async function show(client: CodeguardClient, company: string) {
   await act(async () => {
     root.render(
       createElement(AccountChoiceSection, { client, company, canManage: true }),

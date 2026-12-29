@@ -27,7 +27,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Lock, RotateCw } from "lucide-react";
 
 import { loginWithPassword, type SignIn } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AddProviderInput } from "@/api/inference";
 import { SETUP_HANDOFF_FRAGMENT } from "@/setup/state";
 import {
@@ -203,7 +203,7 @@ const AUTH_MODE_COPY: Record<string, { label: string; hint: string }> = {
 
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /**
    * Called once setup has been applied, so the caller can re-enter the console.
    *
@@ -1081,7 +1081,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
                   </span>
                 </span>
                 <span className="mt-2 block">
-                  Stop the <code className="font-mono text-xs">opencompany serve</code> process
+                  Stop the <code className="font-mono text-xs">codeguard serve</code> process
                   and start it again. Opening the console now works, but with the previous
                   values for those settings.
                 </span>
@@ -1449,7 +1449,7 @@ export function offeredAuthModes(status: SetupStatus, current: string): string[]
   // A field `env` owns is one this screen is *reporting*, not offering, and it
   // cannot report a mode it has filtered out. It also cannot tell which mode
   // that is: `FieldDto.value` is read from `config.toml` alone
-  // (`effective_value` in `src/server/setup.rs`), so an `OPENCOMPANY_AUTH_MODE`
+  // (`effective_value` in `src/server/setup.rs`), so an `CODEGUARD_AUTH_MODE`
   // the host is actually running never reaches this list. Withholding on top of
   // that would show a locked picker whose every option is wrong. Nothing here
   // is selectable in that state, so nothing can be walked into.

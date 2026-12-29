@@ -10,7 +10,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { McpServer } from "@/api/types";
 
 const api = vi.hoisted(() => ({
@@ -44,7 +44,7 @@ function server(over: Partial<McpServer> = {}): McpServer {
   };
 }
 
-const client = {} as unknown as OpenCompanyClient;
+const client = {} as unknown as CodeguardClient;
 
 let container: HTMLDivElement;
 let root: Root;

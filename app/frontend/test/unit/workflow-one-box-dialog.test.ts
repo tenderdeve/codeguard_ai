@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { WorkflowGraph } from "@/api/workflows";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
@@ -87,7 +87,7 @@ const PICKER_SUBROUTES = new Set(["tool-slugs", "wired-channels"]);
  * single-workflow read are optional picker sources that each degrade on
  * failure, so one rejection stands in for "this host offers none of them".
  */
-function stubClient(opts: Stub): OpenCompanyClient {
+function stubClient(opts: Stub): CodeguardClient {
   return {
     scopeFor: () => SCOPE,
     listTeam: () => Promise.reject(new Error("not offered by this host")),
@@ -126,7 +126,7 @@ function stubClient(opts: Stub): OpenCompanyClient {
       return Promise.reject(new Error(`unexpected POST ${path}`));
     },
     put: () => Promise.reject(new Error("no put expected")),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -211,7 +211,7 @@ function dialogText(): string {
  * bump the draft epoch from outside, and that is exactly what the late-rejection
  * case below needs to reproduce.
  */
-async function setOpen(client: OpenCompanyClient, isOpen: boolean) {
+async function setOpen(client: CodeguardClient, isOpen: boolean) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {
@@ -225,7 +225,7 @@ async function setOpen(client: OpenCompanyClient, isOpen: boolean) {
   });
 }
 
-async function open(client: OpenCompanyClient) {
+async function open(client: CodeguardClient) {
   await setOpen(client, true);
 }
 

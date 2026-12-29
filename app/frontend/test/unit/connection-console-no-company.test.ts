@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AppSpec, CompanyStatus } from "@/api/types";
 import { HostsProvider } from "@/connections/HostsContext";
 import { ConnectionConsole } from "@/views/ConnectionConsole";
@@ -20,7 +20,7 @@ import { ConnectionConsole } from "@/views/ConnectionConsole";
 
 function spec(over: Partial<AppSpec> = {}): AppSpec {
   return {
-    name: "opencompany",
+    name: "codeguard",
     version: "0.0.0",
     api_url: "",
     cycles_available: false,
@@ -32,7 +32,7 @@ function spec(over: Partial<AppSpec> = {}): AppSpec {
 function client(over: {
   companies?: CompanyStatus[];
   setupComplete?: boolean;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     spec: async () => spec({ setup_complete: over.setupComplete ?? true }),
     listCompanies: async () => over.companies ?? [],
@@ -52,7 +52,7 @@ function client(over: {
       companies: (over.companies ?? []).map((c) => c.id),
       inference: { ready: false, provider: null, base_url: null },
     }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -65,7 +65,7 @@ let root: Root;
  * were — which is what this wrapper is for: supplying the contract without
  * adding anything to the tree under test.
  */
-async function show(c: OpenCompanyClient) {
+async function show(c: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(HostsProvider, {
@@ -153,7 +153,7 @@ describe("a configured host with no companies", () => {
     const platformClient = {
       ...client({ companies: [] }),
       carriesPlatformBearer: true,
-    } as OpenCompanyClient;
+    } as CodeguardClient;
 
     await show(platformClient);
 

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PolicyStatus } from "@/api/policy";
 import { autonomyPromptsNote } from "@/components/policy-settings";
 
@@ -65,7 +65,7 @@ function makeClient(initial: PolicyStatus) {
       path.endsWith("/policy") ? initial : { slugs: [], unwired: [] },
     put: vi.fn(async () => initial),
     del: vi.fn(async () => initial),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -85,7 +85,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(PolicySettings, { client, company: "acme", canManage: true }));
     await Promise.resolve();

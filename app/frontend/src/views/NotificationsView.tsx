@@ -40,7 +40,7 @@
 import { useCallback, useMemo } from "react";
 import { Bell, ShieldCheck } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { NotificationDto } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { PageTabs, pageTabIds, type PageTab } from "@/components/page-tabs";
@@ -69,7 +69,7 @@ export function NotificationsView({
   chatChannelByThread,
   onDecideStart,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   feed: CompanyFeed;
   /** `#/approvals/<taskId>` — forwarded to the queue untouched (issue #883). */

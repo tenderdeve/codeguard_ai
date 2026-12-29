@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { RunSummary } from "@/api/runs";
 import { AgentRuns } from "@/views/team/AgentRuns";
 
@@ -61,14 +61,14 @@ function makeClient(routes: Record<string, unknown>) {
   return {
     get,
     scopeFor: () => "",
-  } as unknown as OpenCompanyClient & { get: typeof get };
+  } as unknown as CodeguardClient & { get: typeof get };
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
 async function mount(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   props: { agentId?: string; agentName?: string } = {},
 ) {
   await act(async () => {
@@ -198,7 +198,7 @@ describe("an agent's run history", () => {
     const client = {
       get,
       scopeFor: () => "",
-    } as unknown as OpenCompanyClient & { get: typeof get };
+    } as unknown as CodeguardClient & { get: typeof get };
     await mount(client);
 
     const failed = container.querySelector<HTMLButtonElement>(
@@ -268,7 +268,7 @@ describe("an agent's run history", () => {
     const client = {
       get,
       scopeFor: () => "",
-    } as unknown as OpenCompanyClient & { get: typeof get };
+    } as unknown as CodeguardClient & { get: typeof get };
 
     await mount(client);
 
@@ -328,7 +328,7 @@ describe("an agent's run history", () => {
     const client = {
       get,
       scopeFor: () => "",
-    } as unknown as OpenCompanyClient & { get: typeof get };
+    } as unknown as CodeguardClient & { get: typeof get };
 
     await mount(client);
 
@@ -376,7 +376,7 @@ describe("an agent's run history", () => {
     const client = {
       get,
       scopeFor: () => "",
-    } as unknown as OpenCompanyClient & { get: typeof get };
+    } as unknown as CodeguardClient & { get: typeof get };
 
     await mount(client);
     await mount(client, { agentId: "designer", agentName: "Dana" });

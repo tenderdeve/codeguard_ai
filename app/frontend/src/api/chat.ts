@@ -1,4 +1,4 @@
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { AttachmentDto } from "./types";
 
 /**
@@ -20,7 +20,7 @@ import type { AttachmentDto } from "./types";
  * carries only the id the host will re-resolve against this company's own tree.
  */
 export async function uploadChatAttachment(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   file: File,
 ): Promise<AttachmentDto> {

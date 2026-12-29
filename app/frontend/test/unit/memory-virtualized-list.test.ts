@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { MemoryEntry, MemoryList } from "@/api/memory";
 import { MemoryView } from "@/views/MemoryView";
 
@@ -27,7 +27,7 @@ function entries(count: number): MemoryEntry[] {
   }));
 }
 
-function clientFor(count: number): OpenCompanyClient {
+function clientFor(count: number): CodeguardClient {
   const list: MemoryList = { items: entries(count) };
   return {
     scopeFor: () => "/api/v1/companies/acme",
@@ -38,10 +38,10 @@ function clientFor(count: number): OpenCompanyClient {
       if (path.endsWith("/memory")) return list;
       throw new Error(`unexpected GET ${path}`);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(MemoryView, { client, company: "acme" }));
   });

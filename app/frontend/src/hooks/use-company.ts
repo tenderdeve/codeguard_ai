@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, CompanyStatus } from "@/api/types";
 import { startVisiblePolling } from "@/lib/visible-poll";
 
@@ -77,7 +77,7 @@ export function withApprovalCount(
  * last good view on transient errors. Re-subscribes when the company changes.
  */
 export function useCompany(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   initialStatus: CompanyStatus,
 ): CompanyFeed {

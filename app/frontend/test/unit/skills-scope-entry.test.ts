@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SkillsView } from "@/views/SkillsView";
 
 /**
@@ -57,7 +57,7 @@ const TEAM = AGENTS.map((agent) => ({
   },
 }));
 
-function clientWith(installed: unknown[] = INSTALLED): OpenCompanyClient {
+function clientWith(installed: unknown[] = INSTALLED): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     listTeam: () => Promise.resolve(TEAM),
@@ -76,13 +76,13 @@ function clientWith(installed: unknown[] = INSTALLED): OpenCompanyClient {
       if (path.endsWith("/skills")) return Promise.resolve(installed);
       return Promise.reject(new Error(`unexpected GET ${path}`));
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });

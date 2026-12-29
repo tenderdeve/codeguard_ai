@@ -6,8 +6,8 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { sentryVitePlugin } from "@sentry/vite-plugin";
 
-// The console is company-agnostic and talks to the OpenCompany operator API.
-// In dev it proxies the API routes to a locally-running `opencompany serve`
+// The console is company-agnostic and talks to the Codeguard operator API.
+// In dev it proxies the API routes to a locally-running `codeguard serve`
 // (default 127.0.0.1:8080), so the app is same-origin and needs no CORS.
 // Override the target with OC_API_TARGET when the host runs elsewhere.
 const API_TARGET = process.env.OC_API_TARGET ?? "http://127.0.0.1:8080";
@@ -23,13 +23,13 @@ const { version } = JSON.parse(
  * The Sentry release tag, computed once and used twice.
  *
  * Shaped to match the host's `observability::config::release_tag`
- * (`opencompany@<version>[+<commit>]`), so a console event and a host event
+ * (`codeguard@<version>[+<commit>]`), so a console event and a host event
  * from the same build carry the same release string whether the operator files
  * them under one Sentry project or two.
  *
  * `SENTRY_RELEASE` wins outright, for a CI that already knows what it is
  * shipping. Otherwise `VITE_BUILD_COMMIT` — the frontend's spelling of the
- * host's `OPENCOMPANY_BUILD_COMMIT` — supplies the commit, shortened to the
+ * host's `CODEGUARD_BUILD_COMMIT` — supplies the commit, shortened to the
  * twelve characters `src/build_stamp.rs` normalizes to. With neither, the
  * version alone: an honest "this build cannot say which commit it is" beats a
  * release name that looks like a commit and is not one.
@@ -38,7 +38,7 @@ function sentryRelease(): string {
   const explicit = (process.env.SENTRY_RELEASE ?? "").trim();
   if (explicit) return explicit;
   const commit = (process.env.VITE_BUILD_COMMIT ?? "").trim().slice(0, 12);
-  return commit ? `opencompany@${version}+${commit}` : `opencompany@${version}`;
+  return commit ? `codeguard@${version}+${commit}` : `codeguard@${version}`;
 }
 
 const RELEASE = sentryRelease();
@@ -122,10 +122,10 @@ export default defineConfig({
       "/healthz": { target: API_TARGET, changeOrigin: true },
       "/spec": { target: API_TARGET, changeOrigin: true },
       "/tiny": { target: API_TARGET, changeOrigin: true },
-      // The pages SDK bundle (`@opencompany/site` + the bundled React the
+      // The pages SDK bundle (`@codeguard/site` + the bundled React the
       // served page import map resolves "react"/"react-dom/client" to) isn't
       // under `/api` — it's served straight off the console's static dir at
-      // `OPENCOMPANY_CONSOLE_DIR` (see `frontend/pages-sdk/`). `{scope}/pages`
+      // `CODEGUARD_CONSOLE_DIR` (see `frontend/pages-sdk/`). `{scope}/pages`
       // itself needs no separate entry here: `{scope}` is already an `/api`
       // path, so it rides the `/api` proxy above.
       "/pages-sdk": { target: API_TARGET, changeOrigin: true },

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2, RotateCcw, Save } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getMcpConfig, putMcpConfig, type McpConfigDoc } from "@/api/mcp-config";
 import { ApiError } from "@/api/types";
 import { formatMcpConfig, mcpConfigChanged, parseMcpConfig } from "@/lib/mcp-json";
@@ -12,7 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Whether this viewer may change the company's tool servers (issue #403). */
   canManage: boolean;

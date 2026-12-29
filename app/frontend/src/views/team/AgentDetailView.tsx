@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { setInboxEnabled } from "@/api/inbox";
 import { listTasks, type Task } from "@/api/tasks";
 import { isDesktopRuntime } from "@/api/transport";
@@ -281,7 +281,7 @@ export function AgentDetailView({
   onAgentNameChange,
   onBack,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string;
   agentNames?: Readonly<Record<string, string>>;
@@ -2508,7 +2508,7 @@ function HarnessAndModel({
    */
   providers: readonly Provider[];
   defaultChoice: DefaultChoice | null | undefined;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   saving: boolean;
   /** Re-read the declared harness list, which re-runs the readiness survey. */
@@ -3116,7 +3116,7 @@ function AvatarDialog({
   onPickMascotSkinColor,
   onPickMascotHandColor,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agent: AgentDetailDto | null;
   /** An avatar save is in flight — the picker is inert until it settles. */

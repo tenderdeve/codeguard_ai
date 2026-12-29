@@ -12,7 +12,7 @@
 // `Credential` in `connections/types.ts` for what that costs and why it is
 // still the right trade where the alternative is no console at all.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import { ApiError } from "./types";
 
 /** What a company may call a user. */
@@ -86,7 +86,7 @@ export interface AuthConfig {
  * no claim route to send anyone to.
  */
 export async function fetchAuthConfig(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<AuthConfig> {
   try {
@@ -154,7 +154,7 @@ export interface RequestCodeResult {
 
 /** Asks for a magic link. */
 export async function requestCode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   email: string,
   redirect?: string,
@@ -171,7 +171,7 @@ export async function requestCode(
 
 /** Redeems a magic link for a session. */
 export async function verifyCode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   code: string,
 ): Promise<SignIn> {
@@ -190,7 +190,7 @@ export async function verifyCode(
  * {@link ApiError.code}.
  */
 export async function claimFirstAdmin(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   email: string,
   password: string,
@@ -216,7 +216,7 @@ export async function claimFirstAdmin(
  * sign-in route.
  */
 export async function redeemSso(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   token: string,
 ): Promise<SignIn> {
   return client.postSignIn<SignIn>("/api/v1/sso/redeem", { token });
@@ -224,7 +224,7 @@ export async function redeemSso(
 
 /** Exchanges an email and password for a session. */
 export async function loginWithPassword(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   email: string,
   password: string,
@@ -233,7 +233,7 @@ export async function loginWithPassword(
 }
 
 /** Who the current session belongs to; throws 401 when signed out. */
-export async function me(client: OpenCompanyClient, company: string | null): Promise<Me> {
+export async function me(client: CodeguardClient, company: string | null): Promise<Me> {
   return client.get<Me>(`${client.scopeFor(company)}/auth/me`);
 }
 
@@ -256,7 +256,7 @@ export function hasNoSession(err: unknown): boolean {
 
 /** Sets or replaces the signed-in user's own password. */
 export async function setPassword(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   password: string,
 ): Promise<Me> {
@@ -291,7 +291,7 @@ export interface WalletChallenge {
  * {@link verifyWalletSignature} answers that.
  */
 export async function requestWalletChallenge(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   address: string,
 ): Promise<WalletChallenge> {
@@ -302,7 +302,7 @@ export async function requestWalletChallenge(
 
 /** Answers a challenge with the wallet's signature, and receives a session. */
 export async function verifyWalletSignature(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   nonce: string,
   signature: string,
@@ -316,7 +316,7 @@ export async function verifyWalletSignature(
 const LOGOUT_TIMEOUT_MS = 30_000;
 
 /** Revokes this session, server-side and in the browser. */
-export async function logout(client: OpenCompanyClient, company: string | null): Promise<void> {
+export async function logout(client: CodeguardClient, company: string | null): Promise<void> {
   await client.post(`${client.scopeFor(company)}/auth/logout`, {}, { timeoutMs: LOGOUT_TIMEOUT_MS });
 }
 
@@ -396,7 +396,7 @@ export function isManifestInvite(invite: Invite): boolean {
 
 /** The company's people. */
 export async function listPeople(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<Person[]> {
   return client.get<Person[]>(`${client.scopeFor(company)}/users`);
@@ -404,7 +404,7 @@ export async function listPeople(
 
 /** Outstanding invites, including the manifest's standing admins. */
 export async function listInvites(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<Invite[]> {
   return client.get<Invite[]>(`${client.scopeFor(company)}/users/invites`);
@@ -418,7 +418,7 @@ export async function listInvites(
  * which is the bug in issue #584.
  */
 export async function invite(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   identifier: string,
   role: UserRole,
@@ -437,7 +437,7 @@ export async function invite(
 
 /** Revokes an invite. */
 export async function revokeInvite(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   inviteId: string,
 ): Promise<void> {
@@ -453,7 +453,7 @@ export async function revokeInvite(
  * default, a value sets it — so saving a name cannot wipe a face.
  */
 export async function updateMe(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   changes: { displayName?: string | null; avatar?: string | null },
 ): Promise<Me> {
@@ -462,7 +462,7 @@ export async function updateMe(
 
 /** Changes a person's role, status, or display name. */
 export async function updatePerson(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   userId: string,
   changes: { role?: UserRole; status?: UserStatus; displayName?: string },
@@ -481,7 +481,7 @@ export async function updatePerson(
  * cost of this option, and why the magic link is usually the better answer.
  */
 export async function resetPassword(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   userId: string,
   password: string,
@@ -494,7 +494,7 @@ export async function resetPassword(
 
 /** Signs someone out everywhere. */
 export async function revokeSessions(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   userId: string,
 ): Promise<{ revoked: number }> {

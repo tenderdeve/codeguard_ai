@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { isDetachedChat, type ChatPostResult } from "@/api/types";
 import { mergeOpenTurns, openTurnsFromRuns, PendingSyncPosts } from "@/lib/live-reply";
 import { reconcileIds, type ChatMessage } from "@/lib/chat";
@@ -10,7 +10,7 @@ import type { Transport, TransportRequest, TransportResponse } from "@/api/trans
  * Posts a chat turn with `detach: true`, so the flag is not buried behind the
  * positional arguments that separate it from the prompt (issue #983).
  */
-function postDetached(c: OpenCompanyClient, text: string): Promise<ChatPostResult> {
+function postDetached(c: CodeguardClient, text: string): Promise<ChatPostResult> {
   return c.chat(text, null, "main", null, undefined, true);
 }
 
@@ -50,7 +50,7 @@ function stubTransport(status: number, body: unknown) {
 function client(status: number, body: unknown) {
   const { transport, sent } = stubTransport(status, body);
   return {
-    client: new OpenCompanyClient(
+    client: new CodeguardClient(
       { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
       transport,
     ),

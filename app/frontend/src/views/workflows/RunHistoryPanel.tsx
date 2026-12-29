@@ -17,7 +17,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   fetchRunArtifacts,
   type DeliveryReport,
@@ -351,7 +351,7 @@ export function RunHistoryPanel({
    * files affordance is simply not offered — the live view always passes it, so
    * the omission only happens in focused render tests that assert other rows.
    */
-  client?: OpenCompanyClient;
+  client?: CodeguardClient;
   /** The scoped company for that fetch — `null` for the default scope. */
   company?: string | null;
   runs: WorkflowRunOutcome[];
@@ -521,7 +521,7 @@ export function RunHistoryRow({
   fixReason,
 }: {
   /** The host client for this row's lazy files fetch (issue #1684), if wired. */
-  client?: OpenCompanyClient;
+  client?: CodeguardClient;
   /** The scoped company for that fetch. */
   company?: string | null;
   run: WorkflowRunOutcome;
@@ -1193,7 +1193,7 @@ function RunFilesSection({
   company,
   runId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   runId: string;
 }) {

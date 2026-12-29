@@ -105,7 +105,7 @@ are three separate responses from three code paths — so a full run prints 24.
 
 ## The two checks worth keeping even if the rest is deleted
 
-- **`console-cache-headers`** — caught [#979](https://github.com/tinyhumansai/opencompany/issues/979).
+- **`console-cache-headers`** — caught [#979](upstream/issues/979).
   A cacheable `index.html` white-screens every returning user after a deploy: the
   stale shell names an entry bundle whose lazy chunks are gone, the SPA fallback
   answers them with HTML, the dynamic import throws, and the page is blank. There
@@ -117,7 +117,7 @@ are three separate responses from three code paths — so a full run prints 24.
   FAIL means a deploy has reintroduced the highest-impact defect the
   2026-08-18 pass found.
 
-- **`workflow-deliveries`** — caught [#981](https://github.com/tinyhumansai/opencompany/issues/981).
+- **`workflow-deliveries`** — caught [#981](upstream/issues/981).
   A run whose nodes are all `ok` can still have delivered nothing. A delivery
   failure deliberately does not populate `error` or flip `nodes[].status`, so
   folding node status scores a dropped report as green.
@@ -144,5 +144,5 @@ Closed when they become testable, and reported as `SKIP` until then:
   changing the tenant's approval tier. See MASTER-QA for two ways to get one.
 - **Persona quality** was only partly scored in that pass, because four of five
   turns were still running when it ended.
-  [#983](https://github.com/tinyhumansai/opencompany/issues/983) makes this
+  [#983](upstream/issues/983) makes this
   properly measurable for the first time.

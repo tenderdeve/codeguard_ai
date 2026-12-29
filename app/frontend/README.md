@@ -1,6 +1,6 @@
-# OpenCompany Console
+# Codeguard Console
 
-A single, **company-agnostic** operator console for any OpenCompany host —
+A single, **company-agnostic** operator console for any Codeguard host —
 built with **Vite + React + TypeScript + Tailwind v4 + [shadcn/ui]**. One build
 talks to any company on any host, discovered at runtime, so it is reused
 everywhere instead of shipping a bespoke UI per example.
@@ -46,7 +46,7 @@ CORS in dev):
 
 ```sh
 # 1. From the repo root — a company on 127.0.0.1:8080
-cargo run --bin opencompany -- serve --company companies/marketing_agency
+cargo run --bin codeguard -- serve --company companies/marketing_agency
 
 # 2. From frontend/ — the console on http://localhost:5173
 npm install
@@ -64,7 +64,7 @@ OC_API_TARGET=http://192.168.1.20:8080 npm run dev
 The same build works against any host/company. Resolution order (first wins):
 
 1. **URL query** — `?api=<url>&company=<id>&token=<token>`
-2. **Runtime global** — `window.OPENCOMPANY_CONFIG` (set in `index.html`; for
+2. **Runtime global** — `window.CODEGUARD_CONFIG` (set in `index.html`; for
    serving the built `dist/` as static files with no rebuild)
 3. **Build env** — `VITE_OC_API`, `VITE_OC_COMPANY`, `VITE_OC_TOKEN`
 4. **Defaults** — same-origin API, single-company mode
@@ -76,7 +76,7 @@ The same build works against any host/company. Resolution order (first wins):
 
 ## Product analytics
 
-The console loads OpenPanel's browser client only in an opted-in, non-Tauri browser, using the TinyHumans project's public client id. React additionally records every hash-routed screen view and native or ARIA button activation with only the route head and control type — never labels, query parameters, or dynamic path segments. Automatic outgoing-link and `data-op-*` attribute collection is disabled. Desktop/Tauri builds remain silent. The id is public by design; do not add a server credential to browser code. Host-side reporting remains separately configured through `OPENCOMPANY_ANALYTICS_*`; see [`docs/spec/runtime/analytics.md`](../docs/spec/runtime/analytics.md).
+The console loads OpenPanel's browser client only in an opted-in, non-Tauri browser, using the TinyHumans project's public client id. React additionally records every hash-routed screen view and native or ARIA button activation with only the route head and control type — never labels, query parameters, or dynamic path segments. Automatic outgoing-link and `data-op-*` attribute collection is disabled. Desktop/Tauri builds remain silent. The id is public by design; do not add a server credential to browser code. Host-side reporting remains separately configured through `CODEGUARD_ANALYTICS_*`; see [`docs/spec/runtime/analytics.md`](../docs/spec/runtime/analytics.md).
 
 ## Design system
 
@@ -121,7 +121,7 @@ backend should read.
 
 Everything is decoupled so you can embed parts elsewhere:
 
-- [`src/api/client.ts`](src/api/client.ts) — a typed `OpenCompanyClient` with no
+- [`src/api/client.ts`](src/api/client.ts) — a typed `CodeguardClient` with no
   React dependency (plus a `connections` seam light hosts can ignore), and
   [`src/api/types.ts`](src/api/types.ts), the payload types mirrored from Rust.
 - [`src/views/`](src/views/) and [`src/components/`](src/components/) —
@@ -175,7 +175,7 @@ test that passes while asserting nothing reports coverage it does not have.
 ## End-to-end suite
 
 ```sh
-cargo build --locked --bin opencompany   # once, from the repository root
+cargo build --locked --bin codeguard   # once, from the repository root
 npm run e2e                              # boots a host, signs in, runs test/e2e/
 npm run e2e -- workflow-edit-delete.spec.ts   # one file
 npm run e2e:headed                       # watch it drive the browser
@@ -228,7 +228,7 @@ statement about that host rather than a debt. Against a gated one they run:
 To run them:
 
 ```sh
-cargo build --locked --features openhuman,tinycortex,mcp --bin opencompany
+cargo build --locked --features openhuman,tinycortex,mcp --bin codeguard
 npm --prefix frontend run e2e:live       # PW_LIVE_BRAIN=1 npm run e2e
 ```
 
@@ -267,7 +267,7 @@ yours to do — this config will not reconfigure a host it did not launch.
 ### The lane with a real model in it
 
 ```sh
-cargo build --locked --features openhuman,tinycortex,mcp --bin opencompany
+cargo build --locked --features openhuman,tinycortex,mcp --bin codeguard
 npm --prefix frontend run e2e:live-llm    # PW_LIVE_LLM=1 npm run e2e
 ```
 
@@ -288,7 +288,7 @@ thinking with a real model gives none of them.
   is scripted, filtered or retried — and supplies the two things a plain
   upstream will not: `/embeddings`, which those routers answer `404` for and the
   host validates the width of, and the model name, so the rung is named once
-  here rather than through the host's own `OPENCOMPANY_INFERENCE_MODEL`. It logs
+  here rather than through the host's own `CODEGUARD_INFERENCE_MODEL`. It logs
   one line per turn naming the tool calls the model chose, because "never asked"
   and "asked and chose nothing" are otherwise the same silence.
 * Point it with `PW_LIVE_LLM_URL` (default `http://127.0.0.1:6969/v1`),
@@ -305,7 +305,7 @@ scripted choices, be what guards it on every push.
 ### The lane with a right answer
 
 ```sh
-cargo build --locked --features openhuman,tinycortex,mcp --bin opencompany
+cargo build --locked --features openhuman,tinycortex,mcp --bin codeguard
 npm --prefix frontend run e2e:euler       # PW_LIVE_LLM=1 PW_EULER=1 npm run e2e
 PW_EULER_PROBLEM=61 npm --prefix frontend run e2e:euler   # a different rung
 ```
@@ -353,7 +353,7 @@ the same reasons plus one more: it takes tens of minutes.
 ### The lane where a desk answers as a room
 
 ```sh
-cargo build --locked --features openhuman,mcp --bin opencompany
+cargo build --locked --features openhuman,mcp --bin codeguard
 npm --prefix frontend run e2e:hive        # PW_LIVE_BRAIN=1 PW_HIVE=1 npm run e2e
 scripts/measure-coordination.sh --mock    # the same company, measured, no browser
 ```
@@ -373,7 +373,7 @@ thresholds in
 ### The lane that compares pixels
 
 ```sh
-cargo build --locked --bin opencompany   # the ordinary default-feature host
+cargo build --locked --bin codeguard   # the ordinary default-feature host
 npm run e2e:visual                       # compare against the committed baselines
 npm run e2e:visual:update                # re-record them
 ```
@@ -418,8 +418,8 @@ host settles the card rather than leaving it parked. The default lane runs all o
 them on every push.
 
 The managed host starts from an **empty** environment and is handed only what it
-needs, so an inherited `OPENCOMPANY_PUBLIC_URL`, `OPENCOMPANY_MAIL_*`,
-`OPENCOMPANY_STORAGE` or `OPENCOMPANY_TENANT_ID` cannot quietly change what you
+needs, so an inherited `CODEGUARD_PUBLIC_URL`, `CODEGUARD_MAIL_*`,
+`CODEGUARD_STORAGE` or `CODEGUARD_TENANT_ID` cannot quietly change what you
 are testing — the first two would stop the host echoing the sign-in code and
 strand the suite in bootstrap. Name anything else it should receive, such as a
 feature-gated build's inference credentials, in `PW_HOST_PASSTHROUGH` (a
@@ -449,8 +449,8 @@ and `/healthz` is a hardcoded `{"status":"ok"}` naming no instance.
 
 So `test/e2e/global-setup.ts` — which runs *after* `webServer` resolves, and is
 therefore the only hook that sees the server actually adopted — asks `/spec` who
-answered and aborts before a single spec runs unless it is an OpenCompany host
-(`application/json`, `name` is `opencompany`) **and** the right one, by
+answered and aborts before a single spec runs unless it is an Codeguard host
+(`application/json`, `name` is `codeguard`) **and** the right one, by
 `instance_id` against the `instance-id` file the host mints under
 `PW_HOST_DATA_DIR`. Both halves are needed: a dev server proxies `/spec` to
 whatever host it points at, so the incident above satisfies the type check alone.
@@ -460,7 +460,7 @@ set `PW_EXPECTED_INSTANCE_ID` to the id you expect. Full reasoning:
 [`test/e2e/host-identity.ts`](test/e2e/host-identity.ts).
 
 The `dist/` can be served as static files by any web server (or mounted by the
-OpenCompany host); use `window.OPENCOMPANY_CONFIG` to point it at the API.
+Codeguard host); use `window.CODEGUARD_CONFIG` to point it at the API.
 
 ## Driving the console from an agent
 

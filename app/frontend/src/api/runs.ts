@@ -1,5 +1,5 @@
 // The run-records API (#242): one *attempt* at a task, and its persisted step
-// trace. Mirrors `tasks.ts` — plain functions over `OpenCompanyClient`, the
+// trace. Mirrors `tasks.ts` — plain functions over `CodeguardClient`, the
 // company scope resolved by `client.scopeFor`, and the host's wire shapes
 // re-transcribed here so `tsc` pins the contract.
 //
@@ -11,7 +11,7 @@
 // re-statusing one, would fabricate a record of work that never ran — the same
 // reason `artifacts.ts` declines to wire the host's create/delete routes.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { TimelineEntry } from "./tasks";
 
 /**
@@ -222,7 +222,7 @@ function queryString(query: RunQuery): string {
 
 /** The company's recorded attempts, **newest first**. */
 export function listRuns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   query: RunQuery = {},
 ): Promise<RunSummary[]> {
@@ -231,7 +231,7 @@ export function listRuns(
 
 /** One attempt and its persisted step trace. 404s when the id names no attempt. */
 export function getRun(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<RunDetail> {

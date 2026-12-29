@@ -4,7 +4,7 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   ApiError,
   type ApprovalSummary,
@@ -97,7 +97,7 @@ function mayHaveLanded(err: unknown, elapsedMs: number): boolean {
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   feed: CompanyFeed;
   /**
@@ -649,7 +649,7 @@ export function ApprovalsView({
  * simply does not appear rather than breaking the page.
  */
 function useStandingGrants(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   /**
    * True while the queue is interaction-held (#1593): the section renders above

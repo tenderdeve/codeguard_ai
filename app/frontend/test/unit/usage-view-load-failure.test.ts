@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CapabilityStatusDto, UsageDto } from "@/api/types";
 import { UsageView } from "@/views/UsageView";
 
@@ -29,7 +29,7 @@ function clientWith({ usage = USAGE, caps = CAPS }: { usage?: UsageDto | Error; 
   return {
     usage: vi.fn(() => (usage instanceof Error ? Promise.reject(usage) : Promise.resolve(usage))),
     capabilityStatus: vi.fn(() => (caps instanceof Error ? Promise.reject(caps) : Promise.resolve(caps))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -47,7 +47,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(UsageView, { client, company: "acme" }));
   });

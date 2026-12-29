@@ -31,7 +31,7 @@
 // never saw, which is the one thing this view exists not to do.
 //
 // The header carries one thing the rows cannot: the **openhuman session key**,
-// `{company}:{agent_id}`. One OpenCompany teammate is one openhuman session,
+// `{company}:{agent_id}`. One Codeguard teammate is one openhuman session,
 // and this is the view where that stops being an architecture claim and becomes
 // a string you can read. It arrives on the DTO, minted by
 // `openhuman_session_key` in `src/harness/session_key.rs` — the same function

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import {
   applyPresence,
@@ -74,7 +74,7 @@ function consoleId(): string {
  * whole reason presence is a lease: no disconnect path has to be correct.
  */
 export function usePresence(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null | undefined,
   options: { enabled?: boolean } = {},
 ) {

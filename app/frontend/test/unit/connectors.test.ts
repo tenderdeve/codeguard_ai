@@ -130,7 +130,7 @@ describe("what a connection is registered as", () => {
 
   it("carries the connector across a reload", () => {
     addConnection({
-      baseUrl: "https://acme.opencompany.cloud",
+      baseUrl: "https://acme.codeguard.cloud",
       connector: { kind: "cloud", tenant: "acme" },
     });
 

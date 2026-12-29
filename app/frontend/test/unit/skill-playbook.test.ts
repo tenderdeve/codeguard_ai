@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { SkillPlaybook } from "@/views/skills/SkillPlaybook";
 
 /**
@@ -22,7 +22,7 @@ const REWRITTEN = "---\nname: Brand Voice\ndescription: How we sound.\n---\nStep
 function clientWith(
   doc: { markdown: string; editable: boolean },
   put?: (body: unknown) => Promise<unknown>,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) =>
@@ -31,13 +31,13 @@ function clientWith(
         : Promise.reject(new Error(`unexpected GET ${path}`)),
     put: (_path: string, body: unknown) =>
       put ? put(body) : Promise.resolve({ id: "brand-voice" }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, canManage = true) {
+async function show(client: CodeguardClient, canManage = true) {
   const onSaved = vi.fn();
   await act(async () => {
     root.render(
@@ -131,7 +131,7 @@ describe("the playbook panel at rest", () => {
     const client = {
       scopeFor: () => "/api/v1/companies/acme",
       get: () => Promise.reject(new Error("not found: no document")),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(client);
     expect(at("skill-doc-failed")?.textContent).toContain("no document");
     expect(at("skill-doc-text")).toBeNull();

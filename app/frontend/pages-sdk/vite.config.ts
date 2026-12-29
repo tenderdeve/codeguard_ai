@@ -4,7 +4,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
-// Builds `@opencompany/site` — the component subset + postMessage `client`
+// Builds `@codeguard/site` — the component subset + postMessage `client`
 // every agent-authored page imports — to `dist/pages-sdk/index.mjs` plus its
 // compiled CSS. Reuses the console's own `@/*` alias so the re-exported
 // `src/components/ui/*` files and `src/index.css` need no edits to build

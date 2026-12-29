@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus, ProvisioningInfo } from "@/api/types";
 import { ApiError } from "@/api/types";
 import {
@@ -83,7 +83,7 @@ function stubClient(opts: {
       vi.fn(() => Promise.resolve({ id: "whatever" } as unknown as CompanyStatus)),
     status: vi.fn(() => Promise.reject(new ApiError(404, "company_not_found", "gone"))),
     listCompanies: vi.fn(() => Promise.resolve([])),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 const emailPreflight = () =>
@@ -110,7 +110,7 @@ function submitButton(): HTMLButtonElement {
   return match as HTMLButtonElement;
 }
 
-async function open(client: OpenCompanyClient, request: CreateCompanyRequest = RESET) {
+async function open(client: CodeguardClient, request: CreateCompanyRequest = RESET) {
   await act(async () => {
     root.render(
       createElement(CreateCompanyDialog, { client, request, onClose, onCreated }),

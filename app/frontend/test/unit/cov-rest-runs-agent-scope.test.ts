@@ -2,7 +2,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listRuns } from "@/api/runs";
 
 /**
@@ -17,7 +17,7 @@ import { listRuns } from "@/api/runs";
 describe("listRuns sends the agent selector the host is asked to narrow by", () => {
   it("puts ?agent= on the wire rather than filtering a fetched page", async () => {
     const get = vi.fn((_path: string) => Promise.resolve([]));
-    const client = { scopeFor: () => "/api/v1/company/acme", get } as unknown as OpenCompanyClient;
+    const client = { scopeFor: () => "/api/v1/company/acme", get } as unknown as CodeguardClient;
 
     await listRuns(client, "acme", { agent: "designer" });
 

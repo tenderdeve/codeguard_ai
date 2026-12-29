@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -65,13 +65,13 @@ function makeClient(detail: AgentDetailDto, updateAgent = vi.fn(async () => deta
     // still address the control they mean.
     listHarnesses: vi.fn(async () => []),
     scopeFor: () => "",
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function mount(client: OpenCompanyClient, agentId: string) {
+async function mount(client: CodeguardClient, agentId: string) {
   await act(async () => {
     root.render(
       createElement(AgentDetailView, {

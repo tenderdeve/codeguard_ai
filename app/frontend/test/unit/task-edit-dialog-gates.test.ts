@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { InflightRun, IrreversibleEffect, Task } from "@/api/tasks";
 
 /**
@@ -115,7 +115,7 @@ function fakeClient() {
     del,
     listDesks: vi.fn(async () => []),
     listTeam: vi.fn(async () => []),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, patch, del };
 }
 
@@ -170,7 +170,7 @@ interface Options {
   task?: Task;
 }
 
-async function mount(client: OpenCompanyClient, opts: Options = {}) {
+async function mount(client: CodeguardClient, opts: Options = {}) {
   const onClose = vi.fn();
   const onSaved = vi.fn();
   const onDeleted = vi.fn();

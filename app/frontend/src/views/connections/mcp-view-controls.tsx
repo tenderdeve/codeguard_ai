@@ -9,7 +9,7 @@ const DEFAULT_LAYOUT: Record<McpMode, McpLayout> = {
   discover: "cards",
 };
 
-const layoutKey = (mode: McpMode) => `opencompany.mcp.layout.${mode}`;
+const layoutKey = (mode: McpMode) => `codeguard.mcp.layout.${mode}`;
 
 function readLayout(mode: McpMode): McpLayout {
   try {

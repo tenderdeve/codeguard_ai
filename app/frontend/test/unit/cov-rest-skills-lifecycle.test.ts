@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Skill } from "@/api/skills";
 import { SKILL_BUILTIN_UNINSTALL_REASON } from "@/lib/skills-list";
 import { SkillsView } from "@/views/SkillsView";
@@ -36,7 +36,7 @@ function skill(over: Partial<Skill> = {}): Skill {
   };
 }
 
-function clientWith(opts: { skills: Skill[]; post?: (path: string) => Promise<unknown> }): OpenCompanyClient {
+function clientWith(opts: { skills: Skill[]; post?: (path: string) => Promise<unknown> }): CodeguardClient {
   const post = vi.fn(opts.post ?? (() => Promise.resolve(undefined)));
   return {
     scopeFor: () => "/api/v1/company/acme",
@@ -49,13 +49,13 @@ function clientWith(opts: { skills: Skill[]; post?: (path: string) => Promise<un
       return Promise.reject(new Error(`unexpected GET ${path}`));
     }),
     post,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SkillsView, { client, company: "acme" }));
   });

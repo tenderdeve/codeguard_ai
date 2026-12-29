@@ -29,7 +29,7 @@ import { useMemo, useState } from "react";
 import { AlertTriangle, Check, Loader2, Workflow, X } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { applyWorkflowProposal, rejectWorkflowProposal, type Task } from "@/api/tasks";
 import {
   ApiError,
@@ -56,7 +56,7 @@ export function TaskWorkflowProposalPanel({
   task,
   onReload,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The In-Review card. The caller guarantees `task.workflowProposal` is set. */
   task: Task;

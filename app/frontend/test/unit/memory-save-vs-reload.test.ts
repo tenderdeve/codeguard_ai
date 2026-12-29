@@ -24,7 +24,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MemoryList, MemoryStatus } from "@/api/memory";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 // Partial mock: keep every constant the view and its dialog render from
 // (kinds, styles, labels), stub only the network calls the add flow and the
@@ -53,7 +53,7 @@ const ON: MemoryStatus = { root: "team:acme", on: true, engine: "local" };
 
 // A client the view never reaches past the api mock; every call stays pending
 // so nothing drives state we are not testing.
-function stubClient(): OpenCompanyClient {
+function stubClient(): CodeguardClient {
   const pending = () => new Promise<never>(() => {});
   return {
     scopeFor: () => "/companies/acme",
@@ -61,7 +61,7 @@ function stubClient(): OpenCompanyClient {
     post: vi.fn(pending),
     put: vi.fn(pending),
     del: vi.fn(pending),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

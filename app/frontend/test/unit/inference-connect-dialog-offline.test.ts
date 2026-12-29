@@ -17,7 +17,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ProviderConnectDialog } from "@/inference/ProviderConnectDialog";
 import type { ConnectDraft, ModelAsk } from "@/inference/ProviderConnectDialog";
 
@@ -32,7 +32,7 @@ let root: Root;
  * would surface as an uncaught timer error at some later moment rather than as
  * this test failing. The list is checked directly.
  */
-function hostileClient(calls: string[]): OpenCompanyClient {
+function hostileClient(calls: string[]): CodeguardClient {
   const refuse = (name: string) => () => {
     calls.push(name);
     throw new Error(`the connect dialog called ${name} with no company`);
@@ -44,7 +44,7 @@ function hostileClient(calls: string[]): OpenCompanyClient {
     put: refuse("put"),
     del: refuse("del"),
     patch: refuse("patch"),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /** Past the connect dialog's own 400ms probe debounce. */

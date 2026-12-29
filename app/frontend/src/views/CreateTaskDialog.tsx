@@ -16,7 +16,7 @@ import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   createTask,
   type CreateTask,
@@ -161,7 +161,7 @@ export function CreateTaskDialog({
   open: boolean;
   onClose: () => void;
   onCreated: (t: Task) => void;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }) {
   const [prompt, setPrompt] = useState("");

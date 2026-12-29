@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   type ApprovalMode,
   type PolicyScope,
@@ -39,7 +39,7 @@ export { tierPatch };
 const EVERYONE = "everyone";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   server: McpServer;
   /** Writes are an admin's. The host answers 403 whatever this says. */

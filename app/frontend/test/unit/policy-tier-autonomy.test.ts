@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PolicyStatus } from "@/api/policy";
 import { NOT_A_POLICY } from "@/api/policy";
 import { widensAutonomy, widensSpendCap, gatedBy } from "@/components/policy-settings";
@@ -86,7 +86,7 @@ function makeClient(initial: PolicyStatus) {
         path.endsWith("/policy") ? initial : { slugs: [], unwired: [] },
       put,
       del,
-    } as unknown as OpenCompanyClient,
+    } as unknown as CodeguardClient,
     put,
     del,
   };
@@ -109,7 +109,7 @@ afterEach(async () => {
   container.remove();
 });
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(PolicySettings, { client, company: "acme", canManage: true }));
     await Promise.resolve();
@@ -249,7 +249,7 @@ describe("changing the autonomy tier", () => {
         path.endsWith("/policy") ? status("supervised") : { slugs: [], unwired: [] },
       put,
       del: async () => status("supervised"),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     await act(async () => {
@@ -309,7 +309,7 @@ describe("changing the autonomy tier", () => {
         path.endsWith("/policy") ? status("supervised") : { slugs: [], unwired: [] },
       put,
       del: async () => status("supervised"),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     expect(container.querySelector<HTMLInputElement>("#always-approve")?.disabled).toBe(true);
@@ -385,7 +385,7 @@ describe("resetting to the manifest's policy", () => {
           : { slugs: [], unwired: [] },
       put: vi.fn(async () => status("full")),
       del,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     await act(async () => {
@@ -524,7 +524,7 @@ describe("resetting to the manifest's policy", () => {
         path.endsWith("/policy") ? initial : { slugs: [], unwired: [] },
       put: vi.fn(async () => status("supervised")),
       del,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     await act(async () => {
@@ -683,7 +683,7 @@ describe("loading the policy", () => {
       get: async () => {
         throw new Error("network down");
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await act(async () => {
       root.render(createElement(PolicySettings, { client: failing, company: "other", canManage: true }));
       await Promise.resolve();
@@ -708,7 +708,7 @@ describe("loading the policy", () => {
           : Promise.resolve({ slugs: [], unwired: [] }),
       put: async () => status("readonly"),
       del: async () => status("readonly"),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(PolicySettings, { client, company: "acme", canManage: true }));
@@ -757,7 +757,7 @@ describe("loading the policy", () => {
           : Promise.resolve({ slugs: [], unwired: [] }),
       put,
       del: async () => acme,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(PolicySettings, { client, company: "acme", canManage: true }));
@@ -814,7 +814,7 @@ describe("loading the policy", () => {
       },
       put: async () => status("readonly"),
       del: async () => status("readonly"),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(PolicySettings, { client, company: "acme", canManage: true }));
@@ -893,7 +893,7 @@ describe("a write the console cannot read back", () => {
         path.endsWith("/policy") ? status("supervised") : { slugs: [], unwired: [] },
       put,
       del: vi.fn(),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     await act(async () => {
@@ -931,7 +931,7 @@ describe("a write the console cannot read back", () => {
           : { slugs: [], unwired: [] },
       put: vi.fn(),
       del,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await mount(client);
 
     await act(async () => {

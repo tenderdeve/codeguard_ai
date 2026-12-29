@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type BoardItem, type BoardPage } from "@/api/types";
 import { FeedbackBoard } from "@/views/feedback/FeedbackBoard";
 
@@ -59,11 +59,11 @@ afterEach(() => {
   container.remove();
 });
 
-function render(client: Partial<OpenCompanyClient>, onAvailability = vi.fn()): void {
+function render(client: Partial<CodeguardClient>, onAvailability = vi.fn()): void {
   act(() => {
     root.render(
       createElement(FeedbackBoard, {
-        client: client as OpenCompanyClient,
+        client: client as CodeguardClient,
         company: "acme",
         refreshKey: 0,
         onAvailability,

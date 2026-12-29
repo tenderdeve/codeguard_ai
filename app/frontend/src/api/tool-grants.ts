@@ -14,9 +14,9 @@
 // clears every console grant.
 //
 // Standalone functions over the shared client (mirrors `api/policy.ts`), so no
-// change to `OpenCompanyClient` or the shared `api/types.ts` is needed.
+// change to `CodeguardClient` or the shared `api/types.ts` is needed.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** The company's effective tool grants, and what the console may add. */
 export interface ToolGrants {
@@ -57,7 +57,7 @@ export interface ToolGrants {
 
 /** Reads the company's effective tool grants. */
 export function getToolGrants(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<ToolGrants> {
   return client.get<ToolGrants>(`${client.scopeFor(company)}/tools/grants`);
@@ -72,7 +72,7 @@ export function getToolGrants(
  * with these", which is a different and revocable operation.
  */
 export function grantTool(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   namespace: string,
 ): Promise<ToolGrants> {
@@ -88,7 +88,7 @@ export function grantTool(
  * the console added.
  */
 export function revokeTool(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   namespace?: string,
 ): Promise<ToolGrants> {

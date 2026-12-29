@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskRoutingDto } from "@/api/types";
 import { DeskRoutingPanel } from "@/views/company/routing/DeskRoutingPanel";
 
@@ -48,14 +48,14 @@ function client(initial: DeskRoutingDto) {
   );
   const resetDeskRouting = vi.fn().mockResolvedValue(dto({ source: "manifest" }));
   return {
-    stub: { getDeskRouting, putDeskRouting, resetDeskRouting } as unknown as OpenCompanyClient,
+    stub: { getDeskRouting, putDeskRouting, resetDeskRouting } as unknown as CodeguardClient,
     getDeskRouting,
     putDeskRouting,
     resetDeskRouting,
   };
 }
 
-async function render(stub: OpenCompanyClient, props: Partial<Parameters<typeof DeskRoutingPanel>[0]> = {}) {
+async function render(stub: CodeguardClient, props: Partial<Parameters<typeof DeskRoutingPanel>[0]> = {}) {
   await act(async () => {
     root.render(createElement(DeskRoutingPanel, { client: stub, company: "acme", deskId: "engineering", ...props }));
   });
@@ -140,7 +140,7 @@ describe("DeskRoutingPanel", () => {
   });
 
   it("says so on a host with no routing read", async () => {
-    const panel = await render({} as unknown as OpenCompanyClient);
+    const panel = await render({} as unknown as CodeguardClient);
     expect(panel.dataset.state).toBe("unavailable");
   });
 });

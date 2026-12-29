@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * `AuthConfig.passwords` says whether this company offers password sign-in
@@ -30,7 +30,7 @@ afterEach(() => {
   container.remove();
 });
 
-function client(passwords: boolean): OpenCompanyClient {
+function client(passwords: boolean): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: vi.fn().mockImplementation(async (path: string) => {
@@ -39,7 +39,7 @@ function client(passwords: boolean): OpenCompanyClient {
       throw new Error(`unexpected GET ${path}`);
     }),
     post: vi.fn(),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 async function renderLogin(passwords: boolean) {

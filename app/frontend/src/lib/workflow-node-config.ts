@@ -9,7 +9,7 @@
 // matching controls before they joined the shared `NODE_KINDS` palette. These
 // forms emit EXACTLY the keys the tinyflows executors
 // read — verified against `catalog.rs`, `nodes/integration/*`, and
-// OpenCompany's `translate.rs` (which lays a node's `config` over the derived
+// Codeguard's `translate.rs` (which lays a node's `config` over the derived
 // defaults verbatim):
 //
 //   tool_call     { slug, args, connection_ref }

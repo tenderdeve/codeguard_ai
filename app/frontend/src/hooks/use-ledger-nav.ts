@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listLedgers, type LedgerSummary } from "@/api/ledgers";
 
 export interface LedgerNav {
@@ -37,7 +37,7 @@ export interface LedgerNav {
 }
 
 export function useLedgerNav(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): LedgerNav {
   const [ledgers, setLedgers] = useState<LedgerSummary[]>([]);

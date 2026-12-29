@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentDetailDto } from "@/api/types";
 import { AgentDetailView } from "@/views/team/AgentDetailView";
 
@@ -40,7 +40,7 @@ function detail(id: string): AgentDetailDto {
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, agentId: string) {
+async function show(client: CodeguardClient, agentId: string) {
   await act(async () => {
     root.render(
       createElement(AgentDetailView, { client, company: null, agentId, onBack: () => {} }),
@@ -90,7 +90,7 @@ describe("the inbox toggle's pending state, across a same-document navigation be
       listHarnesses: vi.fn(() => Promise.resolve([])),
       put,
       scopeFor: () => "/api/v1/company",
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client, "agent-a");
     expect(inboxToggle().disabled).toBe(false);

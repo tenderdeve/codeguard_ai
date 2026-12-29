@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type {
   ApprovalSummary,
   BlockerVerdict,
@@ -320,7 +320,7 @@ function client(body: unknown) {
     cancelsInFlight: true,
   };
   return {
-    client: new OpenCompanyClient(
+    client: new CodeguardClient(
       { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
       transport,
     ),

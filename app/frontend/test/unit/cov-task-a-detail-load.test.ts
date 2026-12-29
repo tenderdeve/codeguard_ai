@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TaskDetail } from "@/api/tasks";
 
 /**
@@ -56,7 +56,7 @@ function detail(over: Partial<TaskDetail> = {}): TaskDetail {
  * `useCanManage` call would produce here.
  */
 function client(reads: Array<() => Promise<unknown>>): {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   paths: string[];
 } {
   let n = 0;
@@ -75,7 +75,7 @@ function client(reads: Array<() => Promise<unknown>>): {
       if (path.includes("/ledgers")) return { ledgers: [] };
       return {};
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client: c, paths };
 }
 
@@ -84,7 +84,7 @@ let root: Root;
 
 const { TaskDetailView } = await import("@/views/TaskDetailView");
 
-async function render(c: OpenCompanyClient) {
+async function render(c: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(TaskDetailView, {

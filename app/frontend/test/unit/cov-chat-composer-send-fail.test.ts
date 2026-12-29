@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import type { Transcripts } from "@/views/room/model";
 import { RoomView } from "@/views/RoomView";
@@ -26,7 +26,7 @@ import { RoomView } from "@/views/RoomView";
 
 const DESK_DTO = { id: "main", name: "main", description: "The main channel", members: [] as string[] };
 
-function clientAs(chat: () => Promise<never>): OpenCompanyClient {
+function clientAs(chat: () => Promise<never>): CodeguardClient {
   const named: Record<string, unknown> = {
     scopeFor: () => "/api/v1/companies/acme",
     listDesks: () => Promise.resolve([DESK_DTO]),
@@ -34,7 +34,7 @@ function clientAs(chat: () => Promise<never>): OpenCompanyClient {
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -68,7 +68,7 @@ afterEach(() => {
 });
 
 /** Owns `transcripts` state itself, the way `AppShell` does for the real view. */
-function Harness({ client }: { client: OpenCompanyClient }) {
+function Harness({ client }: { client: CodeguardClient }) {
   const [transcripts, setTranscripts] = useState<Transcripts>({});
   return createElement(RoomView, {
     client,
@@ -82,7 +82,7 @@ function Harness({ client }: { client: OpenCompanyClient }) {
   });
 }
 
-function tree(client: OpenCompanyClient): ReactNode {
+function tree(client: CodeguardClient): ReactNode {
   return createElement(ConnectionScopeProvider, {
     scope: { connection: "local", company: "acme" },
     children: createElement(Harness, { client }),
@@ -96,7 +96,7 @@ async function flush() {
   });
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(tree(client));
   });

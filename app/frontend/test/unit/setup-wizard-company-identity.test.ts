@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import {
   SetupWizard,
@@ -72,7 +72,7 @@ function clientWith(
   s: SetupStatus,
   source: "preset" | "fallback",
   applied: { body?: unknown },
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     get: async () => s,
     post: async (path: string, body: unknown) => {
@@ -100,7 +100,7 @@ function clientWith(
       }
       return {};
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -160,14 +160,14 @@ const nameFields = () =>
   container.querySelectorAll('[data-testid="setup-company-name"]').length;
 
 /** Render, and walk as far as the business step without answering it. */
-async function walkToBusiness(client: OpenCompanyClient) {
+async function walkToBusiness(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });
 }
 
 /** business -> sign-in (none) -> review, with the business step answered. */
-async function walkToReview(client: OpenCompanyClient, template: string | null) {
+async function walkToReview(client: CodeguardClient, template: string | null) {
   await walkToBusiness(client);
   if (template) await pickTemplate(template);
   else await fill("setup-field-industry", "E-commerce — homeware online");
@@ -505,7 +505,7 @@ describe("the sign-in modes a first run may offer", () => {
 
   it("reports every mode, wallet included, when env owns the field", () => {
     // `FieldDto.value` is read from `config.toml` alone, so an
-    // `OPENCOMPANY_AUTH_MODE=wallet` never reaches `current`. The picker is
+    // `CODEGUARD_AUTH_MODE=wallet` never reaches `current`. The picker is
     // locked in that state and is reporting rather than offering — filtering
     // there would show an operator a disabled list whose every option is wrong.
     const envOwned = status({

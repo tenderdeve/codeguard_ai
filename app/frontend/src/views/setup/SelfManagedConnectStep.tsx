@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Plus } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AddProviderInput } from "@/api/inference";
 import type { SetupInput } from "@/api/setup";
 import { probeSetupDraft, testSetupComposioKey } from "@/api/setup";
@@ -88,7 +88,7 @@ export function SelfManagedConnectStep({
   composio,
   onComposio,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /** The provider staged for the apply, or `null` while none is. */
   draft: AddProviderInput | null;
   onDraft: (next: AddProviderInput | null) => void;

@@ -13,7 +13,7 @@
 // `total_in_minor_units` keeps saying what unit it is in, which a camelCase
 // rewrite to `total` would quietly drop.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** A Chargebee invoice, as the host projects it. Money is integer minor units. */
 export interface Invoice {
@@ -118,7 +118,7 @@ function query(params: Record<string, string | number | undefined>): string {
 
 /** Lists invoices, newest first as Chargebee orders them. */
 export async function listInvoices(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   filter: InvoiceFilter = {},
 ): Promise<Invoice[]> {
@@ -133,7 +133,7 @@ export async function listInvoices(
 
 /** Reads one invoice. */
 export async function getInvoice(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   invoiceId: string,
 ): Promise<Invoice> {
@@ -144,7 +144,7 @@ export async function getInvoice(
 
 /** Looks a customer up by email. `null` means nobody matched — not an error. */
 export async function getCustomer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   email: string,
 ): Promise<Customer | null> {
@@ -155,7 +155,7 @@ export async function getCustomer(
 
 /** Raises an invoice. Admin-only on the host; bills a real customer. */
 export async function sendInvoice(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: SendInvoice,
 ): Promise<Invoice> {
@@ -167,7 +167,7 @@ export async function sendInvoice(
 
 /** Verifies the stored Chargebee credential against the real site. */
 export async function testChargebee(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<TestResult> {
   return client.post<TestResult>(
@@ -177,7 +177,7 @@ export async function testChargebee(
 
 /** Reads the wallet balance, one entry per currency. */
 export async function getBalance(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<Balance[]> {
   return client.get<Balance[]>(
@@ -193,7 +193,7 @@ export async function getBalance(
  * silently work around. Build the window with `defaultWindow`.
  */
 export async function listTransactions(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   since: string,
   until: string,
@@ -206,7 +206,7 @@ export async function listTransactions(
 
 /** Verifies the stored PayPal credential against the real environment. */
 export async function testPaypal(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<TestResult> {
   return client.post<TestResult>(

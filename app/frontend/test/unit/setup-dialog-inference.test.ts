@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { InferenceStatus } from "@/api/inference";
 import type { TeamMemberDto } from "@/api/types";
 import { SetupDialog } from "@/setup/SetupDialog";
@@ -64,7 +64,7 @@ function clientWith(
     roster?: TeamMemberDto[];
     role?: "admin" | "member";
   } = {},
-): OpenCompanyClient & { removed: string[] } {
+): CodeguardClient & { removed: string[] } {
   const removed: string[] = [];
   const role = over.role ?? "admin";
   return {
@@ -88,7 +88,7 @@ function clientWith(
       removed.push(agentId);
     },
     removed,
-  } as unknown as OpenCompanyClient & { removed: string[] };
+  } as unknown as CodeguardClient & { removed: string[] };
 }
 
 let container: HTMLDivElement;
@@ -112,7 +112,7 @@ afterEach(() => {
 });
 
 async function show(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   over: {
     redesign?: boolean;
     fallbackIds?: string[];
@@ -301,7 +301,7 @@ describe("readiness is the addressed company's, not the host's", () => {
         if (path.endsWith("/auth/me")) return roleRead;
         return Promise.resolve(ECHO);
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
     expect(find("setup-inference-notice")?.textContent).toContain("can't reach a model");
@@ -333,7 +333,7 @@ describe("readiness is the addressed company's, not the host's", () => {
           statuses[company] = resolve;
         });
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     const render = (company: string) =>
       act(async () => {
@@ -624,7 +624,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         removed.push(agentId);
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client);
     await runFlow(); // first pass creates the fallback team
     await click(find("setup-try-redesign")!);
@@ -654,7 +654,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         if (idx >= 0) roster.splice(idx, 1);
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     // The dialog reopens in redesign mode with the *original* fallback debt;
     // that boundary is stale once the first redesign build-out has swept it.
     await show(client, { redesign: true, fallbackIds: ["old-1"] });
@@ -712,7 +712,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         const idx = roster.findIndex((m) => m.id === agentId);
         if (idx >= 0) roster.splice(idx, 1);
       },
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, {
       redesign: true,
       fallbackIds: ["old-1"],
@@ -755,7 +755,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         if (agentId === "n1") throw new Error("nope");
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, {
       redesign: true,
       fallbackIds: ["f1"],
@@ -791,7 +791,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         removed.push(agentId);
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, { redesign: true, fallbackIds: ["f1"] });
     await answer("setup-field-industry", "E-commerce — homeware");
     await answer("setup-field-teamHint", "");
@@ -832,7 +832,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         removed.push(agentId);
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, { redesign: true, fallbackIds: ["f1"] });
     await answer("setup-field-industry", "E-commerce — homeware");
     await answer("setup-field-teamHint", "");
@@ -879,7 +879,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         if (agentId === "f1") throw new Error("nope");
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, {
       redesign: true,
       fallbackIds: ["f1"],
@@ -938,7 +938,7 @@ describe("a replacing build-out clears the team it replaces", () => {
         if (firstRun && agentId === "n1") throw new Error("nope");
       },
       removed,
-    } as unknown as OpenCompanyClient & { removed: string[] };
+    } as unknown as CodeguardClient & { removed: string[] };
     await show(client, { redesign: true, fallbackIds: ["f1"] });
     await answer("setup-field-industry", "E-commerce — homeware");
     await answer("setup-field-teamHint", "");

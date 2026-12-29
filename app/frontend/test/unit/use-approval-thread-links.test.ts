@@ -4,20 +4,20 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary } from "@/api/types";
 import { useApprovalThreadLinks, type ApprovalThreadLink } from "@/components/approval-card";
 
 const T0 = new Date("2026-08-20T20:00:00Z").getTime();
 
-function fakeClient(): OpenCompanyClient {
+function fakeClient(): CodeguardClient {
   return {
     listDesks: vi.fn(async () => [
       { id: "general", name: "General", kind: "general", mutable: false, members: [] },
       { id: "engineering", name: "Engineering", members: [] },
     ]),
     listTeam: vi.fn(async () => []),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 function approval(id: string, thread?: string): ApprovalSummary {
@@ -40,7 +40,7 @@ function Probe({
   approvals,
   holding = false,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   approvals: ApprovalSummary[];
   holding?: boolean;
 }) {
@@ -48,7 +48,7 @@ function Probe({
   return null;
 }
 
-async function render(client: OpenCompanyClient, approvals: ApprovalSummary[]) {
+async function render(client: CodeguardClient, approvals: ApprovalSummary[]) {
   await act(async () => {
     root.render(createElement(Probe, { client, approvals }));
   });
@@ -121,7 +121,7 @@ describe("useApprovalThreadLinks", () => {
     const client = {
       listDesks: vi.fn(async () => []),
       listTeam: vi.fn(async () => []),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await render(client, [approval("a1", "general")]);
 
     expect(lastLinks?.has("a1")).toBe(false);
@@ -136,7 +136,7 @@ describe("useApprovalThreadLinks", () => {
         throw new Error("offline");
       }),
       listTeam: vi.fn(async () => []),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await render(client, [approval("a1", "general")]);
 
     expect(lastLinks?.has("a1")).toBe(false);
@@ -157,7 +157,7 @@ describe("useApprovalThreadLinks", () => {
           }),
       ),
       listTeam: vi.fn(async () => []),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(

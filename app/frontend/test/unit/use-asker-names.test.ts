@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary } from "@/api/types";
 import { useAskerNames } from "@/components/approval-card";
 
@@ -30,7 +30,7 @@ function Probe({
   approvals,
   holding,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   approvals: ApprovalSummary[];
   holding: boolean;
 }) {
@@ -46,7 +46,7 @@ function controllableClient(roster: { id: string; name: string }[]) {
     resolve = r;
   });
   return {
-    client: { listTeam: () => promise } as unknown as OpenCompanyClient,
+    client: { listTeam: () => promise } as unknown as CodeguardClient,
     resolveRoster: () => resolve(roster),
   };
 }

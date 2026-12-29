@@ -9,7 +9,7 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   ApiError,
   type ApprovalSummary,
@@ -395,7 +395,7 @@ function channelMap(desks: Desk[], members: TeamMember[]): Record<string, string
 }
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   initialStatus: CompanyStatus;
   companies: CompanyStatus[];
@@ -1502,7 +1502,7 @@ export function AppShell({
    * is indistinguishable from one that is never needed. What made it visible is
    * the hosted tenant, where the manager's proxy buffers whole response bodies
    * and an SSE stream therefore never delivers a frame at all
-   * (`opencompany-microservice#23`). There the poll is not a backstop — it is
+   * (`codeguard-microservice#23`). There the poll is not a backstop — it is
    * the only delivery path — and a detached turn's reply simply never appeared.
    *
    * So the lifetime that governs this read is the component's, not the effect's.

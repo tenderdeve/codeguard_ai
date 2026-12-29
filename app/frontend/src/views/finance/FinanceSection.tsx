@@ -1,6 +1,6 @@
 import { lazy, Suspense } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { RouteLoading } from "@/components/route-loading";
 import { resolveFinancePage } from "@/views/finance/finance-pages";
 import { InvoicingView } from "@/views/finance/InvoicingView";
@@ -26,7 +26,7 @@ export {
 } from "@/views/finance/finance-pages";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The hash's second segment, e.g. `wallet` in `#/finances/wallet`. */
   sub: string | null;
@@ -44,7 +44,7 @@ interface Props {
  * right home for a credential and the wrong home for everything else about
  * money: a settings tab is a place an operator visits once, and invoices and a
  * balance are read repeatedly. "Billing" was also ambiguous in a product that is
- * itself billed — an operator reading it reasonably expects *what OpenCompany
+ * itself billed — an operator reading it reasonably expects *what Codeguard
  * charges me*, which is Settings → Usage. The credential forms now sit in a
  * collapsible panel at the top of the page whose data they unlock.
  *

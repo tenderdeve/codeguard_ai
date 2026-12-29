@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { NotificationDto } from "@/api/types";
 import type { WorkflowGraph } from "@/api/workflows";
 import { WEEK1_NUDGE_KIND } from "@/lib/week1-nudge";
@@ -128,7 +128,7 @@ const named = (label: string) =>
   Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.trim() === label) ?? null;
 const banner = () => container.querySelector('[data-testid="workflow-week1-nudge"]');
 
-function baseClient(overrides: Partial<OpenCompanyClient>): OpenCompanyClient {
+function baseClient(overrides: Partial<CodeguardClient>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => {
@@ -142,7 +142,7 @@ function baseClient(overrides: Partial<OpenCompanyClient>): OpenCompanyClient {
     del: async () => {},
     markNotificationsRead: async () => ({ unread: 0 }),
     ...overrides,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 describe("the week-1 nudge banner (PR #1878 review)", () => {

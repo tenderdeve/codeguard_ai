@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 const api = vi.hoisted(() => ({
   clearBilling: vi.fn(),
@@ -41,12 +41,12 @@ let root: Root;
  * as non-admin. A fixture that did not say would be asserting a member's view
  * of a confirmation flow only an admin can reach.
  */
-function client(): OpenCompanyClient {
+function client(): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: () =>
       Promise.resolve({ id: "u1", email: "a@b.c", role: "admin", company: "acme" }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 function button(label: string): HTMLButtonElement {

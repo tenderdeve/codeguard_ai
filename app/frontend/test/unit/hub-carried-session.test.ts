@@ -2,7 +2,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type {
   StreamHandlers,
   Transport,
@@ -69,8 +69,8 @@ class StubTransport implements Transport {
   }
 }
 
-function clientWith(session: string | null, transport: Transport): OpenCompanyClient {
-  return new OpenCompanyClient(
+function clientWith(session: string | null, transport: Transport): CodeguardClient {
+  return new CodeguardClient(
     {
       baseUrl: "https://acme.example.com",
       company: null,
@@ -114,7 +114,7 @@ describe("sending a carried session", () => {
   it("puts it on every request", async () => {
     const t = new StubTransport();
     await clientWith("acme.tok", t).get("/api/v1/company/status");
-    expect(t.seen[0].headers["x-opencompany-session"]).toBe("acme.tok");
+    expect(t.seen[0].headers["x-codeguard-session"]).toBe("acme.tok");
   });
 
   it("puts it on the event stream too", () => {
@@ -124,7 +124,7 @@ describe("sending a carried session", () => {
     // unauthorized client.
     const t = new StubTransport();
     clientWith("acme.tok", t).subscribeToEvents(null, { onMessage: () => {} });
-    expect(t.streams[0].headers?.["x-opencompany-session"]).toBe("acme.tok");
+    expect(t.streams[0].headers?.["x-codeguard-session"]).toBe("acme.tok");
   });
 
   it("sends nothing extra when there is no carried session", async () => {
@@ -132,7 +132,7 @@ describe("sending a carried session", () => {
     // existed, or the cookie deployment starts depending on the hub's code path.
     const t = new StubTransport();
     await clientWith(null, t).get("/api/v1/company/status");
-    expect(t.seen[0].headers["x-opencompany-session"]).toBeUndefined();
+    expect(t.seen[0].headers["x-codeguard-session"]).toBeUndefined();
   });
 
   it("asks for the header carrier only when signing in, and only cross-origin", async () => {
@@ -145,18 +145,18 @@ describe("sending a carried session", () => {
     await client.postSignIn("/api/v1/company/auth/verify", { code: "x" });
     await client.post("/api/v1/company/chat", { message: "hi" });
 
-    expect(t.seen[0].headers["x-opencompany-session-carrier"]).toBe("header");
-    expect(t.seen[1].headers["x-opencompany-session-carrier"]).toBeUndefined();
+    expect(t.seen[0].headers["x-codeguard-session-carrier"]).toBe("header");
+    expect(t.seen[1].headers["x-codeguard-session-carrier"]).toBeUndefined();
   });
 
   it("does not ask for the header carrier on a same-origin sign-in", async () => {
     const t = new StubTransport();
-    const client = new OpenCompanyClient(
+    const client = new CodeguardClient(
       { baseUrl: "", company: null, operatorToken: null, sessionHeader: null },
       t,
     );
     await client.postSignIn("/api/v1/company/auth/verify", { code: "x" });
-    expect(t.seen[0].headers["x-opencompany-session-carrier"]).toBeUndefined();
+    expect(t.seen[0].headers["x-codeguard-session-carrier"]).toBeUndefined();
   });
 });
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ExternalLink, Loader2, Sparkles } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -54,7 +54,7 @@ interface Props {
   /** Saves the model chosen in step two, against the same key already saved in step one. */
   onSubmitModel: (model: string) => void;
   /** Needed only by step two's {@link ModelField}, which takes list mode and fetches nothing. */
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * Starts the one-click grant (`hubLink` on the status): the person signs in

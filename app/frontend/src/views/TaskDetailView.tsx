@@ -74,7 +74,7 @@ import {
   type DecideApproval,
   type Verdict,
 } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   isTaskTab,
   tabForFocus,
@@ -405,7 +405,7 @@ export function TaskDetailView({
   onOpenChannel,
   onDeleted,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   taskId: string;
   /**
@@ -1210,7 +1210,7 @@ export function ControlBar({
   neverStarted: boolean;
   /** Whether the card is in a closed column, where re-dispatch is not offered. */
   finished: boolean;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   onChanged: () => Promise<void> | void;
   onEdit: () => void;
@@ -1740,7 +1740,7 @@ function AttemptsTab({
   now,
   openRunId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   runs: RunSummary[];
   now: number;
@@ -1915,7 +1915,7 @@ function RunDrawer({
   now,
   onClose,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   run: RunSummary | null;
   now: number;
@@ -2245,7 +2245,7 @@ function ExportButton({
   company,
 }: {
   task: Task;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }) {
   const [busy, setBusy] = useState(false);
@@ -2339,7 +2339,7 @@ export function DiscussionTab({
   messages: DiscussionMessage[];
   hasMore: boolean;
   taskId: string;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   onPosted: () => Promise<void>;
 }) {

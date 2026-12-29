@@ -21,7 +21,7 @@
 
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, DecideApproval, Verdict } from "@/api/types";
 import {
   readTaskFocus,
@@ -48,7 +48,7 @@ export function TaskDetailRoute({
   onOpenChannel,
   onLeave,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The card named by the address. Never empty — the shell rewrites `#/tasks`. */
   taskId: string;

@@ -9,7 +9,7 @@ import { useCallback, useEffect, useState } from "react";
 import { LogOut, UserRound } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { logout, me as fetchMe, updateMe, type Me } from "@/api/auth";
 import { AvatarPicker } from "@/components/avatar-picker";
 import { TeammateAvatar } from "@/components/teammate-avatar";
@@ -44,7 +44,7 @@ export function ProfileRow({
   variant = "sidebar",
   onSignedOut,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * What to do once the host has revoked this session.
@@ -240,7 +240,7 @@ function ProfileDialog({
   onOpenChange,
   onSaved,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   me: Me;
   open: boolean;

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SETUP_HANDOFF_FRAGMENT } from "@/setup/state";
 import { SetupWizard } from "@/views/setup/SetupWizard";
@@ -51,7 +51,7 @@ function status(over: Partial<SetupStatus> = {}): SetupStatus {
  * design and the apply) and signs in through `postSignIn`, so a blanket
  * override would silently change what the others see.
  */
-function clientWith(s: SetupStatus, over: { login?: () => Promise<unknown> } = {}): OpenCompanyClient {
+function clientWith(s: SetupStatus, over: { login?: () => Promise<unknown> } = {}): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/companies/${company}`,
     get: async () => s,
@@ -74,7 +74,7 @@ function clientWith(s: SetupStatus, over: { login?: () => Promise<unknown> } = {
         seeded_company: "acme",
       };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -97,7 +97,7 @@ afterEach(() => {
 });
 
 async function show(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   props: { expectsShellRemount?: boolean } = {},
 ) {
   await act(async () => {

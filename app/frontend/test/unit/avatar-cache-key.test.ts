@@ -11,7 +11,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import { resolveAvatarSrc } from "@/lib/avatar";
 
 describe("resolveAvatarSrc cache key", () => {
@@ -33,13 +33,13 @@ describe("resolveAvatarSrc cache key", () => {
       }),
     );
 
-    const clientA = new OpenCompanyClient({
+    const clientA = new CodeguardClient({
       baseUrl: "https://host-a",
       company: null,
       operatorToken: null,
       sessionHeader: null,
     });
-    const clientB = new OpenCompanyClient({
+    const clientB = new CodeguardClient({
       baseUrl: "https://host-b",
       company: null,
       operatorToken: null,

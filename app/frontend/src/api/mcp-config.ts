@@ -12,7 +12,7 @@
 // `headers` therefore leaves the stored credential alone rather than clearing
 // it — a round-trip cannot silently deauthenticate a server.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { McpServer, McpSource } from "./types";
 
 /** One server as the document renders it. Never carries a credential. */
@@ -51,7 +51,7 @@ export interface McpConfigWriteResponse {
 
 /** Read the company's `mcp.json`. */
 export function getMcpConfig(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<McpConfigDoc> {
   return client.get<McpConfigDoc>(`${client.scopeFor(company)}/mcp/config`);
@@ -66,7 +66,7 @@ export function getMcpConfig(
  * silence one is `"enabled": false`, which persists as an override.
  */
 export function putMcpConfig(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   doc: McpConfigDoc,
 ): Promise<McpConfigWriteResponse> {

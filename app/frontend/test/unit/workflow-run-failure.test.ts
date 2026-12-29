@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph, WorkflowRunOutcome } from "@/api/workflows";
 import { ApiError } from "@/api/types";
 
@@ -88,7 +88,7 @@ const GRAPH: WorkflowGraph = {
 };
 
 /** A client whose run POST is whatever the test hands it. */
-function fakeClient(post: () => Promise<unknown>): OpenCompanyClient {
+function fakeClient(post: () => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => {
@@ -102,7 +102,7 @@ function fakeClient(post: () => Promise<unknown>): OpenCompanyClient {
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

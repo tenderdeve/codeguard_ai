@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getCompanyCredential, startCredentialLink } from "@/api/credential";
 import { ApiError } from "@/api/types";
 import { openOutward } from "@/lib/external-links";
@@ -32,7 +32,7 @@ const POLL_FOR_MS = 15 * 60 * 1_000;
  * Returns the start action and whether a grant is in flight.
  */
 export function useStartKeyGrant(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   onConnected: () => void,
 ): { start: () => void; starting: boolean } {

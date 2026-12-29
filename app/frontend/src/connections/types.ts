@@ -52,7 +52,7 @@ export type Credential =
    */
   | { kind: "platform"; token?: string }
   /**
-   * A personal session this client carries itself, in `x-opencompany-session`.
+   * A personal session this client carries itself, in `x-codeguard-session`.
    *
    * The credential a **hub console** uses: one deployment of this app serving
    * many hosts on *other* origins. A cookie cannot work there — the host sets
@@ -191,7 +191,7 @@ export interface SshTarget {
 /**
  * Where a host listens on the far side of a tunnel, when nobody says otherwise.
  *
- * The port `opencompany serve` binds. Kept in step with `DEFAULT_REMOTE_PORT`
+ * The port `codeguard serve` binds. Kept in step with `DEFAULT_REMOTE_PORT`
  * in the shell's `ssh.rs`, which is what applies it when the console omits it.
  */
 export const DEFAULT_REMOTE_PORT = 8080;

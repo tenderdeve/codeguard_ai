@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ArtifactView } from "@/api/artifacts";
 import { ArtifactsTab } from "@/views/ArtifactsTab";
 
@@ -42,12 +42,12 @@ const ARTIFACT: ArtifactView = {
 
 function clientAs(opts: {
   post?: (path: string, body: unknown) => Promise<ArtifactView>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: () => Promise.resolve([ARTIFACT]),
     post: vi.fn(opts.post ?? (() => Promise.resolve(ARTIFACT))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -156,7 +156,7 @@ describe("ArtifactsTab, an operator edit with no admin gate", () => {
       // answered, exactly as it would once the write is durable.
       get: () => Promise.resolve([getCalls++ === 0 ? ARTIFACT : afterSecondTabAppended]),
       post: vi.fn(() => Promise.resolve(afterSecondTabAppended)),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(createElement(ArtifactsTab, { client, company: "acme", taskId: "t1" }));
 
     findButton("launch-notes.md")!.click();

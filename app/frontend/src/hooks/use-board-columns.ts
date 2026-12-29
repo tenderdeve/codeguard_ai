@@ -8,7 +8,7 @@
 
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { fetchBoardColumns, type TaskColumn } from "@/lib/board-columns";
 
 /**
@@ -21,7 +21,7 @@ import { fetchBoardColumns, type TaskColumn } from "@/lib/board-columns";
  * as "this company has no columns", which is not a state that exists.
  */
 export function useBoardColumns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): TaskColumn[] {
   const [columns, setColumns] = useState<TaskColumn[]>([]);

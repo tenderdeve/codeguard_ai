@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { InvoicingView } from "@/views/finance/InvoicingView";
@@ -36,20 +36,20 @@ const STATUS = {
   inBuild: true,
 };
 
-function clientRejectingListWith(error: unknown): OpenCompanyClient {
+function clientRejectingListWith(error: unknown): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: async (path: string) => {
       if (path.endsWith("/billing/chargebee")) return STATUS;
       throw error;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(ConnectionScopeProvider, {
@@ -138,7 +138,7 @@ describe("the Chargebee panel's grant control", () => {
   /** Configured, but the company does not grant `chargebee`. */
   const UNGRANTED = { ...STATUS, granted: false };
 
-  function client(role: "admin" | "member"): OpenCompanyClient {
+  function client(role: "admin" | "member"): CodeguardClient {
     return {
       scopeFor: () => "/api/v1/companies/acme",
       get: async (path: string) => {
@@ -148,7 +148,7 @@ describe("the Chargebee panel's grant control", () => {
         if (path.endsWith("/billing/chargebee")) return UNGRANTED;
         throw new ApiError(404, "not_found", "no invoices");
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
   }
 
   it("offers an admin the grant, next to the remedy", async () => {
@@ -183,7 +183,7 @@ describe("the Chargebee panel's grant control", () => {
         if (path.endsWith("/billing/chargebee")) return { ...UNGRANTED, inBuild: false };
         throw new ApiError(404, "not_found", "no invoices");
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await show(notInBuild);
 
     expect(at("chargebee-remedy")).not.toBeNull();

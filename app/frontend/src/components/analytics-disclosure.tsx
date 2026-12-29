@@ -23,7 +23,7 @@ import { DISCLOSURE } from "@/lib/analytics-copy";
  * `false`, "Got it" saves `true` (the same thing the default already was, now
  * written down as acknowledged). After that `source` is `setting` and this
  * never renders again, so there is no second flag to keep in step with the
- * first. An operator's `OPENCOMPANY_ANALYTICS` (`source: "env"`) is a decision
+ * first. An operator's `CODEGUARD_ANALYTICS` (`source: "env"`) is a decision
  * already made on the person's behalf, so nothing is asked.
  *
  * Renders nothing outside the desktop shell, and calls nothing there either.

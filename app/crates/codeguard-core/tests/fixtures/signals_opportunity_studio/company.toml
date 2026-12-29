@@ -1,0 +1,69 @@
+# Agent roster for the Signals + Opportunity Engine harness.
+#
+# Signals and the Opportunity Engine are NOT kernel code. They are realized
+# here — over the existing Codeguard ports — as a roster plus a charter plus
+# schedules:
+#
+#   * ingress  → channels (operator/email) and the POST /hooks/{company}/{channel}
+#                webhook path carry raw signals into the company
+#   * memory   → the company's OpenHuman memory (learnings + brain) holds the signal corpus
+#   * reasoning → the brain clusters pain, ranks opportunities, drafts the digest
+#   * cadence  → [[schedule]] entries drive the weekly scan/rank/report loop
+#
+# The Codeguard host instantiates one runtime agent per `agents/<id>.toml`, backed by
+# the vendored OpenHuman / TinyAgents modules.
+
+[company]
+name = "Signals + Opportunity Studio"
+output = "A ranked weekly opportunity brief the operator can act on"
+human_role = "Deciding which opportunities to fund and pursue"
+
+[brain]
+mode = "hosted"
+max_passes = 12
+
+[tools]
+# This company deliberately overrides the default belt (`["*", "media",
+# "composio"]`) down to reading and writing docs off the web — it is a research
+# studio, not a general-purpose one. `search` is added because the whole roster
+# is described as gathering signals "from web", and the grant check matches only
+# `search` / `search.` — `web.*` confers nothing towards it (#312).
+#
+# This list gates the company; each agent's own `tools` narrows it further, so
+# `search` also has to appear on the scout / analyst / research agents above.
+allow = ["web.*", "docs.*", "search", "mcp:*"]
+
+[channels.operator]
+enabled = true
+
+[channels.email]
+enabled = true
+
+[policy]
+mode = "supervised"
+# Retained for manifest compatibility while policy HITL is disabled. Agents use
+# `request_approval` when they explicitly want operator sign-off; this list does
+# not currently create cards.
+always_approve = ["publish_artifact"]
+auto_approve_under_usd = 1.0
+
+# The opportunity-review desk validates the weekly signal synthesis before it reaches the operator.
+[[group_chat]]
+id = "opportunity_review"
+name = "Opportunity review desk"
+description = "Coordinate signal evidence, opportunity ranking, and the weekly brief."
+members = ["signal_scout", "opportunity_analyst", "research_agent"]
+
+# Workflow graphs to enable. The graphs live in this company's workflows/
+# directory (one file per id), not inline here.
+[workflows]
+enabled = ["opportunity_pipeline"]
+
+[budget]
+monthly_usd = 200.0
+
+# Weekly loop: scan fresh signals, cluster them into pains, rank opportunities,
+# and deliver the digest to the operator. Monday 06:00.
+[[schedule]]
+cron = "0 6 * * 1"
+prompt = "Scan this week's signals, cluster them into pains, rank the top opportunities, and send the operator a ranked brief."

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { HostingView } from "@/views/HostingView";
 import { SearchView } from "@/views/SearchView";
 
@@ -65,7 +65,7 @@ const SEARCH = {
 function clientAs(
   role: "admin" | "member",
   answer: unknown,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: (path: string) =>
@@ -78,7 +78,7 @@ function clientAs(
             hasPassword: true,
           })
         : Promise.resolve(answer),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

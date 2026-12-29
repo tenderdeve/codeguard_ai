@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listWorkflowRuns } from "@/api/workflows";
 
 /**
@@ -15,7 +15,7 @@ import { listWorkflowRuns } from "@/api/workflows";
  * enabled, and every further click repeats the same page forever.
  */
 describe("listWorkflowRuns cursor", () => {
-  function spy(): { calls: string[]; client: OpenCompanyClient } {
+  function spy(): { calls: string[]; client: CodeguardClient } {
     const calls: string[] = [];
     const client = {
       scopeFor: () => "/api/v1/company",
@@ -23,7 +23,7 @@ describe("listWorkflowRuns cursor", () => {
         calls.push(path);
         return { runs: [], hasMore: false };
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     return { calls, client };
   }
 

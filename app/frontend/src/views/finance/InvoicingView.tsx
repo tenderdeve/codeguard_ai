@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2, RefreshCw } from "lucide-react";
 
 import { getBilling, type BillingStatus } from "@/api/billing";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listInvoices, testChargebee, type Invoice } from "@/api/finance";
 import { ApiError } from "@/api/types";
 import { ChargebeeIcon } from "@/components/chargebee-icon";
@@ -23,7 +23,7 @@ import { fromMinorUnits, invoiceStatus } from "@/views/finance/money";
 import { SendInvoiceDialog } from "@/views/finance/SendInvoiceDialog";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

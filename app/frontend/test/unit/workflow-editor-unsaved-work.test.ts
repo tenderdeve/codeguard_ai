@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph } from "@/api/workflows";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
 
@@ -52,7 +52,7 @@ function savedGraph(): WorkflowGraph {
 /** A host that answers every read the dialog makes on open, and records writes.
  * `put` rejects if it is ever called: a save that failed to serialise must not
  * have reached the host. */
-function stubClient(): OpenCompanyClient & { puts: unknown[] } {
+function stubClient(): CodeguardClient & { puts: unknown[] } {
   const puts: unknown[] = [];
   return {
     puts,
@@ -70,7 +70,7 @@ function stubClient(): OpenCompanyClient & { puts: unknown[] } {
       puts.push(body);
       return savedGraph();
     },
-  } as unknown as OpenCompanyClient & { puts: unknown[] };
+  } as unknown as CodeguardClient & { puts: unknown[] };
 }
 
 /**
@@ -130,7 +130,7 @@ async function click(el: HTMLElement) {
   });
 }
 
-async function open(client: OpenCompanyClient, onOpenChange: (o: boolean) => void) {
+async function open(client: CodeguardClient, onOpenChange: (o: boolean) => void) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {

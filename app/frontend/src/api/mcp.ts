@@ -7,9 +7,9 @@
 // Credentials are write-only: a token is sent on add/update and stored in the
 // host's secret store; it is never returned. The read shape carries only an
 // `authConfigured` boolean. Mirrors `api/skills.ts` (standalone functions over
-// the shared client), so no change to `OpenCompanyClient` is needed.
+// the shared client), so no change to `CodeguardClient` is needed.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import { ApiError } from "./types";
 import type { McpHealth, McpMutationResponse, McpServer, McpToolInfo } from "./types";
 
@@ -36,7 +36,7 @@ export function expectList<T>(body: unknown, what: string): T[] {
 
 /** The company's effective MCP servers. */
 export async function listMcpServers(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<McpServer[]> {
   const body = await client.get<unknown>(`${client.scopeFor(company)}/mcp/servers`);
@@ -65,7 +65,7 @@ export interface AddMcpServer {
 
 /** Add a runtime MCP server (optionally with an outbound token). */
 export function addMcpServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: AddMcpServer,
 ): Promise<McpMutationResponse> {
@@ -94,7 +94,7 @@ export interface UpdateMcpServer {
 
 /** Update a server (enable/disable, tool lists, endpoint, or rotate token). */
 export function updateMcpServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   name: string,
   body: UpdateMcpServer,
@@ -107,7 +107,7 @@ export function updateMcpServer(
 
 /** Remove a runtime MCP server (a manifest server can only be disabled). */
 export function removeMcpServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   name: string,
 ): Promise<void> {
@@ -118,7 +118,7 @@ export function removeMcpServer(
 
 /** Live-discover a server's tools (404 `not_wired` when the harness is off). */
 export async function discoverMcpTools(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   name: string,
 ): Promise<McpToolInfo[]> {
@@ -141,7 +141,7 @@ export interface McpOAuthStart {
  * a static token instead).
  */
 export function startMcpOAuth(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   name: string,
 ): Promise<McpOAuthStart> {
@@ -156,7 +156,7 @@ export function startMcpOAuth(
  * when the harness is off.
  */
 export function testMcpServer(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   name: string,
 ): Promise<McpHealth> {

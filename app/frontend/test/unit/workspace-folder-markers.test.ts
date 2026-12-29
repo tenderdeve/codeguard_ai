@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { type FsNode, OPERATOR_ORIGIN } from "@/api/workspace";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
@@ -58,12 +58,12 @@ function node(over: {
 }
 
 /** A fake host: `get` answers the tree read, `patch` the rename/move call. */
-function client(tree: FsNode[], patch = vi.fn()): OpenCompanyClient {
+function client(tree: FsNode[], patch = vi.fn()): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     get: vi.fn().mockResolvedValue(tree),
     patch,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /**

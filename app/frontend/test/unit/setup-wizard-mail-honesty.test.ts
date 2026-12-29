@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SetupWizard } from "@/views/setup/SetupWizard";
 
@@ -54,7 +54,7 @@ function status(over: Partial<SetupStatus> = {}): SetupStatus {
 function clientWith(
   s: SetupStatus,
   over: { login?: (body: unknown) => Promise<unknown> } = {},
-): OpenCompanyClient & { applied: unknown[]; logins: unknown[] } {
+): CodeguardClient & { applied: unknown[]; logins: unknown[] } {
   const applied: unknown[] = [];
   const logins: unknown[] = [];
   return {
@@ -84,7 +84,7 @@ function clientWith(
       if (over.login) return over.login(body);
       return { id: "u1", email: "ada@example.com", role: "admin", company: "acme" };
     },
-  } as unknown as OpenCompanyClient & { applied: unknown[]; logins: unknown[] };
+  } as unknown as CodeguardClient & { applied: unknown[]; logins: unknown[] };
 }
 
 let container: HTMLDivElement;
@@ -102,7 +102,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });

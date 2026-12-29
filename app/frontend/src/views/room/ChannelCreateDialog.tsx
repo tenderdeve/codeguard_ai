@@ -15,7 +15,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskDto } from "@/api/types";
 import { TeammateAvatar } from "@/components/teammate-avatar";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -42,7 +42,7 @@ export function ChannelCreateDialog({
   onOpenChange,
   onCreated,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The roster to pick from — chat already holds it, so no refetch. */
   members: TeamMember[];

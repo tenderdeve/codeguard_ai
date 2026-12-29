@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import type { CompanyFeed } from "@/hooks/use-company";
 import { LifecycleControls } from "@/views/SettingsView";
@@ -31,7 +31,7 @@ const feed: CompanyFeed = {
   refresh: () => Promise.resolve(),
 };
 
-const platformClient = { carriesPlatformBearer: true } as OpenCompanyClient;
+const platformClient = { carriesPlatformBearer: true } as CodeguardClient;
 
 let container: HTMLDivElement;
 let root: Root;

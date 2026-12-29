@@ -8,7 +8,7 @@
 // the whole point — a ledger an agent declared this morning renders correctly
 // this afternoon with no console release.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** Where a ledger's rows come from. */
 export type LedgerSource =
@@ -155,14 +155,14 @@ export interface RecordEntryBody {
 }
 
 export async function listLedgers(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
 ): Promise<LedgerList> {
   return client.get<LedgerList>(`${client.scopeFor(company)}/ledgers`);
 }
 
 export async function readLedger(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   slug: string,
   query: LedgerQuery = {},
@@ -186,7 +186,7 @@ export async function readLedger(
  * workspace write that failed can never show a stale page.
  */
 export async function renderedLedger(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   slug: string,
 ): Promise<string> {
@@ -197,7 +197,7 @@ export async function renderedLedger(
 }
 
 export async function recordEntry(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   slug: string,
   body: RecordEntryBody,
@@ -216,7 +216,7 @@ export async function recordEntry(
  * called from a person's click.
  */
 export async function deleteEntry(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   slug: string,
   id: string,
@@ -227,7 +227,7 @@ export async function deleteEntry(
 }
 
 export async function defineLedger(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   declaration: unknown,
 ): Promise<LedgerSummary> {
@@ -245,7 +245,7 @@ export async function defineLedger(
  * that should be made on purpose.
  */
 export async function retireLedger(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
   slug: string,
   purge = false,

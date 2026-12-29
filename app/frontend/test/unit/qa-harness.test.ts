@@ -166,7 +166,7 @@ describe("read() against a host whose surfaces do not answer", () => {
   const reachable: Record<string, unknown> = {
     "/healthz": { status: "ok" },
     "/spec": {
-      name: "opencompany",
+      name: "codeguard",
       version: "0.1.0",
       capabilities: ["rest", "graphql"],
       storage: "memory",
@@ -229,7 +229,7 @@ describe("read() can verify the approval tier", () => {
     const reachable: Record<string, unknown> = {
       "/healthz": { status: "ok" },
       "/spec": {
-        name: "opencompany",
+        name: "codeguard",
         version: "0.1.0",
         capabilities: ["rest", "graphql"],
         storage: "memory",
@@ -741,7 +741,7 @@ describe("a check that throws is contained to its own row", () => {
    */
   const drifted: Record<string, unknown> = {
     "/healthz": { status: "ok" },
-    "/spec": { name: "opencompany", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
+    "/spec": { name: "codeguard", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
     "/api/v1/company": { id: "acme", name: "Acme", lifecycle: "running", pending_approvals: 0 },
     // 200s whose payload is an object where the check expects an array: the
     // roster reads `team.map`, which is `undefined` here.
@@ -789,7 +789,7 @@ describe("usage-finances against a host that answers without the figures", () =>
    */
   const reachable: Record<string, unknown> = {
     "/healthz": { status: "ok" },
-    "/spec": { name: "opencompany", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
+    "/spec": { name: "codeguard", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
     "/api/v1/company": { id: "acme", name: "Acme", lifecycle: "running", pending_approvals: 0 },
     "/api/v1/company/usage": { totals: { tokens: 1200, costUsd: 3.5 } },
     "/api/v1/company/finances": {},
@@ -829,7 +829,7 @@ describe("probe() will not choose an automation to run for real", () => {
    */
   const tenant: Record<string, unknown> = {
     "/healthz": { status: "ok" },
-    "/spec": { name: "opencompany", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
+    "/spec": { name: "codeguard", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
     "/api/v1/company": { id: "acme", name: "Acme", lifecycle: "running", pending_approvals: 0 },
     "/api/v1/company/workflows": [{ id: "somebody-elses-workflow" }, { id: "daily-release-readiness" }],
     "/api/v1/company/desks": [],
@@ -910,7 +910,7 @@ describe("report() withholds tenant message text", () => {
    */
   const tenant: Record<string, unknown> = {
     "/healthz": { status: "ok" },
-    "/spec": { name: "opencompany", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
+    "/spec": { name: "codeguard", version: "0.1.0", capabilities: ["rest"], storage: "memory" },
     "/api/v1/company": { id: "acme", name: "Acme", lifecycle: "running", pending_approvals: 0 },
     "/api/v1/company/desks": [],
     "/api/v1/company/approvals": [],

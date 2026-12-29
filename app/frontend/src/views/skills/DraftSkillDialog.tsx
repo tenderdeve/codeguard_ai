@@ -7,7 +7,7 @@ import {
   type SkillDraftTurn,
   type SkillUploadRow,
 } from "@/api/skills";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -39,7 +39,7 @@ export function DraftSkillDialog({
   onOpenChange,
   onSaved,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   onOpenChange: (o: boolean) => void;

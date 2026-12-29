@@ -7,9 +7,9 @@
 // a rendered page.
 //
 // Standalone functions over the shared client, mirroring `api/billing.ts`, so
-// `OpenCompanyClient` needs no new methods.
+// `CodeguardClient` needs no new methods.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /**
  * The non-secret view of a company's hosting configuration.
@@ -45,7 +45,7 @@ export interface HostingConfig {
 
 /** Reads the company's hosting configuration status. */
 export async function getHosting(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<HostingStatus> {
   return client.get<HostingStatus>(`${client.scopeFor(company)}/hosting`);
@@ -59,7 +59,7 @@ export async function getHosting(
  * operator cannot do anyway, since it is never shown back to them.
  */
 export async function saveHosting(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   config: HostingConfig,
 ): Promise<HostingStatus> {
@@ -68,7 +68,7 @@ export async function saveHosting(
 
 /** Clears every stored hosting credential. */
 export async function clearHosting(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<HostingStatus> {
   return client.del<HostingStatus>(`${client.scopeFor(company)}/hosting/key`);

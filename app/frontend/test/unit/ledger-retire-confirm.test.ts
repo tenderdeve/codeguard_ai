@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { LedgerSummary } from "@/api/ledgers";
 import type { LedgerNav } from "@/hooks/use-ledger-nav";
 
@@ -59,11 +59,11 @@ const LEDGER: LedgerSummary = {
 };
 
 /** A client whose retire (`del`) call is whatever the test hands it. */
-function fakeClient(del: (path: string) => Promise<unknown>): OpenCompanyClient {
+function fakeClient(del: (path: string) => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     del: async (path: string) => del(path),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

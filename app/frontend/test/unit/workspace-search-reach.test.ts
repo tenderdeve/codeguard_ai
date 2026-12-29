@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SearchHit } from "@/api/workspace";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
@@ -114,7 +114,7 @@ describe("the console asks the host for its ceiling (issue #1457)", () => {
         seen.push(path);
         return path.includes("/workspace/search") ? { hits: [], total: 0 } : [];
       }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(

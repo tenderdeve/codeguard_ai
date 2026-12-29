@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Skill, SkillAgentScope } from "@/api/skills";
 import type { TeamMemberDto } from "@/api/types";
 import { SkillPage } from "@/views/skills/SkillPage";
@@ -82,14 +82,14 @@ function clientWith(updateAgent: unknown = vi.fn(() => Promise.resolve({}))) {
         markdown: "---\nname: Brand Voice\ndescription: How we sound.\n---\nStep one.\n",
         editable: true,
       }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 async function open(
   subject: Skill | null,
   team: TeamMemberDto[] | null,
   canManage = true,
-  client: OpenCompanyClient = clientWith(),
+  client: CodeguardClient = clientWith(),
   handlers: { onClose?: () => void; onSaved?: () => void } = {},
 ) {
   await act(async () => {

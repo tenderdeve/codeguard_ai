@@ -5,7 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type {
   ComposioConnectedAccount,
   ComposioToolkitEntry,
@@ -96,10 +96,10 @@ function unconnectedGmail() {
 }
 
 /** A host that answers the usage route with `byProvider` rows. */
-function clientWith(byProvider: UsageDto["byProvider"]): OpenCompanyClient {
+function clientWith(byProvider: UsageDto["byProvider"]): CodeguardClient {
   return {
     usage: async () => ({ ...EMPTY_USAGE, byProvider }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -234,7 +234,7 @@ describe("the provider detail view", () => {
       usage: async () => {
         throw new Error("no usage route on this host");
       },
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await render(gmail([account()]), true, broken);
     expect(text()).toContain("does not report usage");
     expect(text()).not.toContain("0 calls");
@@ -311,7 +311,7 @@ function gatedClient(byProvider: UsageDto["byProvider"]) {
       new Promise<UsageDto>((resolve) => {
         gates.push(() => resolve({ ...EMPTY_USAGE, byProvider }));
       }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, gates };
 }
 

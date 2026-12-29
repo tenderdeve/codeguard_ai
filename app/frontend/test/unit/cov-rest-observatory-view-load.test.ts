@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ObservatoryView } from "@/views/observatory/ObservatoryView";
 
 /**
@@ -21,10 +21,10 @@ import { ObservatoryView } from "@/views/observatory/ObservatoryView";
 
 function clientAs(
   graphqlRequest: () => Promise<{ data?: unknown; errors?: unknown[] }>,
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     graphqlRequest: vi.fn(graphqlRequest),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

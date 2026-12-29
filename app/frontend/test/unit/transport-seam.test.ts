@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type {
   StreamHandlers,
   Transport,
@@ -20,7 +20,7 @@ import { ApiError } from "@/api/types";
 /**
  * The transport seam's contract.
  *
- * `OpenCompanyClient` used to call `fetch` and `EventSource` directly. It now
+ * `CodeguardClient` used to call `fetch` and `EventSource` directly. It now
  * calls a `Transport`, so that a desktop shell can route the same client
  * through its own core — where neither CORS nor the `SameSite=Lax` cookie rule
  * applies — without the console knowing which wire it is on.
@@ -87,8 +87,8 @@ async function caught(run: () => Promise<unknown>): Promise<ApiError> {
 function clientOn(
   transport: Transport,
   config: { baseUrl?: string; company?: string | null; operatorToken?: string | null } = {},
-): OpenCompanyClient {
-  return new OpenCompanyClient(
+): CodeguardClient {
+  return new CodeguardClient(
     {
       baseUrl: config.baseUrl ?? "",
       company: config.company ?? null,
@@ -310,7 +310,7 @@ describe("picking a transport", () => {
    * Which hosts may be sent a secret, as opposed to merely reached.
    *
    * The console's copy of `may_carry_a_credential` in
-   * `crates/opencompany-app/src/proxy/mod.rs`; the Rust one enforces, this one explains. The
+   * `crates/codeguard-app/src/proxy/mod.rs`; the Rust one enforces, this one explains. The
    * two must agree, or the console offers a connection the core will refuse —
    * which is the shape of the confusion #613 was about, and #731 asked not to
    * repeat.

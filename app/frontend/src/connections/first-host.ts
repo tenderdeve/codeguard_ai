@@ -7,7 +7,7 @@
 // ## Two situations, and they are not the same absence
 //
 // The desktop reaches this when the host inside it did not start: usually
-// another copy of the application, or an `opencompany serve` in a terminal,
+// another copy of the application, or an `codeguard serve` in a terminal,
 // holding the data root. Something went wrong, and the operator can fix it.
 //
 // A **hub** reaches it by simply being new. Its own origin serves assets and

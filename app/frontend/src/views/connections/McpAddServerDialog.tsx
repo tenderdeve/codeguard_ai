@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { AlertTriangle, CheckCircle2, Loader2, Plus } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { addMcpServer, updateMcpServer } from "@/api/mcp";
 import { ApiError, type McpHealth, type McpMutationResponse } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -37,7 +37,7 @@ export function McpAddServerDialog({
   onConnect,
   onOpenServer,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   bridge: McpBridgeState;

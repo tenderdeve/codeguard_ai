@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DiscussionMessage } from "@/api/tasks";
 
 /**
@@ -66,7 +66,7 @@ const TOMBSTONE: DiscussionMessage = {
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(client: OpenCompanyClient) {
+async function render(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(DiscussionTab, {
@@ -111,7 +111,7 @@ describe("a successful withdrawal leaves nothing client-side to read", () => {
     await render({
       scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
       del: async () => TOMBSTONE,
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
 
     expect(container.textContent).toContain(SECRET);
     await withdraw();
@@ -130,7 +130,7 @@ describe("a successful withdrawal leaves nothing client-side to read", () => {
     await render({
       scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
       del: async () => TOMBSTONE,
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
     await withdraw();
     expect(
       container.querySelector('[data-testid="discussion-message"]')?.getAttribute(
@@ -147,7 +147,7 @@ describe("a withdrawal the host refuses", () => {
       del: async () => {
         throw new Error("could not reach the host");
       },
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
 
     await withdraw();
 
@@ -169,7 +169,7 @@ describe("Remove is offered with no role read at all", () => {
       get: async () => {
         throw new Error("DiscussionTab must not read a role before offering Remove");
       },
-    } as unknown as OpenCompanyClient);
+    } as unknown as CodeguardClient);
 
     const trigger = container.querySelector(
       '[data-testid="discussion-redact"]',

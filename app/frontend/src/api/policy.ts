@@ -9,9 +9,9 @@
 // durable, attributed *override* the host resolves ahead of the manifest.
 //
 // Standalone functions over the shared client (mirrors `api/inference.ts`), so
-// no change to `OpenCompanyClient` or the shared `api/types.ts` is needed.
+// no change to `CodeguardClient` or the shared `api/types.ts` is needed.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /**
  * One selectable tier, with the host's own words for what it means.
@@ -210,7 +210,7 @@ export const NOT_A_POLICY = "The host did not answer with an autonomy policy.";
 
 /** The company's effective policy. */
 export function getPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<PolicyStatus> {
   return client.get<PolicyStatus>(`${client.scopeFor(company)}/policy`);
@@ -218,7 +218,7 @@ export function getPolicy(
 
 /** Set the tier and/or the always-ask list. Admin-only, attributed. */
 export function setPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   body: SetPolicyInput,
 ): Promise<PolicyStatus> {
@@ -227,7 +227,7 @@ export function setPolicy(
 
 /** Drop the override so the manifest's `[policy]` applies again. */
 export function resetPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<PolicyStatus> {
   return client.del<PolicyStatus>(`${client.scopeFor(company)}/policy`);

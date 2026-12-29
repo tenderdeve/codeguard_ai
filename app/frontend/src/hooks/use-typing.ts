@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import {
   pruneTypers,
@@ -24,7 +24,7 @@ import {
  * is a real cost paid by every idle console in the company.
  */
 export function useTyping(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null | undefined,
   options: { connected?: boolean } = {},
 ) {

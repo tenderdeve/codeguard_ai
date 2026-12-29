@@ -1,5 +1,5 @@
 /*
- * oc-qa.js — the OpenCompany release parity harness (issue #987).
+ * oc-qa.js — the Codeguard release parity harness (issue #987).
  *
  * Paste this whole file into the browser console of a **signed-in** operator
  * console, then call `OCQA.read()` or `OCQA.probe()`.

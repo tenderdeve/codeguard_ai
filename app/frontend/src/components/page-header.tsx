@@ -151,7 +151,7 @@ export type PageHeaderProps = {
   leading?: ReactNode;
   /**
    * One quiet line *above* the title, naming the context the page sits in —
-   * the company on the Overview, "OpenCompany design system" on the Styleguide.
+   * the company on the Overview, "Codeguard design system" on the Styleguide.
    *
    * Rendered as a `div` rather than a `p` on purpose: `PageHeader`'s one `p` is
    * the description, and `company-header-layout.test.ts` finds that description

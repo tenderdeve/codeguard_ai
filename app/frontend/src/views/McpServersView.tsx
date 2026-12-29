@@ -2,14 +2,14 @@ import { useEffect, useState } from "react";
 import { Info } from "lucide-react";
 
 import { me as fetchMe } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { RosterAgent } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { McpServersSection } from "@/views/connections/McpServersSection";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

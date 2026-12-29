@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { FeedbackResponse } from "@/api/types";
 import { FeedbackForm } from "@/components/feedback-form";
 
@@ -55,7 +55,7 @@ describe("FeedbackForm", () => {
     act(() => {
       root.render(
         createElement(FeedbackForm, {
-          client: { feedback } as unknown as OpenCompanyClient,
+          client: { feedback } as unknown as CodeguardClient,
           company: "acme",
           onDone: vi.fn(),
           showCancel: false,

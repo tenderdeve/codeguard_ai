@@ -162,7 +162,7 @@ export function liveReplyAttribution(agentId: string): "system" | "company" {
  *
  * It is reachable in production — the hosting manager's proxy buffers a whole
  * upstream body before it will build a response, which is why `/events` hangs
- * past two minutes on a hosted tenant (`opencompany-microservice#23`).
+ * past two minutes on a hosted tenant (`codeguard-microservice#23`).
  */
 export class PendingSyncPosts<F extends LiveReplyFrame = LiveReplyFrame> {
   private readonly threads = new Set<string>();

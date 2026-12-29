@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ChatMessage } from "@/lib/chat";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import type { Transcripts } from "@/views/room/model";
@@ -28,7 +28,7 @@ vi.mock("sonner", () => ({
 const DESK_DTO = { id: "main", name: "main", description: "The main channel", members: [] as string[] };
 const MESSAGE: ChatMessage = { id: "h1", from: "company", text: "shipped it", at: Date.UTC(2026, 8, 1, 9, 0, 0) };
 
-function clientAs(reactToMessage: (seq: string, emoji: string, on: boolean) => Promise<void>): OpenCompanyClient {
+function clientAs(reactToMessage: (seq: string, emoji: string, on: boolean) => Promise<void>): CodeguardClient {
   const named: Record<string, unknown> = {
     scopeFor: () => "/api/v1/companies/acme",
     listDesks: () => Promise.resolve([DESK_DTO]),
@@ -36,7 +36,7 @@ function clientAs(reactToMessage: (seq: string, emoji: string, on: boolean) => P
   };
   return new Proxy(named, {
     get: (target, prop: string) => target[prop] ?? (() => Promise.resolve([])),
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 /** Owns `transcripts` state itself, the way `AppShell` does for the real view. */
-function Harness({ client }: { client: OpenCompanyClient }) {
+function Harness({ client }: { client: CodeguardClient }) {
   const [transcripts, setTranscripts] = useState<Transcripts>({ main: [MESSAGE] });
   return createElement(RoomView, {
     client,
@@ -84,7 +84,7 @@ function Harness({ client }: { client: OpenCompanyClient }) {
   });
 }
 
-function tree(client: OpenCompanyClient): ReactNode {
+function tree(client: CodeguardClient): ReactNode {
   return createElement(ConnectionScopeProvider, {
     scope: { connection: "local", company: "acme" },
     children: createElement(Harness, { client }),
@@ -98,7 +98,7 @@ async function flush() {
   });
 }
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(tree(client));
   });

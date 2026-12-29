@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { composeCopilotMessage } from "@/api/workflow-copilot";
 import { listWorkflowToolSlugs, type WorkflowGraph } from "@/api/workflows";
 
@@ -29,14 +29,14 @@ const graph: WorkflowGraph = {
 function readingClient(
   body: unknown,
   sink: { path?: string } = {},
-): OpenCompanyClient {
+): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async <T>(path: string): Promise<T> => {
       sink.path = path;
       return body as T;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 describe("listWorkflowToolSlugs", () => {

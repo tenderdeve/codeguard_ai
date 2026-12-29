@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, ChatResponse, Verdict } from "@/api/types";
 import type { CompanyFeed } from "@/hooks/use-company";
 import { ApprovalsView } from "@/views/ApprovalsView";
@@ -43,7 +43,7 @@ interface Sent {
   options: { blocker?: { verdict: string; answer?: string } };
 }
 
-function stubClient(sent: Sent[], answer: ChatResponse): OpenCompanyClient {
+function stubClient(sent: Sent[], answer: ChatResponse): CodeguardClient {
   return {
     get: async <T>(path: string): Promise<T> =>
       (path.endsWith("/users") ? [] : null) as T,
@@ -61,7 +61,7 @@ function stubClient(sent: Sent[], answer: ChatResponse): OpenCompanyClient {
       sent.push({ id, verdict, options });
       return answer;
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 function feedOf(approvals: ApprovalSummary[]): CompanyFeed {
@@ -79,7 +79,7 @@ let root: Root;
 
 async function render(
   approvals: ApprovalSummary[],
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   onDecideStart?: (id: string) => void,
 ) {
   await act(async () => {

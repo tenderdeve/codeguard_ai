@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { PeopleView } from "@/views/PeopleView";
 
@@ -22,11 +22,11 @@ import { PeopleView } from "@/views/PeopleView";
  * leaks) already holds and is asserted below.
  */
 
-function clientAs(get: (path: string) => Promise<unknown>): OpenCompanyClient {
+function clientAs(get: (path: string) => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

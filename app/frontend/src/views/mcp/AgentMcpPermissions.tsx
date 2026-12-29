@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Info, Loader2 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   readAgentMcpPermissions,
   type AgentMcpPermissions as Picture,
@@ -50,7 +50,7 @@ export function AgentMcpPermissions({
   servers = [],
   onOpenServer,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string;
   agentName: string;

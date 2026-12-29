@@ -15,7 +15,7 @@
 // wire. So the console asks. A column added on the host appears here on the next
 // read, correctly labelled, with no console release and nothing to keep in step.
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listLedgers, type LedgerStatus, type LedgerSummary } from "@/api/ledgers";
 
 /** The `tasks` ledger's slug — the board, as the ledger surface names it. */
@@ -96,7 +96,7 @@ export function labelFor(columns: TaskColumn[], id: string): string {
  * flash of `in_progress`.
  */
 export async function fetchBoardColumns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string,
 ): Promise<TaskColumn[]> {
   const list = await listLedgers(client, company);

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PageManifestDto } from "@/api/types";
 import { PagesView } from "@/views/PagesView";
 
@@ -27,7 +27,7 @@ function page(over: Partial<PageManifestDto> = {}): PageManifestDto {
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(PagesView, { client, company: "acme" }));
   });
@@ -63,7 +63,7 @@ describe("PagesView, a page-list read the host never answers", () => {
     const client = {
       listPages: () => Promise.reject(new ApiError(0, "network_error", "cannot reach the company host")),
       pageUrl: (slug: string) => `/api/v1/company/pages/${slug}`,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
 
@@ -78,7 +78,7 @@ describe("PagesView, a page-list read the host never answers", () => {
     const client = {
       listPages: () => Promise.reject(new ApiError(403, "forbidden", "only an admin can do that", true)),
       pageUrl: (slug: string) => `/api/v1/company/pages/${slug}`,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
 
@@ -95,7 +95,7 @@ describe("PagesView, a page-list read the host never answers", () => {
       listPages,
       pageUrl: (slug: string) => `/api/v1/company/pages/${slug}`,
       graphqlRequest: () => Promise.resolve({ data: {}, errors: undefined }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await show(client);
     expect(text()).toContain("pages index is rebuilding");

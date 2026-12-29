@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus, TeamMemberDto } from "@/api/types";
 import { AppShell } from "@/components/app-shell";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
@@ -50,7 +50,7 @@ function hang(): Promise<never> {
 }
 
 /**
- * A minimal `OpenCompanyClient` double.
+ * A minimal `CodeguardClient` double.
  *
  * `listDesks` is deliberately left hanging: `AppShell`'s own thread-hydration
  * effect only calls `client.listTeam` inside `listDesks(...).then(...)`, so
@@ -60,7 +60,7 @@ function hang(): Promise<never> {
  * either branch. Anything else this large a component reaches for becomes a
  * permanently-pending no-op via the `Proxy` rather than a hard crash.
  */
-function buildClient(listTeam: ReturnType<typeof vi.fn>): OpenCompanyClient {
+function buildClient(listTeam: ReturnType<typeof vi.fn>): CodeguardClient {
   const known = {
     baseUrl: "",
     scopeFor: (company: string | null) => `/api/v1/companies/${company ?? ""}`,
@@ -76,7 +76,7 @@ function buildClient(listTeam: ReturnType<typeof vi.fn>): OpenCompanyClient {
       if (prop in target) return Reflect.get(target, prop, receiver);
       return hang;
     },
-  }) as unknown as OpenCompanyClient;
+  }) as unknown as CodeguardClient;
 }
 
 /**

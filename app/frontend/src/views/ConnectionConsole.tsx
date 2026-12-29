@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 import type { SignIn } from "@/api/auth";
 import { ApiError, type CompanyStatus } from "@/api/types";
 import { AppShell } from "@/components/app-shell";
@@ -64,7 +64,7 @@ type Phase =
 
 interface Props {
   connectionId: ConnectionId;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   /** The company this console was configured to open, if any. */
   defaultCompany: string | null;
   /** A notice from a sign-in attempt that happened before this mounted. */
@@ -527,7 +527,7 @@ export function ConnectionConsole({
               <AlertTitle>No companies are running on this host</AlertTitle>
               <AlertDescription>
                 Start one from setup, or with{" "}
-                <span className="font-mono text-xs">opencompany serve --company &lt;dir&gt;</span>.
+                <span className="font-mono text-xs">codeguard serve --company &lt;dir&gt;</span>.
               </AlertDescription>
             </Alert>
             {/* A fully-archived host lands here. Offer New company so it isn't a
@@ -632,7 +632,7 @@ function FullScreen({ children }: { children: React.ReactNode }) {
 }
 
 function connectionError(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   err: unknown,
   company: string | null,
 ): Phase {
@@ -646,6 +646,6 @@ function connectionError(
   return {
     kind: "error",
     message: `Couldn't reach a company host at ${where}.`,
-    hint: "Set the host with ?api=<url>, or run `opencompany serve`.",
+    hint: "Set the host with ?api=<url>, or run `codeguard serve`.",
   };
 }

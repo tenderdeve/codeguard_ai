@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PrefilledDraft, WorkflowGraph } from "@/api/workflows";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
 
@@ -43,7 +43,7 @@ function savedGraph(): WorkflowGraph {
 const validationRequests: { path: string; graph: WorkflowGraph }[] = [];
 
 /** A host that answers the dialog's reads and its debounced validation. */
-function stubClient(): OpenCompanyClient {
+function stubClient(): CodeguardClient {
   return {
     scopeFor: () => "/api/companies/acme",
     listTeam: async () => [],
@@ -65,7 +65,7 @@ function stubClient(): OpenCompanyClient {
       validationRequests.push({ path, graph });
       return { valid: true };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 // Same jsdom gap `workflow-editor-unsaved-work` documents: `scrollIntoView`

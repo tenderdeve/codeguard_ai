@@ -3,13 +3,13 @@ import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { clearPaypal, savePaypal, type PaypalStatus } from "@/api/billing";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   status: PaypalStatus;
   onStatus: (status: PaypalStatus) => void;

@@ -19,7 +19,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { parseSearchQuery, SCOPE_PREFIX, withScopeName } from "./query";
 import { SearchResultRow } from "./SearchResultRow";
@@ -32,7 +32,7 @@ export function SearchDialog({
   open,
   onOpenChange,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;

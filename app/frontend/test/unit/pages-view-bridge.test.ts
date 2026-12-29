@@ -5,7 +5,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { PageManifestDto } from "@/api/types";
 import { PagesView } from "@/views/PagesView";
 
@@ -37,18 +37,18 @@ const PAGE: PageManifestDto = {
   navVisible: true,
 };
 
-function clientWith(graphqlRequest: OpenCompanyClient["graphqlRequest"]): OpenCompanyClient {
+function clientWith(graphqlRequest: CodeguardClient["graphqlRequest"]): CodeguardClient {
   return {
     listPages: () => Promise.resolve([PAGE]),
     pageUrl: (slug: string) => `/api/v1/company/pages/${slug}`,
     graphqlRequest,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient, company = "acme") {
+async function show(client: CodeguardClient, company = "acme") {
   await act(async () => {
     root.render(createElement(PagesView, { client, company }));
   });

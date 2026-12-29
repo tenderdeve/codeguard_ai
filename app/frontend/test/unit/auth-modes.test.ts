@@ -142,7 +142,7 @@ describe("requestWalletChallenge", () => {
   it("asks the host for the exact bytes to sign", async () => {
     const post = vi.fn().mockResolvedValue({
       nonce: "n1",
-      message: "opencompany-wallet-login-v1\nacme\n7xKX\nn1\n1700000000000",
+      message: "codeguard-wallet-login-v1\nacme\n7xKX\nn1\n1700000000000",
       expiresAtMillis: 1,
     });
     const c = { scopeFor: () => "/api/v1/company", post } as never;
@@ -153,6 +153,6 @@ describe("requestWalletChallenge", () => {
     });
     // The console signs this verbatim; it must never rebuild the layout, or a
     // host-side version bump silently stops verifying.
-    expect(challenge.message.split("\n")[0]).toBe("opencompany-wallet-login-v1");
+    expect(challenge.message.split("\n")[0]).toBe("codeguard-wallet-login-v1");
   });
 });

@@ -37,7 +37,7 @@
 // neighbours' ids and roles, and nothing else about the company. So the request
 // carries only which field to draft and what the operator typed.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** The teammate fields a draft can be asked for. */
 export type DraftableField = "description" | "instructions";
@@ -179,7 +179,7 @@ export function refusalNotice(reason: DraftRefusal | undefined): string {
  * A rejection here is a genuine transport, auth or not-found failure.
  */
 export function draftAgentField(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   agentId: string,
   field: DraftableField,
@@ -225,7 +225,7 @@ export function draftAgentField(
  * stating the rule rather than trusting the console to.
  */
 export function draftNewAgentField(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   field: DraftableField,
   conversation: CopilotTurn[],
@@ -339,7 +339,7 @@ const DESIGN_TIMEOUT_MS = 105_000;
  * refund.
  */
 export function designTeammate(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   agent: { name?: string; description: string },
   signal?: AbortSignal,

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, Loader2, Users } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   clearComposioDefaultAccount,
   listComposioConnections,
@@ -20,7 +20,7 @@ import { toolkitLabel } from "@/lib/composio-catalog";
 import { cn } from "@/lib/utils";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** Whether this viewer may change what the company acts as (issue #403). */
   canManage: boolean;

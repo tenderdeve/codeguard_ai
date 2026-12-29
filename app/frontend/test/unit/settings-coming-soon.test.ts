@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * Custom domain and Email (SMTP) are gated as coming soon (issue #2131).
@@ -46,7 +46,7 @@ const { DomainSettings } = await import("@/components/domain-settings");
  * nobody can use is a request nobody can explain, and on a company with a
  * domain configured it would paint real values behind the blur.
  */
-function forbiddenClient(): { client: OpenCompanyClient; touched: string[] } {
+function forbiddenClient(): { client: CodeguardClient; touched: string[] } {
   const touched: string[] = [];
   const record = (verb: string) => (path: string) => {
     touched.push(`${verb} ${path}`);
@@ -58,7 +58,7 @@ function forbiddenClient(): { client: OpenCompanyClient; touched: string[] } {
     put: record("PUT"),
     post: record("POST"),
     del: record("DELETE"),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, touched };
 }
 
@@ -77,7 +77,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(DomainSettings, { client, company: "acme", canManage: true }));
   });

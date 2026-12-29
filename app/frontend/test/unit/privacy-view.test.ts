@@ -150,7 +150,7 @@ describe("PrivacyView", () => {
     });
     await mount();
     expect(host.querySelector('[data-testid="analytics-env-note"]')?.textContent).toContain(
-      "OPENCOMPANY_ANALYTICS",
+      "CODEGUARD_ANALYTICS",
     );
     expect(toggle().hasAttribute("disabled") || toggle().getAttribute("aria-disabled") === "true").toBe(true);
     await act(async () => {

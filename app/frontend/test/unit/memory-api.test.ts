@@ -4,7 +4,7 @@
 // rather than as a blank Brain.
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   brainSources,
   createMemory,
@@ -22,7 +22,7 @@ function client() {
   const post = vi.fn(() => Promise.resolve({}));
   const del = vi.fn(() => Promise.resolve({}));
   const c = { scopeFor: () => "/api/v1/company/acme", get, post, del };
-  return { c: c as unknown as OpenCompanyClient, get, post, del };
+  return { c: c as unknown as CodeguardClient, get, post, del };
 }
 
 describe("memory api routes", () => {

@@ -4,7 +4,7 @@ import { act, createElement, Fragment } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * `Settings → General` is host-backed, and stores nothing (issue #1460).
@@ -63,11 +63,11 @@ const DOMAIN_STATUS = {
   domain: "mail.acme.com",
   verified: false,
   records: [
-    { type: "TXT" as const, name: "_opencompany.mail.acme.com", value: "oc-verify=host-issued", ttl: "3600" },
+    { type: "TXT" as const, name: "_codeguard.mail.acme.com", value: "oc-verify=host-issued", ttl: "3600" },
     { type: "CNAME" as const, name: "mail.acme.com", value: "in.hostmail.example", ttl: "3600" },
   ],
   checks: [
-    { type: "TXT" as const, name: "_opencompany.mail.acme.com", found: true },
+    { type: "TXT" as const, name: "_codeguard.mail.acme.com", found: true },
     { type: "CNAME" as const, name: "mail.acme.com", found: false },
   ],
 };
@@ -113,14 +113,14 @@ function fakeClient(overrides: { domain?: unknown; smtp?: unknown } = {}) {
         path.endsWith("/domain/verify") ? DOMAIN_STATUS : { ok: true, message: "Sent." },
       );
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, calls };
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(Fragment, null, [
@@ -211,7 +211,7 @@ describe("what the cards render", () => {
     expect(allAt("dns-record-row")).toHaveLength(2);
     expect(container.textContent).toContain("oc-verify=host-issued");
     expect(container.textContent).toContain("in.hostmail.example");
-    expect(container.textContent).not.toContain("opencompany.host");
+    expect(container.textContent).not.toContain("codeguard.invalid");
   });
 
   it("distinguishes 'not checked yet' from 'checked and not found'", async () => {

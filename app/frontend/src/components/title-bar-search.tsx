@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { Search } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { TITLE_BAR_ICON_BUTTON } from "@/components/window-title-bar";
 import { isAppleKeyboard } from "@/connections/HostsContext";
 import { SearchDialog } from "@/search/SearchDialog";
@@ -27,7 +27,7 @@ export function TitleBarSearch({
   client,
   company,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }) {
   const [open, setOpen] = useState(false);

@@ -14,7 +14,7 @@ import { Loader2, MessageSquare, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { me as fetchMe } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { deleteTask, type InflightRun, type MessageIntent, type TaskStatus } from "@/api/tasks";
 import { turnStateKey } from "@/lib/live-reply";
 import { uploadChatAttachment } from "@/api/chat";
@@ -129,7 +129,7 @@ const EMPTY_MESSAGES: ChatMessage[] = [];
 export const ROSTER_REFETCH_DELAY_MS = 250;
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The hash's second segment — the channel id, e.g. `main` in `#/chat/main`. */
   sub: string | null;
@@ -283,12 +283,12 @@ interface Props {
    * The latest connection and company scope, updated by the shell while mounted.
    *
    * `client` is part of the scope for a reason codex flagged (P1): the registry's
-   * `reseat` path edits a host address by replacing the `OpenCompanyClient` while
+   * `reseat` path edits a host address by replacing the `CodeguardClient` while
    * deliberately preserving the connection id, so `connection` + `company` alone
    * do not move when the host underneath a send changes. Comparing the client
    * instance catches the old host's late completion after reseat.
    */
-  scopeRef: RefObject<{ connection: string; company: string | null; client: OpenCompanyClient }>;
+  scopeRef: RefObject<{ connection: string; company: string | null; client: CodeguardClient }>;
   /**
    * Roster agent id → display name, captured by the shell's desks/roster read
    * (issue #1934). Lets the receipt name whoever picked the turn up rather than
@@ -563,7 +563,7 @@ export function RoomView({
    */
   const cognitionRead = useRef(0);
   const [loadedCognition, setLoadedCognition] = useState<{
-    client: OpenCompanyClient;
+    client: CodeguardClient;
     company: string | null;
     state: CognitionState | null;
   } | null>(null);
@@ -2477,7 +2477,7 @@ export function RoomView({
    *
    * Falls back to a live read when the cache has nothing yet for this notice
    * — a click landing faster than the render-time `GET` resolved, or a host
-   * that predates {@link OpenCompanyClient.getBudgetPause} entirely — rather
+   * that predates {@link CodeguardClient.getBudgetPause} entirely — rather
    * than refusing the click outright; a live-at-click read is exactly this
    * function's own pre-fix behaviour, so this degrades to no worse than
    * before rather than to broken.
@@ -3255,7 +3255,7 @@ const RAW_TURN_PAGE_WALK_LIMIT = 10;
  * no more history to give.
  */
 async function fetchDmRawTurns(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   agentId: string,
   company: string | null | undefined,
 ): Promise<AgentSessionMessageDto[]> {

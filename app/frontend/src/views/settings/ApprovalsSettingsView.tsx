@@ -19,11 +19,11 @@
 
 import { PageHeader } from "@/components/page-header";
 import { PolicySettings } from "@/components/policy-settings";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { useCanManagePolicy } from "@/hooks/use-can-manage";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { Task } from "@/api/tasks";
 
 /**
@@ -53,14 +53,14 @@ function fakeClient(post: (path: string, body?: unknown) => Promise<Task>) {
     listDesks: vi.fn(async () => []),
     listTeam: vi.fn(async () => []),
     post,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, paths };
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   const onClose = vi.fn();
   const onCreated = vi.fn();
   await act(async () => {

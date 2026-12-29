@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { HostingView } from "@/views/HostingView";
 
 /**
@@ -91,7 +91,7 @@ describe("the connect page's grant control", () => {
       scopeFor: () => "/api/v1/companies/acme",
       get,
       put,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(HostingView, { client, company: "acme" }));
@@ -128,7 +128,7 @@ describe("the connect page's grant control", () => {
       scopeFor: () => "/api/v1/companies/acme",
       get,
       put,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(HostingView, { client, company: "acme" }));
@@ -158,7 +158,7 @@ describe("the connect page's grant control", () => {
       scopeFor: () => "/api/v1/companies/acme",
       get,
       put,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(HostingView, { client, company: "acme" }));
@@ -182,7 +182,7 @@ describe("the connect page's grant control", () => {
       scopeFor: () => "/api/v1/companies/acme",
       get,
       put: vi.fn(),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await act(async () => {
       root.render(createElement(HostingView, { client, company: "acme" }));

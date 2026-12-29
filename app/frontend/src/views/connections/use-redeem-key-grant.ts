@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { type CompanyCredentialMutation, finishCredentialLink } from "@/api/credential";
 import { ApiError } from "@/api/types";
 import { takeKeyLink, takeKeyLinkRefusal } from "@/lib/pending-key-link";
@@ -21,7 +21,7 @@ import { takeKeyLink, takeKeyLinkRefusal } from "@/lib/pending-key-link";
  * Returns whether a redemption is in flight.
  */
 export function useRedeemKeyGrant(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   onConnected?: (result: CompanyCredentialMutation) => void,
 ): boolean {

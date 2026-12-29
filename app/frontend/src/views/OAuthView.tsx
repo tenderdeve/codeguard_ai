@@ -3,7 +3,7 @@ import { openOutward } from "@/lib/external-links";
 import { Info, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import {
   disconnectComposioConnection,
   listComposioConnections,
@@ -32,7 +32,7 @@ import { ProvidersSection } from "@/views/connections/ProvidersSection";
 import { useComposioCredential } from "@/views/connections/use-composio-credential";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

@@ -22,7 +22,7 @@ purpose-built internal pages that live inside the dashboard — a metrics view,
 a pipeline board, a status page — whatever the company actually needs to look
 at day to day.
 
-Build with the `@opencompany/site` component set so every page matches the
+Build with the `@codeguard/site` component set so every page matches the
 rest of the console — don't hand-roll layout primitives that already exist
 there. Keep each page to one focused job; if a page is trying to show two
 unrelated things, that's two pages.

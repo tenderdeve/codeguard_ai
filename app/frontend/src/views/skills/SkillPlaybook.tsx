@@ -12,7 +12,7 @@
 
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getSkillDoc, setSkillDoc } from "@/api/skills";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ export function SkillPlaybook({
   canManage,
   onSaved,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   slug: string;
   /** Whether this viewer may change what the company's agents read. */

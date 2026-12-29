@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { steerTask, supportsSteerAction, type InflightRun } from "@/api/tasks";
 import { ApiError } from "@/api/types";
 import { Button } from "@/components/ui/button";
@@ -38,7 +38,7 @@ export function InflightRunBar({
   runs,
   onSteered,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   runs: readonly InflightRun[];
   /**
@@ -85,7 +85,7 @@ export function InflightRunRow({
   onSteered,
 }: {
   run: InflightRun;
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   onSteered: () => void | Promise<void>;
 }) {

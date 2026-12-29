@@ -1,13 +1,13 @@
 import { Info } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { ComposioSection } from "@/views/connections/ComposioSection";
 import { useComposioCredential } from "@/views/connections/use-composio-credential";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }
 

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SetupWizard } from "@/views/setup/SetupWizard";
 
@@ -61,7 +61,7 @@ const hosted = () =>
  * `post` — the connection test, the roster design, and the apply — and the
  * apply body is what the payload assertions read.
  */
-function clientWith(s: SetupStatus, seen: { body?: unknown } = {}): OpenCompanyClient {
+function clientWith(s: SetupStatus, seen: { body?: unknown } = {}): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: async () => s,
@@ -80,7 +80,7 @@ function clientWith(s: SetupStatus, seen: { body?: unknown } = {}): OpenCompanyC
         seeded_company: null,
       };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -98,7 +98,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });

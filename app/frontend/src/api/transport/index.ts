@@ -19,7 +19,7 @@ export { ProxyTransport } from "./proxy";
  *
  * A **runtime** check, not a build flag, and deliberately so: `frontend/` stays
  * one build artifact that the Rust host can serve from
- * `OPENCOMPANY_CONSOLE_DIR` and the desktop can load from disk. Two builds
+ * `CODEGUARD_CONSOLE_DIR` and the desktop can load from disk. Two builds
  * would mean the desktop-only paths stop being typechecked by the web build,
  * which is exactly how a shared codebase quietly stops being shared.
  *
@@ -35,7 +35,7 @@ export { ProxyTransport } from "./proxy";
  * deliberate. A `__TAURI__` whose `core.invoke` does not resolve is a broken
  * desktop rather than a browser, and `ProxyTransport` saying so beats
  * `BrowserTransport` quietly failing CORS against every host
- * ([#616](https://github.com/tinyhumansai/opencompany/issues/616)).
+ * ([#616](upstream/issues/616)).
  */
 export function isDesktopRuntime(): boolean {
   return typeof window !== "undefined" && "__TAURI__" in window;
@@ -45,7 +45,7 @@ export function isDesktopRuntime(): boolean {
  * Whether a base url names a host this runtime can actually reach.
  *
  * A browser can reach anything it is given, including the empty string, which
- * means *same origin*: `opencompany serve` mounts the console at the origin
+ * means *same origin*: `codeguard serve` mounts the console at the origin
  * serving these assets, so `BrowserTransport` resolves `/api/v1/…` against a
  * document origin that answers. Nothing about that path changes here.
  *
@@ -136,7 +136,7 @@ export function needsCarriedSession(baseUrl: string): boolean {
  * ## This is a second copy of a rule that lives in Rust
  *
  * Deliberately, and the duplication is the point rather than a smell:
- * `may_carry_a_credential` in `crates/opencompany-app/src/proxy/mod.rs` is the one that
+ * `may_carry_a_credential` in `crates/codeguard-app/src/proxy/mod.rs` is the one that
  * enforces it, because a check up here is bypassed by anything reaching the
  * proxy directly. This copy exists so the console can say *why* before it asks
  * — the core's refusal arrives as an opaque IPC rejection that

@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { listTasks } from "@/api/tasks";
 import { ApiError, type TeamMemberDto } from "@/api/types";
 import { PageHeader } from "@/components/page-header";
@@ -50,7 +50,7 @@ import { AgentDetailView } from "@/views/team/AgentDetailView";
 import { AddMemberDialog, type NewMemberFields } from "@/views/room/AddMemberDialog";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * The agent id in the hash (`#/team/<agentId>`), when one is addressed. The

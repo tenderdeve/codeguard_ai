@@ -17,7 +17,7 @@
 // BYOK token — so it is provider-scoped, not an identity, and handing it to the
 // TinyHumans backend would present one vendor's credential to another.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 import type { UsedBy } from "./types";
 
 /**
@@ -185,7 +185,7 @@ export interface CompanyCredentialMutation {
 
 /** Whether this company has its own credential, and which identity it presents. */
 export function getCompanyCredential(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<CompanyCredentialStatus> {
   return client.get<CompanyCredentialStatus>(`${client.scopeFor(company)}/credential`);
@@ -213,7 +213,7 @@ export function getCompanyCredential(
  * account-in-use`'s `confirmInUseFor`).
  */
 export function setCompanyCredential(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   key: string,
   model?: string,
@@ -234,7 +234,7 @@ export function setCompanyCredential(
  * key rather than off a `pendingKey` this page never had.
  */
 export function setCompanyCredentialModel(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   model: string,
 ): Promise<CompanyCredentialMutation> {
@@ -258,7 +258,7 @@ export interface CredentialLinkStart {
  * the host finishes the grant itself on its own return route.
  */
 export function startCredentialLink(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<CredentialLinkStart> {
   return client.post<CredentialLinkStart>(`${client.scopeFor(company)}/credential/link/start`, {});
@@ -273,7 +273,7 @@ export function startCredentialLink(
  * produced, so the page that redeemed it can repaint from it either way.
  */
 export function finishCredentialLink(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   state: string,
   code: string,
@@ -352,7 +352,7 @@ export interface CompanyBilling {
  * only a read: topping up and changing plans happen signed in on the hub.
  */
 export function getCompanyBilling(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<CompanyBilling> {
   return client.get<CompanyBilling>(`${client.scopeFor(company)}/credential/billing`);

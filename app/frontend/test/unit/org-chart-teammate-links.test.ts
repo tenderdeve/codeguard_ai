@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskDto, TeamMemberDto } from "@/api/types";
 import { OrgChartView } from "@/views/company/OrgChartView";
 
@@ -40,14 +40,14 @@ function client(over: {
   desks?: DeskDto[];
   team?: TeamMemberDto[];
   users?: { id: string; email: string; displayName?: string; role: string }[];
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company/acme",
     listDesks: vi.fn().mockResolvedValue(over.desks ?? []),
     listTeam: vi.fn().mockResolvedValue(over.team ?? []),
     get: vi.fn().mockResolvedValue(over.users ?? []),
     status: vi.fn().mockResolvedValue({ name: "Acme" }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -65,7 +65,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(host: OpenCompanyClient) {
+async function render(host: CodeguardClient) {
   await act(async () => {
     root.render(createElement(OrgChartView, { client: host, company: "acme" }));
   });

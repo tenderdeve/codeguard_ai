@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import type { WorkflowGraph } from "@/api/workflows";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
@@ -33,7 +33,7 @@ function stubClient(write: {
     listTeam: () => Promise.reject(new Error("not offered by this host")),
     post: write.post ?? (() => Promise.reject(new Error("no post expected"))),
     put: write.put ?? (() => Promise.reject(new Error("no put expected"))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -62,7 +62,7 @@ function type(selector: string, value: string, nth = 0) {
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
-async function openEditing(client: OpenCompanyClient, workflow: WorkflowGraph) {
+async function openEditing(client: CodeguardClient, workflow: WorkflowGraph) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {

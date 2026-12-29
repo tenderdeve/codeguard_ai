@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AppSpec, CompanyStatus } from "@/api/types";
 import { addConnection, getConnection, resetConnections } from "@/connections/registry";
 import { HostsProvider } from "@/connections/HostsContext";
@@ -76,7 +76,7 @@ const { ConnectionConsole } = await import("@/views/ConnectionConsole");
 
 function spec(over: Partial<AppSpec> = {}): AppSpec {
   return {
-    name: "opencompany",
+    name: "codeguard",
     version: "0.0.0",
     api_url: "",
     cycles_available: false,
@@ -103,7 +103,7 @@ function stubClient(opts: { initial: CompanyStatus; provisioned: CompanyStatus }
     ),
     provisionCompany,
     lifecycle: vi.fn(() => Promise.resolve()),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, provisionCompany };
 }
 
@@ -116,7 +116,7 @@ function land(search: string): void {
 
 async function show(
   connectionId: ConnectionId,
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   isBootstrap = true,
 ) {
   await act(async () => {

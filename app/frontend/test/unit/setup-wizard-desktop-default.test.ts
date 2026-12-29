@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { SetupStatus } from "@/api/setup";
 import { SetupWizard } from "@/views/setup/SetupWizard";
 
@@ -52,7 +52,7 @@ function status(over: Partial<SetupStatus> = {}): SetupStatus {
   };
 }
 
-function clientWith(s: SetupStatus): OpenCompanyClient {
+function clientWith(s: SetupStatus): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/company",
     get: async () => s,
@@ -62,7 +62,7 @@ function clientWith(s: SetupStatus): OpenCompanyClient {
       restart_required: [],
       seeded_company: null,
     }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -91,7 +91,7 @@ function asDesktop() {
   (window as unknown as { __TAURI__: unknown }).__TAURI__ = { core: {} };
 }
 
-async function show(client: OpenCompanyClient) {
+async function show(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });
@@ -198,7 +198,7 @@ describe("the sign-in a desktop install starts from", () => {
   });
 
   it("leaves a browser console to ask the question", async () => {
-    // No `__TAURI__`: `opencompany serve` on a laptop offers `none` too, and
+    // No `__TAURI__`: `codeguard serve` on a laptop offers `none` too, and
     // answering for that operator would turn a host they may well be about to
     // expose into one with no sign-in, silently.
     await show(clientWith(status()));

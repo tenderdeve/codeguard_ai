@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { me as fetchMe } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 
 /**
@@ -36,7 +36,7 @@ import { ApiError } from "@/api/types";
  *
  * A host with no user plane, or a signed-out console, lands here too — with one
  * exception. `AdminScopedCompany` (`scope.rs`) admits the platform bearer
- * ({@link OpenCompanyClient.carriesPlatformBearer}) directly, with no session
+ * ({@link CodeguardClient.carriesPlatformBearer}) directly, with no session
  * behind it to resolve; failing this hook closed against that principal would
  * hide a control the backend has already agreed to run. `resolve_principal`
  * prefers a session over the bearer when both are present, so a session that
@@ -47,7 +47,7 @@ import { ApiError } from "@/api/types";
  * that merely failed to answer stays closed — it hasn't shown the backend
  * would refuse a session, only that this particular read didn't get one.
  */
-export function useCanManage(client: OpenCompanyClient, company: string | null): boolean {
+export function useCanManage(client: CodeguardClient, company: string | null): boolean {
   return useResolvedManage(client, company, client.carriesPlatformBearer);
 }
 
@@ -61,7 +61,7 @@ export function useCanManage(client: OpenCompanyClient, company: string | null):
  * bearer for directly. Offering the policy controls to a bearer-only client
  * would invite a request `require_admin` can only 401.
  */
-export function useCanManagePolicy(client: OpenCompanyClient, company: string | null): boolean {
+export function useCanManagePolicy(client: CodeguardClient, company: string | null): boolean {
   return useResolvedManage(client, company, false);
 }
 
@@ -71,7 +71,7 @@ function provesNoSession(err: unknown): boolean {
 }
 
 interface Resolved {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   bearerDefault: boolean;
   manage: boolean;
@@ -79,7 +79,7 @@ interface Resolved {
 
 /** Shared resolution: a confirmed human admin session, or `bearerDefault` only when the read proves no session exists. */
 function useResolvedManage(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   bearerDefault: boolean,
 ): boolean {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { probeDraft } from "@/api/inference";
 import { Button } from "@/components/ui/button";
 import {
@@ -121,7 +121,7 @@ export function ProviderConnectDialog({
   onBack,
   onSubmit,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The chosen option, or `null` when the dialog is closed. */
   optionSlug: string | null;

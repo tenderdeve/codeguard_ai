@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Cpu } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError, type HarnessDto, type TeamMemberDto } from "@/api/types";
 import { HarnessDetailDialog } from "@/components/harness-detail";
 import { Card, CardContent } from "@/components/ui/card";
@@ -26,7 +26,7 @@ export function LocalHarnesses({
   client,
   company,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
 }) {
   const [declared, setDeclared] = useState<HarnessDto[] | null>(null);

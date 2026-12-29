@@ -10,7 +10,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { AgentHiveMessageDto } from "@/api/types";
 
 /** How many direct lines one read asks for. */
@@ -27,7 +27,7 @@ export function AgentHiveMessages({
   agentId,
   agentNames,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   agentId: string;
   agentNames?: Readonly<Record<string, string>>;

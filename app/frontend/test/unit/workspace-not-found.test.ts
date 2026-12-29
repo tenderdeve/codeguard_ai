@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ConnectionScopeProvider } from "@/connections/ConnectionContext";
 import { WorkspaceView } from "@/views/WorkspaceView";
 
@@ -42,7 +42,7 @@ function host(tree: unknown[], readError?: string) {
       }
       return tree;
     }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -64,7 +64,7 @@ afterEach(() => {
   container.remove();
 });
 
-async function render(client: OpenCompanyClient, initialNodeId?: string) {
+async function render(client: CodeguardClient, initialNodeId?: string) {
   await act(async () => {
     root.render(
       createElement(ConnectionScopeProvider, {
@@ -166,7 +166,7 @@ describe("the pane answers on what was asked for, not on tree membership (issue 
         if (path.includes("/workspace/file/")) throw new Error("not found");
         return pending;
       }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await render(client, "deleted-note");
 

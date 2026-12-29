@@ -11,7 +11,7 @@
 // The read is open; the writes are an admin's, and the host answers 403
 // whatever the console thinks.
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** What happens when an agent calls a tool. */
 export type ApprovalMode = "always_allow" | "needs_approval" | "blocked";
@@ -107,11 +107,11 @@ export interface ToolPolicyPatch {
   tools?: ToolPolicyPatchEntry[];
 }
 
-function declaredPath(client: OpenCompanyClient, company: string | null, name: string): string {
+function declaredPath(client: CodeguardClient, company: string | null, name: string): string {
   return `${client.scopeFor(company)}/mcp/servers/${encodeURIComponent(name)}/tools/policy`;
 }
 
-function registryPath(client: OpenCompanyClient, company: string | null, serverId: string): string {
+function registryPath(client: CodeguardClient, company: string | null, serverId: string): string {
   return `${client.scopeFor(company)}/mcp/registry/${encodeURIComponent(serverId)}/tools/policy`;
 }
 
@@ -144,7 +144,7 @@ export function policyTarget(
 
 type Target = NonNullable<ReturnType<typeof policyTarget>>;
 
-function pathFor(client: OpenCompanyClient, company: string | null, target: Target): string {
+function pathFor(client: CodeguardClient, company: string | null, target: Target): string {
   return target.kind === "registry"
     ? registryPath(client, company, target.serverId)
     : declaredPath(client, company, target.name);
@@ -152,7 +152,7 @@ function pathFor(client: OpenCompanyClient, company: string | null, target: Targ
 
 /** Read a server's resolved policy. 409 `policy_unreadable` when the stored document is damaged. */
 export function readToolPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   target: Target,
   agent: PolicyScope = null,
@@ -164,7 +164,7 @@ export function readToolPolicy(
 
 /** Apply a patch and get the resulting document back. */
 export function writeToolPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   target: Target,
   patch: ToolPolicyPatch,
@@ -183,7 +183,7 @@ export function writeToolPolicy(
  * an unreadable document; only the company-scoped reset repairs that.
  */
 export function resetToolPolicy(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   target: Target,
   agent: PolicyScope = null,

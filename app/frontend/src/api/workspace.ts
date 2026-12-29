@@ -12,7 +12,7 @@
 
 import { rosterDisplayName, type RosterNames } from "@/lib/roster-names";
 
-import type { OpenCompanyClient } from "./client";
+import type { CodeguardClient } from "./client";
 
 /** Whether a node is a folder or a file. */
 export type NodeKind = "folder" | "file";
@@ -153,7 +153,7 @@ function normalize(node: FsNodeWire): FsNode {
 
 /** Every node in the company's workspace (metadata only; no bodies). */
 export async function fetchTree(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
 ): Promise<FsNode[]> {
   const nodes = await client.get<FsNodeWire[]>(
@@ -164,7 +164,7 @@ export async function fetchTree(
 
 /** One file's content and its server-computed backlinks. 404s on a folder id. */
 export async function fetchFile(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<WorkspaceFile> {
@@ -222,7 +222,7 @@ export interface SearchResults {
  * empty result.
  */
 export async function searchWorkspace(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   query: string,
   options?: { prefix?: string; limit?: number },
@@ -335,7 +335,7 @@ export function centerExcerpt(
 
 /** Create a folder or file. The host mints the id and the timestamp. */
 export async function createNode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   input: {
     name: string;
@@ -353,7 +353,7 @@ export async function createNode(
 
 /** Overwrite a file's content; returns the new last-updated stamp. */
 export function writeFile(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   content: string,
@@ -379,7 +379,7 @@ export function writeFile(
  * the console's: it answers 400 `invalid_request`.
  */
 export async function renameMoveNode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   changes: { name?: string; parentId?: string | null },
@@ -396,7 +396,7 @@ export async function renameMoveNode(
 
 /** Delete a node; folders go recursively. */
 export function deleteNode(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
 ): Promise<void> {
@@ -439,7 +439,7 @@ interface SweepResult {
  * deleted", and a real run cannot be mistaken for a preview.
  */
 export async function sweepEmptyAgentFolders(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   dryRun: boolean,
 ): Promise<SweptFolder[]> {
@@ -530,7 +530,7 @@ export function residualReason(cause: ResidualCause): string {
  * on one path" into silence.
  */
 export async function mergeDuplicateFolders(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   dryRun: boolean,
 ): Promise<RepairOutcome> {
@@ -557,7 +557,7 @@ export async function mergeDuplicateFolders(
  * let the browser set the boundary itself.
  */
 export async function uploadFile(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   file: File,
   parentId?: string | null,
@@ -589,7 +589,7 @@ export async function uploadFile(
  * discard it (codex review finding).
  */
 export async function fetchBlobUrl(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   id: string,
   signal?: AbortSignal,

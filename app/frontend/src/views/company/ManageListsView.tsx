@@ -23,7 +23,7 @@ import { AlertTriangle, ArrowLeft, Lock, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { inlineCode } from "@/lib/inline-code";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { retireLedger, type LedgerSummary } from "@/api/ledgers";
 import {
   AlertDialog,
@@ -49,7 +49,7 @@ import { BOARD_LEDGER } from "@/lib/board-columns";
 import { DeclareListWizard } from "@/views/company/DeclareListWizard";
 
 interface Props {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   ledgerNav: LedgerNav;
   onBack: () => void;

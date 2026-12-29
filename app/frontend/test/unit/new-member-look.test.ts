@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { TeamMemberDto } from "@/api/types";
 import { birthLook, unechoedLook, writeUnechoedLook } from "@/lib/new-member-look";
 import { newMember } from "@/lib/team";
@@ -67,7 +67,7 @@ describe("unechoedLook", () => {
 });
 
 describe("writeUnechoedLook", () => {
-  const clientWith = (updateAgent: unknown) => ({ updateAgent }) as unknown as OpenCompanyClient;
+  const clientWith = (updateAgent: unknown) => ({ updateAgent }) as unknown as CodeguardClient;
 
   it("writes nothing when the host took the whole look", async () => {
     const updateAgent = vi.fn();

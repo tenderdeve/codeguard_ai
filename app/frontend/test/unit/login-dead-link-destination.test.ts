@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Login } from "@/views/Login";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 
 /**
  * The dead-link recovery path keeps the destination a dead link was carrying.
@@ -38,18 +38,18 @@ afterEach(() => {
 function hostReporting(
   config: Record<string, unknown>,
   post: ReturnType<typeof vi.fn>,
-): OpenCompanyClient & { get: ReturnType<typeof vi.fn> } {
+): CodeguardClient & { get: ReturnType<typeof vi.fn> } {
   const get = vi.fn().mockImplementation(async (path: string) => {
     const base = path.split("?")[0];
     if (base.endsWith("/auth/config")) return config;
     throw new Error(`unexpected GET ${path}`);
   });
-  return { scopeFor: () => "/api/v1/company", get, post } as unknown as OpenCompanyClient & {
+  return { scopeFor: () => "/api/v1/company", get, post } as unknown as CodeguardClient & {
     get: ReturnType<typeof vi.fn>;
   };
 }
 
-async function render(client: OpenCompanyClient) {
+async function render(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(Login, { client, company: "acme", onSignedIn: () => {} }));
     await Promise.resolve();

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getRun, listRuns } from "@/api/runs";
 
 /**
@@ -12,13 +12,13 @@ import { getRun, listRuns } from "@/api/runs";
  * one could quietly grow a write a future edit forgets to gate.
  */
 
-function readOnlyClient(): OpenCompanyClient {
+function readOnlyClient(): CodeguardClient {
   // No post/put/patch/del at all — if either export under test reached for
   // one, the call would throw "is not a function" rather than silently pass.
   return {
     scopeFor: () => "/api/v1/companies/acme",
     get: vi.fn(() => Promise.resolve([])),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 describe("the runs API, read-only end to end", () => {
@@ -32,7 +32,7 @@ describe("the runs API, read-only end to end", () => {
     const client = {
       scopeFor: () => "/api/v1/companies/acme",
       get: vi.fn(() => Promise.resolve({ id: "r1" })),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
     await expect(getRun(client, "acme", "r1")).resolves.toEqual({ id: "r1" });
     expect(client.get).toHaveBeenCalledWith("/api/v1/companies/acme/runs/r1");
   });

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { WorkflowGraph, WorkflowSummary } from "@/api/workflows";
 
 /**
@@ -120,7 +120,7 @@ function makeClient(rows: WorkflowSummary[] = ROWS) {
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, graphGets, deletes };
 }
 
@@ -145,7 +145,7 @@ afterEach(async () => {
 });
 
 /** Mount at a hash, with `sub` matching it the way the router would hand it over. */
-async function mountAt(hash: string, client: OpenCompanyClient, company = "acme") {
+async function mountAt(hash: string, client: CodeguardClient, company = "acme") {
   window.location.hash = hash;
   const sub = hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean)[1] ?? null;
   await act(async () => {

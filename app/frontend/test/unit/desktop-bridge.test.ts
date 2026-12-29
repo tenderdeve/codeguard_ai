@@ -38,7 +38,7 @@ let calls: Invocation[] = [];
  * the **v1** shape, which Tauri v2 never produces — so 82 desktop tests passed
  * against an object that did not correspond to the runtime, while the shipped
  * bridge resolved to `null` on every command
- * ([#616](https://github.com/tinyhumansai/opencompany/issues/616)). A mock is
+ * ([#616](upstream/issues/616)). A mock is
  * evidence only if it is the shape the runtime hands over, so "the injected
  * bridge shape" below pins this one to the real package.
  */
@@ -267,7 +267,7 @@ describe("the embedded host", () => {
 
   it("is null when the core could not start one", async () => {
     // Most often the data root is already held — by another window, or by an
-    // `opencompany serve` in a terminal. The desktop still holds remote hosts,
+    // `codeguard serve` in a terminal. The desktop still holds remote hosts,
     // so this is a row the console renders, not a reason to have no console.
     installBridge({ embedded: null });
     await expect(embeddedHost()).resolves.toBeNull();

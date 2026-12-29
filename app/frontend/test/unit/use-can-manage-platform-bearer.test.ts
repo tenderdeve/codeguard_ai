@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { HostingView } from "@/views/HostingView";
 
 /**
@@ -30,7 +30,7 @@ const HOSTING = {
 function clientAs(opts: {
   platformBearer: boolean;
   me: "admin" | "member" | "none" | "unreachable";
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     scopeFor: () => "/api/v1/companies/acme",
     carriesPlatformBearer: opts.platformBearer,
@@ -52,7 +52,7 @@ function clientAs(opts: {
       }
       return Promise.resolve(HOSTING);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;

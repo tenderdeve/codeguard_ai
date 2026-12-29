@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { getArtifact, type ArtifactView } from "@/api/artifacts";
 import { PageHeader } from "@/components/page-header";
 import { useHashParam } from "@/hooks/use-hash-param";
@@ -23,7 +23,7 @@ export function ArtifactRoute({
   company,
   artifactId,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   artifactId: string;
 }) {

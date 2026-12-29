@@ -20,7 +20,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertCircle } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DeskDto, TeamMemberDto } from "@/api/types";
 import { isGeneralDesk } from "@/lib/desks";
 import {
@@ -119,7 +119,7 @@ export function AssigneeSelect({
   disabled,
   className,
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /** The current wire value: `""` (unassigned), a desk id, or a teammate id. */
   value: string;

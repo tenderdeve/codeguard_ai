@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/types";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 
@@ -42,7 +42,7 @@ function stubClient(opts: {
     lifecycle: vi.fn(() => Promise.resolve({ id: "acme" } as unknown as CompanyStatus)),
     provisionCompany: opts.provisionCompany,
     status: opts.status ?? vi.fn(() => Promise.reject(new Error("status not stubbed"))),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -96,7 +96,7 @@ async function fillAdminEmail(value = "ceo@acme.test") {
   });
 }
 
-async function open(client: OpenCompanyClient) {
+async function open(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(CreateCompanyDialog, {

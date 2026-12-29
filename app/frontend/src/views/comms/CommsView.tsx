@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2 } from "lucide-react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { PageHeader } from "@/components/page-header";
 import { listTasks } from "@/api/tasks";
 import { isGeneralDesk } from "@/lib/desks";
@@ -42,7 +42,7 @@ export function CommsView({
   company,
   observations = [],
 }: {
-  client: OpenCompanyClient;
+  client: CodeguardClient;
   company: string | null;
   /**
    * What the live stream has said so far, folded by the shell.

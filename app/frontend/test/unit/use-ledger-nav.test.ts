@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { LedgerList, LedgerSummary } from "@/api/ledgers";
 import { useLedgerNav } from "@/hooks/use-ledger-nav";
 
@@ -23,18 +23,18 @@ const GOALS: LedgerSummary = {
   closed: 0,
 };
 
-function fakeClient(get: (path: string) => Promise<unknown>): OpenCompanyClient {
+function fakeClient(get: (path: string) => Promise<unknown>): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     get: async (path: string) => get(path),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 let lastState: { ledgers: LedgerSummary[]; loading: boolean; refresh: () => Promise<void> } | null;
 
-function Probe({ client, company }: { client: OpenCompanyClient; company: string | null }) {
+function Probe({ client, company }: { client: CodeguardClient; company: string | null }) {
   const nav = useLedgerNav(client, company);
   lastState = nav;
   return null;

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStatus } from "@/api/types";
 import { CreateCompanyDialog } from "@/components/create-company-dialog";
 import { MAX_EXPLICIT_ID_LENGTH } from "@/lib/company-manifest";
@@ -38,7 +38,7 @@ function stubClient(opts: {
     provisionCompany:
       opts.provisionCompany ??
       vi.fn(() => Promise.resolve({ id: "whatever" } as unknown as CompanyStatus)),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -59,7 +59,7 @@ function submitButton(): HTMLButtonElement {
 }
 
 async function open(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   request: { kind: "reset"; company: string; name: string } | { kind: "create" },
 ) {
   await act(async () => {

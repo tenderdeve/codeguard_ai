@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { DiscussionMessage } from "@/api/tasks";
 
 /**
@@ -54,20 +54,20 @@ const MESSAGE: DiscussionMessage = {
 };
 
 /** Counts `DELETE`s and never settles them, so "in flight" is a real state. */
-function stallingClient(seen: string[]): OpenCompanyClient {
+function stallingClient(seen: string[]): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     del: async (path: string) => {
       seen.push(path);
       return new Promise(() => {});
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
 let root: Root;
 
-async function render(client: OpenCompanyClient) {
+async function render(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(DiscussionTab, {
@@ -91,14 +91,14 @@ function post(): HTMLButtonElement {
 }
 
 /** Records the bodies a post actually reached the client with. */
-function postingClient(seen: string[]): OpenCompanyClient {
+function postingClient(seen: string[]): CodeguardClient {
   return {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
     post: async (_path: string, body: unknown) => {
       seen.push((body as { text: string }).text);
       return { seq: 8, author: "ops", atMillis: 0, text: (body as { text: string }).text };
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 /**

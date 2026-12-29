@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { deleteWorkflow, type WorkflowGraph } from "@/api/workflows";
 
 /**
@@ -77,7 +77,7 @@ const GRAPH: WorkflowGraph = {
  * so `activeRunId` is set the simple way — directly from the response — with
  * no need to fake the run-history polling that would otherwise derive it.
  */
-function fakeClient(stoppedRuns = 0): { client: OpenCompanyClient; deletes: string[] } {
+function fakeClient(stoppedRuns = 0): { client: CodeguardClient; deletes: string[] } {
   const deletes: string[] = [];
   const client = {
     scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
@@ -104,7 +104,7 @@ function fakeClient(stoppedRuns = 0): { client: OpenCompanyClient; deletes: stri
     // the nudge.
     notifications: async () => ({ notifications: [], unread: 0 }),
     markNotificationsRead: async () => ({ unread: 0 }),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, deletes };
 }
 
@@ -135,7 +135,7 @@ afterEach(async () => {
 });
 
 /** Mount on the workflow's own detail page, where Run/Delete live (issue #1110). */
-async function mount(client: OpenCompanyClient) {
+async function mount(client: CodeguardClient) {
   await act(async () => {
     root.render(createElement(WorkflowsView, { client, company: "acme", sub: GRAPH.id }));
   });
@@ -274,14 +274,14 @@ describe("the confirmation's guess and the toast's truth can disagree", () => {
 describe("deleteWorkflow tolerates an older host", () => {
   it("reads a legacy empty (204) response as stoppedRuns: 0 rather than throwing", async () => {
     // Codex review (PR #2053): before B-121 this route answered 204 with no
-    // body, and OpenCompanyClient's generic reader turns that into
+    // body, and CodeguardClient's generic reader turns that into
     // `undefined`. Destructuring `stoppedRuns` straight off that would throw
     // — after the host had ALREADY deleted the workflow — misreporting a
     // successful delete as a failure.
     const client = {
       scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
       del: async () => undefined,
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await expect(deleteWorkflow(client, "acme", "digest", "v1")).resolves.toEqual({
       stoppedRuns: 0,
@@ -292,7 +292,7 @@ describe("deleteWorkflow tolerates an older host", () => {
     const client = {
       scopeFor: (company: string | null) => `/api/v1/${company ?? "company"}`,
       del: async () => ({ stoppedRuns: 1 }),
-    } as unknown as OpenCompanyClient;
+    } as unknown as CodeguardClient;
 
     await expect(deleteWorkflow(client, "acme", "digest", "v1")).resolves.toEqual({
       stoppedRuns: 1,

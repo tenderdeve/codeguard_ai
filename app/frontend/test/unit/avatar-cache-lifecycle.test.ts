@@ -4,10 +4,10 @@
 // @vitest-environment node
 
 import { describe, expect, it, vi } from "vitest";
-import { OpenCompanyClient } from "@/api/client";
+import { CodeguardClient } from "@/api/client";
 
 function client() {
-  return new OpenCompanyClient({ baseUrl: "https://host", company: null, operatorToken: null, sessionHeader: null });
+  return new CodeguardClient({ baseUrl: "https://host", company: null, operatorToken: null, sessionHeader: null });
 }
 
 function node(i: number) { return `01J8Z5Q9YQ${String(i).padStart(14, "0")}`; }
@@ -60,7 +60,7 @@ describe("avatar cache lifecycle", () => {
     // The cached face is visible to its own scope and to no other.
     expect(cachedAvatarNodeIds(client(), "acme")).toEqual([id]);
     expect(cachedAvatarNodeIds(client(), "other")).toEqual([]);
-    expect(cachedAvatarNodeIds(new OpenCompanyClient({ baseUrl: "https://elsewhere", company: null, operatorToken: null, sessionHeader: null }), "acme")).toEqual([]);
+    expect(cachedAvatarNodeIds(new CodeguardClient({ baseUrl: "https://elsewhere", company: null, operatorToken: null, sessionHeader: null }), "acme")).toEqual([]);
     // Forgetting it empties the enumeration — the fresh-mount revalidation
     // path converges to nothing on the next load.
     forgetAvatarNode(client(), "acme", id);

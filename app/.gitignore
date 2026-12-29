@@ -4,7 +4,7 @@ target/
 # committed copy is churn that conflicts on every branch. The
 # `frontend/src-tauri/` path is kept because older branches still write there;
 # that app is gone from this one.
-crates/opencompany-app/gen/
+crates/codeguard-app/gen/
 frontend/src-tauri/gen/
 *.profraw
 *.profdata
@@ -42,7 +42,7 @@ worktrees/*
 # never ship, which is the whole point of the change.
 
 # Instance runtime state, written into the data root — which is the repo root
-# when a `serve` runs with neither OPENCOMPANY_DATA_DIR nor HOME set. A
+# when a `serve` runs with neither CODEGUARD_DATA_DIR nor HOME set. A
 # committed `instance-id` would hand every clone the same public identity,
 # which is the one thing that file exists not to do.
 instance-id
@@ -65,7 +65,7 @@ test-results/
 __pycache__/
 *.pyc
 
-# A local `serve` data root inside the checkout. `OPENCOMPANY_DATA_DIR` is the
+# A local `serve` data root inside the checkout. `CODEGUARD_DATA_DIR` is the
 # only knob that isolates two local `serve` processes from each other
 # (`docs/spec/runtime/storage.md`), so pointing it at a directory beside the
 # source is the ordinary way to run a second instance — and everything the

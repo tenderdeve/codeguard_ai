@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ApiError } from "@/api/types";
 import { WorkflowCreateDialog } from "@/views/WorkflowCreateDialog";
 
@@ -46,7 +46,7 @@ function stubClient(post: (path: string, body?: unknown) => Promise<unknown>) {
         : Promise.reject(new Error("not offered by this host")),
     listTeam: () => Promise.reject(new Error("not offered by this host")),
     post,
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 let container: HTMLDivElement;
@@ -116,7 +116,7 @@ function typeDescription(value: string) {
  * fields and asks for one. What is left is the blank create form this suite is
  * about, with its starter trigger node.
  */
-async function open(client: OpenCompanyClient) {
+async function open(client: CodeguardClient) {
   await act(async () => {
     root.render(
       createElement(WorkflowCreateDialog, {

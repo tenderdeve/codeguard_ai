@@ -4,7 +4,7 @@ import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { ApprovalSummary, CompanyStatus } from "@/api/types";
 import { useCompany, type CompanyFeed } from "@/hooks/use-company";
 
@@ -82,11 +82,11 @@ async function settle(feed: () => CompanyFeed) {
 function client(opts: {
   status?: () => Promise<CompanyStatus>;
   approvals?: () => Promise<ApprovalSummary[]>;
-}): OpenCompanyClient {
+}): CodeguardClient {
   return {
     status: opts.status ?? (async () => STATUS),
     approvals: opts.approvals ?? (async () => []),
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
 }
 
 const refuse = () => Promise.reject(new Error("connection refused"));

@@ -13,7 +13,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import type { CompanyStreamEvent } from "@/hooks/use-events";
 
 /** One tool call in a node's live timeline. A start and its matching result are
@@ -131,7 +131,7 @@ export function liveNodes(state: LiveActivityState): LiveNode[] {
  * in the sheet).
  */
 export function useLiveNodeActivity(
-  client: OpenCompanyClient,
+  client: CodeguardClient,
   company: string | null,
   workflowRunId: string | null,
   active: boolean,

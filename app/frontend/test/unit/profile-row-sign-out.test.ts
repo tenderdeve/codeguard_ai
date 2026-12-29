@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Me } from "@/api/auth";
-import type { OpenCompanyClient } from "@/api/client";
+import type { CodeguardClient } from "@/api/client";
 import { ProfileRow } from "@/components/profile-row";
 import { SidebarProvider } from "@/components/ui/sidebar";
 
@@ -45,7 +45,7 @@ function host(logout: () => Promise<unknown>) {
       if (path.endsWith("/auth/logout")) return logout();
       throw new Error(`unexpected POST ${path}`);
     },
-  } as unknown as OpenCompanyClient;
+  } as unknown as CodeguardClient;
   return { client, calls };
 }
 
@@ -87,7 +87,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-async function show(client: OpenCompanyClient, onSignedOut?: () => void) {
+async function show(client: CodeguardClient, onSignedOut?: () => void) {
   await act(async () => {
     root.render(
       createElement(
