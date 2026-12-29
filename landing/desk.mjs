@@ -1,4 +1,4 @@
-// Starts, stops or locates the hosted desk. Usage: npm run desk -- start|stop|url
+// Starts, stops or locates the hosted desk. Usage: node desk.mjs start|stop|url|target <git-url>
 import { Sandbox } from "@vercel/sandbox";
 
 const name = "codeguard-desk";
@@ -16,7 +16,7 @@ async function start() {
   const env = {
     ANTHROPIC_API_KEY: required("ANTHROPIC_API_KEY"),
     DESK_ADMIN_EMAIL: required("DESK_ADMIN_EMAIL"),
-    HOME: "/data/home",
+    DESK_ADMIN_PASSWORD: required("DESK_ADMIN_PASSWORD"),
   };
   const desk = await Sandbox.getOrCreate({
     name,
@@ -41,6 +41,14 @@ async function start() {
   throw new Error("the desk did not become healthy within 2 minutes");
 }
 
+async function target(source) {
+  if (!source) throw new Error("give a git address or the name of an earlier target");
+  const desk = await Sandbox.get({ name });
+  const result = await desk.runCommand("codeguard-target", [source]);
+  console.log((await result.stdout()) + (await result.stderr()));
+  process.exitCode = result.exitCode;
+}
+
 async function healthy(url) {
   return fetch(`${url}/healthz`, { signal: AbortSignal.timeout(4000) }).then((r) => r.ok, () => false);
 }
@@ -48,4 +56,5 @@ async function healthy(url) {
 if (action === "start") await start();
 else if (action === "stop") await (await Sandbox.get({ name })).stop();
 else if (action === "url") console.log((await Sandbox.get({ name })).domain(port));
-else throw new Error("usage: npm run desk -- start|stop|url");
+else if (action === "target") await target(process.argv[3]);
+else throw new Error("usage: node desk.mjs start|stop|url|target <git-url>");
