@@ -26,14 +26,14 @@ export interface FieldCopy {
 const COPY: Record<string, FieldCopy> = {
   brain_mode: {
     label: "How your agents think",
-    hint: "Hosted cognition, or a local runtime you point at yourself.",
+    hint: "Local agents on this computer.",
   },
   api_url: {
-    label: "TinyHumans API",
-    hint: "Where hosted cognition is reached. The default is the managed endpoint.",
+    label: "Hosted API",
+    hint: "Not used. Agents run on this computer.",
   },
   openhuman_url: {
-    label: "OpenHuman runtime",
+    label: "Agent runtime",
     hint: "Only used when you run the runtime yourself.",
   },
   bind: {
@@ -53,8 +53,8 @@ const COPY: Record<string, FieldCopy> = {
     unit: "GB",
   },
   tinyhumans_api_key: {
-    label: "TinyHumans API key",
-    hint: "What your agents think with.",
+    label: "Hosted API key",
+    hint: "Not used. Agents run on this computer.",
   },
   auth_mode: {
     label: "Sign-in mode",

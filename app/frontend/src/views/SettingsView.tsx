@@ -662,7 +662,7 @@ function MemoryStatusCard({
       <CardHeader>
         <CardTitle className="text-base">Memory</CardTitle>
         <CardDescription>
-          Served by OpenHuman's memory engine, set in its <code className="text-xs">[memory]</code>{" "}
+          Served by the built-in memory engine, set in its <code className="text-xs">[memory]</code>{" "}
           configuration. Read-only here by design.
         </CardDescription>
       </CardHeader>

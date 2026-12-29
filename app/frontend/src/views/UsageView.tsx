@@ -407,8 +407,7 @@ function ComposioStatusRow({ caps }: { caps: CapabilityStatusDto }) {
           approval before an action with request_approval; policy does not automatically turn
           calls into approval prompts. Read-only mode and the emergency stop still hard-deny
           applicable calls. Runs on this company&apos;s own Composio token when one is set in
-          Connections; otherwise on the company&apos;s TinyHumans key, or on the platform identity
-          this instance already carries.
+          Connections; otherwise it is off.
         </p>
       </div>
       <Badge variant={variant} className="shrink-0">

@@ -336,7 +336,7 @@ export function MemoryView({ client, company, sub }: Props) {
         {off && (
           <Alert data-testid="memory-off">
             <AlertDescription>
-              Memory is off{status?.reason ? ` — ${status.reason}` : ""}. Configure OpenHuman's{" "}
+              Memory is off{status?.reason ? ` — ${status.reason}` : ""}. Configure the{" "}
               <code className="text-xs">[memory]</code> engine to turn it on.
             </AlertDescription>
           </Alert>
