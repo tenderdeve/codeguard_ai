@@ -7,14 +7,13 @@ Critical or High only after a Foundry test reproduces it and passes.
 
 | Path | What it does |
 |---|---|
+| `app/` | The desk itself: the interface, the engine and the server that runs the agents |
+| `deploy/` | One Docker image for the whole desk, and how to host it |
 | `desk/` | The agents (lead, reviewer, verifier, precedent analyst), their scope and the review playbook |
 | `backend/mcp_bridge/` | The tools the agents work with: read code, trace calls, build, prove, verify, write the report |
 | `hive-harness/` | The engine that runs several agents as one team: blind review, debate, judging (Rust) |
 | `benchmarks/hack-bench/` | Blind benchmark that scores the agents on code with known real bugs |
 | `landing/` | The product page (`index.html`) and the runnable example it shows |
-
-One other project is needed: [OpenCompany](https://github.com/tinyhumansai/opencompany), the
-desktop app used as the desk's UI.
 
 `hive-harness/` was built in its own repository and imported here with its history. The desk and
 the benchmark still check for a build of that repository at `5dd2088`, which has the same source.
@@ -45,7 +44,7 @@ First-time setup is in [`desk/SETUP.md`](desk/SETUP.md). After that:
    ```
 
 3. Start the reviewer team: `bash desk/start-hive-serve.sh`
-4. Open the desk app from the OpenCompany checkout (`desk/SETUP.md` section 3). Tell the lead
+4. Open the desk app: `app/scripts/codeguard.sh open` (`desk/SETUP.md` section 3). Tell the lead
    which target to audit and what is in scope.
 
 The PDF report is written to `audit-report/` in the target, and the proofs to `test/auditagent/`.
@@ -61,3 +60,7 @@ cargo test --workspace --manifest-path hive-harness/Cargo.toml
 
 Codeguard misses real bugs. A clean report does not mean the code is safe, and it does not
 replace a human audit. Scores and method: [`benchmarks/hack-bench`](benchmarks/hack-bench/README.md).
+
+## Licence
+
+`app/` is GPL-3.0; see [`app/NOTICE`](app/NOTICE).

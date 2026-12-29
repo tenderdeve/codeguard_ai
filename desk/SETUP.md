@@ -1,6 +1,6 @@
 # Codeguard desk — bring-up on a fresh machine
 
-The proof-backed audit desk = OpenCompany (agent harness) + the MCP bridge in this repo
+The proof-backed audit desk = the desk app (`app/`) + the MCP bridge
 (`backend/mcp_bridge/server.py`) + the hive harness (`hive serve-mcp`) + a target repo to
 audit. Every seat runs on ACP (local Claude Code on the operator's Claude plan), so no
 inference key is needed: the lead is Opus (`claude-opus-5-5`), workers are Opus/Sonnet.
@@ -8,8 +8,7 @@ OpenRouter is no longer used by the desk.
 
 ## 1. Clone
 - This repo (`Codeguard`).
-- OpenCompany framework (separate): `opencompany`. Put the desk config from
-  `desk/codeguard_audit/` (snapshot in THIS repo) into `opencompany/companies/codeguard_audit/`.
+- Fetch the libraries the app is built on: `git submodule update --init --recursive --depth 1`.
 - The audit target(s), e.g. `resupplyfi/resupply` (self-contained, forge builds),
   `code-423n4/2025-03-silo-finance` (monorepo — check that it builds with `forge build` first).
 
@@ -60,7 +59,7 @@ HIVE_SERVE_TOKEN="$(read_hive_token)" python3 desk/smoke_hive_mcp.py    # starts
 ```
 `--live --workspace ~/Work/hive-targets/<toy>` starts one real run and cancels it (spawns seats).
 
-Register it with Claude Code at user scope, same as the bridge (OpenCompany passes no MCP
+Register it with Claude Code at user scope, same as the bridge (the desk app passes no MCP
 servers to ACP seats). Every Claude Code session on this machine then sees the hive tools;
 only the lead's card tells it to use them. The token is briefly on `claude`'s argv and is
 stored in plaintext in `~/.claude.json`; never run `claude mcp get hive` / `claude mcp list`
@@ -72,7 +71,7 @@ where output is logged or shared.
 Untested alternative: a project-scope `.mcp.json` in the lead's ACP working directory with
 `"Authorization": "Bearer ${HIVE_SERVE_TOKEN}"`, scoping hive to the lead.
 
-Seed the OpenCompany secret `mcp/hive/auth` once the app is up:
+Seed the desk secret `mcp/hive/auth` once the app is up:
 ```
 ( t="$(read_hive_token)" && printf '{"token":"%s","authKind":"bearer"}' "$t" \
   | curl -s -X PUT http://127.0.0.1:<host-port>/api/v1/company/mcp/servers/hive \
@@ -82,20 +81,16 @@ Seed the OpenCompany secret `mcp/hive/auth` once the app is up:
 TODO: add a prover seat (bridge URL and bearer through `hive serve-mcp --var-file`); until
 then desk hive runs are review-only.
 
-## 3. OpenCompany desktop app (ACP seats)
+## 3. Desk app (ACP seats)
 ```
-cd opencompany
-OPENCOMPANY_DATA_DIR="$PWD/target/dev-web/codeguard_audit" \
-OPENCOMPANY_SKILL_LIBRARY="$PWD/companies" \
-./scripts/desktop-dev.sh          # features auto-derived (opencompany-core/acp,...)
+app/scripts/codeguard.sh build
+app/scripts/codeguard.sh open
 ```
-IMPORTANT: always set `OPENCOMPANY_DATA_DIR` to the configured company dir. Without it the app
-boots a bare default company (no model) and every turn fails `No model is chosen ... HTTP 502`.
+The desk keeps its data in `~/Work/codeguard-desk-data`; set `CODEGUARD_DATA_DIR` to change it.
 
-After changing `desk/codeguard_audit/`, copy it into `opencompany/companies/codeguard_audit/`, rebuild the app, and start from
-a fresh `OPENCOMPANY_DATA_DIR` so the stored company picks up the new manifest; then seed both
-MCP secrets (`codeguard`, `hive`). Order: bridge and hive serve first, then the app (seats read
-their MCP config once at spawn).
+After changing `app/companies/codeguard_audit/`, rebuild the app and start from a fresh data
+directory so the stored company picks up the new manifest; then seed both MCP secrets (`codeguard`,
+`hive`). Order: bridge and hive serve first, then the app (seats read their MCP config once at spawn).
 
 ### Lead check-in pattern
 The lead starts one hive run per target, replies with the `run_id` and ends its turn. Ask it
