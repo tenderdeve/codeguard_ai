@@ -2869,7 +2869,12 @@ impl RuntimeBuilder {
                                 .unwrap_or_default()
                                 .is_empty()
                             || !agent_pairs(&self.manifest, &overlay_agent_edits, &overlay_agents)
-                                .is_empty();
+                                .is_empty()
+                            || self
+                                .manifest
+                                .effective_harnesses()
+                                .iter()
+                                .any(|harness| harness.kind == "acp");
 
                         if configured {
                             // One shared steer registry; the same handle is wired

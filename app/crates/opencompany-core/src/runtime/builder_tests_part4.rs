@@ -317,7 +317,7 @@ async fn ledgers_seed_once_and_a_retirement_sticks() {
 async fn a_shipped_bundle_seeds_its_own_ledgers_and_renders_them() {
     let home_dir = tmp_home("oc-ledger-shipped-");
     let bundle = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../companies")
+        .join("tests/fixtures")
         .join("law_firm");
     let manifest = CompanyManifest::from_path(&bundle).expect("the shipped bundle parses");
     let id = CompanyId::new("firm");
@@ -513,7 +513,7 @@ async fn template_provenance_stamped_at_launch_and_carried_forward() {
     let manifest = parse("[company]\nname=\"Acme\"\n[policy]\nmode=\"full\"\n");
     let id = CompanyId::new("acme");
     let provenance = TemplateProvenance {
-        source_id: "law_firm".to_string(),
+        source_id: "codeguard_audit".to_string(),
         version: None,
         path: Some("companies/law_firm".to_string()),
     };

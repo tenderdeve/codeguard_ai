@@ -356,7 +356,7 @@ fn shipped_companies_grant_the_workspace_tools() {
 
     for company in ["e2e_harness", "openhuman_demo"] {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../companies")
+            .join("tests/fixtures")
             .join(company);
         let manifest = CompanyManifest::from_path(&path)
             .unwrap_or_else(|e| panic!("{company} manifest must parse: {e}"));

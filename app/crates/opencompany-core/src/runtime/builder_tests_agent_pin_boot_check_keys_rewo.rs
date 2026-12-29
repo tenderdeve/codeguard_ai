@@ -514,3 +514,37 @@ async fn a_rebuild_keeps_a_paused_workflow_paused() {
         "merge_enabled_workflows did not run, so this test proves nothing"
     );
 }
+
+/// A company on local agents alone needs no hosted model to leave echo mode.
+#[cfg(all(feature = "openhuman", feature = "acp"))]
+#[tokio::test]
+async fn a_company_on_local_agents_only_boots_the_harness_brain() {
+    use crate::harness::HarnessPool;
+
+    let home_dir = tmp_home("cg-local-agents-");
+    let manifest = parse(
+        r#"
+        [company]
+        name = "Acme"
+
+        [[harness]]
+        id = "lead"
+        kind = "acp"
+        default = true
+        [harness.acp]
+        transport = "local"
+        agent = "claude"
+
+        [[agent]]
+        id = "auditor"
+        role = "Auditor"
+        "#,
+    );
+    let runtime = RuntimeBuilder::new(home_dir.path().to_path_buf(), manifest)
+        .with_id(CompanyId::new("acme"))
+        .with_harness(Arc::new(HarnessPool::new()))
+        .build()
+        .await
+        .unwrap();
+    assert_ne!(runtime.cognition().path, "echo");
+}
