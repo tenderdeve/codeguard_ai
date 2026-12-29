@@ -9,11 +9,15 @@ Critical or High only after a Foundry test reproduces it and passes.
 |---|---|
 | `desk/` | The agents (lead, reviewer, verifier, precedent analyst), their scope and the review playbook |
 | `backend/mcp_bridge/` | The tools the agents work with: read code, trace calls, build, prove, verify, write the report |
+| `hive-harness/` | The engine that runs several agents as one team: blind review, debate, judging (Rust) |
 | `benchmarks/hack-bench/` | Blind benchmark that scores the agents on code with known real bugs |
 | `landing/` | The product page (`index.html`) and the runnable example it shows |
 
-Two other projects are needed: [OpenCompany](https://github.com/tinyhumansai/opencompany), the
-desktop app used as the desk's UI, and `hive-harness`, which runs the multi-reviewer pass.
+One other project is needed: [OpenCompany](https://github.com/tinyhumansai/opencompany), the
+desktop app used as the desk's UI.
+
+`hive-harness/` was built in its own repository and imported here with its history. The desk and
+the benchmark still check for a build of that repository at `6b8a462`, which has the same source.
 
 ## Simulate an audit
 
@@ -50,6 +54,7 @@ The PDF report is written to `audit-report/` in the target, and the proofs to `t
 
 ```bash
 PYTHONPATH=backend uvx --from pytest pytest -q --noconftest backend/tests/mcp_bridge benchmarks/hack-bench/tests
+cargo test --workspace --manifest-path hive-harness/Cargo.toml
 ```
 
 ## Limits
