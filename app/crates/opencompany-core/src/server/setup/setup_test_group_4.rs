@@ -95,7 +95,7 @@ async fn the_wizards_account_key_fans_out_onto_the_company_it_seeds() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "tinyhumans_key": ACCOUNT_KEY,
             "tinyhumans_model": "acme/test-model",
@@ -155,7 +155,7 @@ async fn an_account_key_with_no_company_to_own_it_is_not_written_anywhere() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "tinyhumans_key": ACCOUNT_KEY,
         }),
     )

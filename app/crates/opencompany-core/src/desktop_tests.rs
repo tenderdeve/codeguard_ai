@@ -4,10 +4,10 @@ use crate::ports::CompanyStore;
 
 #[test]
 fn ships_the_full_company_template_catalog() {
-    assert_eq!(PRESETS.len(), 19);
+    assert_eq!(PRESETS.len(), 1);
     assert_eq!(
         preset(DEFAULT_PRESET_ID).unwrap().name,
-        "Agentic Marketing Agency"
+        "Codeguard Audit Desk"
     );
     assert!(PRESETS.iter().all(|preset| !preset.manifest.is_empty()));
 }
@@ -130,7 +130,7 @@ fn no_shipped_template_caps_the_composio_toolkit_list() {
 fn manifest_parsed_reads_a_real_preset() {
     let preset = preset(DEFAULT_PRESET_ID).expect("default preset is shipped");
     let manifest = preset.manifest_parsed().unwrap();
-    assert_eq!(manifest.company.name, "Agentic Marketing Agency");
+    assert_eq!(manifest.company.name, "Codeguard Audit Desk");
     assert!(
         !manifest.agents.is_empty(),
         "the default preset should ship at least one agent"
@@ -159,7 +159,7 @@ async fn starts_a_loopback_runtime_from_the_default_preset() {
         .await
         .unwrap();
     assert!(runtime.config().api_url.starts_with("http://127.0.0.1:"));
-    assert_eq!(runtime.config().company, "agentic-marketing-agency");
+    assert_eq!(runtime.config().company, "codeguard-audit-desk");
 }
 
 /// A desktop company must come up with an agent harness attached.
@@ -236,7 +236,7 @@ async fn a_first_run_seeds_a_company_its_owner_needs_no_account_for() {
     let directory = tempfile::tempdir().unwrap();
     let state = desktop_state_over(directory.path());
 
-    let ids = bootstrap_companies(&state, DEFAULT_PRESET_ID)
+    let ids = bootstrap_companies(&state, "codeguard_audit")
         .await
         .expect("a fresh root bootstraps");
 
@@ -265,7 +265,7 @@ async fn a_first_run_seeds_a_company_its_owner_needs_no_account_for() {
     );
     assert_eq!(
         record.template_provenance.map(|p| p.source_id),
-        Some(DEFAULT_PRESET_ID.to_string()),
+        Some("codeguard_audit".to_string()),
         "the install records which template it started from"
     );
 }
@@ -346,7 +346,8 @@ async fn an_archived_company_is_not_brought_back() {
         .unwrap();
     // A second company, so the archived one is skipped rather than merely
     // replaced by the first-run seed.
-    let kept = first_run_manifest("law_firm").unwrap();
+    let mut kept = first_run_manifest("codeguard_audit").unwrap();
+    kept.company.name = "Second Desk".to_string();
     let kept_id = company_id_from_name(&kept.company.name);
     register(&state, kept_id.clone(), kept, None).await.unwrap();
 
@@ -389,7 +390,7 @@ async fn adopting_registers_a_stored_company_without_seeding_one() {
 
     // Now put one there, the way setup does.
     let seeded = state_over(directory.path());
-    let id = seed_company(&seeded, "law_firm").await.unwrap();
+    let id = seed_company(&seeded, "codeguard_audit").await.unwrap();
 
     // A later boot finds it.
     let relaunched = state_over(directory.path());
@@ -400,7 +401,7 @@ async fn adopting_registers_a_stored_company_without_seeding_one() {
     );
     assert!(relaunched.registry().get(&id).is_some());
     assert_eq!(
-        adopted[0].1.company.name, "Agentic Law Firm",
+        adopted[0].1.company.name, "Codeguard Audit Desk",
         "the manifest comes back with the id, because serve needs its schedules"
     );
 }
@@ -418,7 +419,7 @@ async fn the_host_wide_auth_mode_reaches_an_adopted_company() {
     let directory = tempfile::tempdir().unwrap();
 
     let seeding = state_over(directory.path());
-    let id = seed_company(&seeding, "law_firm").await.unwrap();
+    let id = seed_company(&seeding, "codeguard_audit").await.unwrap();
     assert_eq!(
         seeding.registry().get(&id).unwrap().auth_mode(),
         crate::app::config::AuthMode::Email,

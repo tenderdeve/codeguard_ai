@@ -571,7 +571,7 @@ async fn a_designed_company_wins_over_a_template() {
     let (status, body) = post_setup(
         state.clone(),
         serde_json::json!({
-            "template": "marketing_agency",
+            "template": "codeguard_audit",
             "company": designed_company(None),
         }),
     )

@@ -77,7 +77,7 @@ async fn the_wizards_account_key_fans_out_onto_the_company_it_seeds() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "tinyhumans_key": ACCOUNT_KEY,
             "tinyhumans_model": "acme/test-model",
@@ -146,7 +146,7 @@ async fn an_account_key_with_no_company_to_own_it_is_not_written_anywhere() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "tinyhumans_key": ACCOUNT_KEY,
         }),
     )
@@ -192,7 +192,7 @@ async fn the_wizards_connected_provider_is_added_through_the_real_add() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "provider_draft": {
                 "kind": "custom",
@@ -279,7 +279,7 @@ async fn a_provider_draft_with_no_company_to_own_it_is_not_written_anywhere() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "provider_draft": {
                 "kind": "custom",
                 "label": "Acme Models",
@@ -319,7 +319,7 @@ async fn an_apply_with_no_provider_draft_adds_nothing_and_says_nothing() {
 
     let (status, body) = post_setup(
         state.clone(),
-        serde_json::json!({ "fields": {}, "template": "law_firm", "name": "Acme" }),
+        serde_json::json!({ "fields": {}, "template": "codeguard_audit", "name": "Acme" }),
     )
     .await;
 
@@ -367,7 +367,7 @@ async fn tinyhumans_connected_on_the_self_managed_branch_lands_in_the_shared_slo
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "tinyhumans_key": ACCOUNT_KEY,
             "provider_draft": {
@@ -496,7 +496,7 @@ async fn a_refused_provider_is_reported_rather_than_failing_the_apply() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "provider_draft": {
                 "kind": "custom",
@@ -608,6 +608,7 @@ impl RuntimeRebuilder for RecordingRebuilder {
 /// is the rebuild the thing that moves the company off the echo brain.
 #[cfg(feature = "openhuman")]
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn the_wizards_account_key_rebuilds_the_company_it_just_seeded() {
     let home_dir = home();
     let rebuilt: Arc<std::sync::Mutex<Vec<String>>> = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -624,7 +625,7 @@ async fn the_wizards_account_key_rebuilds_the_company_it_just_seeded() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "tinyhumans_key": ACCOUNT_KEY,
             "tinyhumans_model": "acme/test-model",

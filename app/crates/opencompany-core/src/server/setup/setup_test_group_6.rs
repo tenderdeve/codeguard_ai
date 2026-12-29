@@ -46,7 +46,7 @@ async fn the_wizards_composio_api_key_selects_the_companys_own_account() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "composio_draft": { "credential": "composio-api-key", "value": COMPOSIO_BYOK_KEY },
         }),
@@ -93,7 +93,7 @@ async fn the_wizards_composio_token_fills_the_managed_route_only() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "composio_draft": { "credential": "composio-token", "value": COMPOSIO_TOKEN },
         }),
@@ -140,7 +140,7 @@ async fn an_apply_with_no_composio_credential_writes_nothing() {
             state.clone(),
             serde_json::json!({
                 "fields": {},
-                "template": "law_firm",
+                "template": "codeguard_audit",
                 "name": "Acme",
                 "composio_draft": draft,
             }),
@@ -184,7 +184,7 @@ async fn a_composio_draft_with_no_company_to_own_it_is_not_written_anywhere() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "composio_draft": { "credential": "composio-api-key", "value": COMPOSIO_BYOK_KEY },
         }),
     )

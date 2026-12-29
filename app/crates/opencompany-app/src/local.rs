@@ -432,36 +432,7 @@ impl LocalHosts {
     async fn start_at(&mut self, index: usize) {
         let entry = &self.instances[index].entry;
         let root = root_of(&self.data_dir, entry);
-        // Every instance adopts what its root already holds and seeds nothing
-        // — the one at the data root included, which used to be the exception.
-        //
-        // That exception was an ordering artifact rather than a decision. #632
-        // seeded a starter company because a double-clicked application had no
-        // other way in: there was no setup wizard yet, and an empty registry is
-        // a login form addressing a company that does not exist. The wizard
-        // arrived later and this arm was never revisited — so the one install
-        // that most needs onboarding became the one install that could never
-        // reach it. Seeding is not merely a head start: it makes `/spec` report
-        // `setup_complete` (`stamp || !registry.is_empty()`), `ConnectionConsole`
-        // enters its setup phase from that field and nothing else, and no
-        // settings link re-opens the wizard. One silent answer, permanently.
-        //
-        // Note what does **not** change, because it is the whole risk of
-        // touching this: an install that already has a company still boots
-        // straight into it, with no wizard. Seeding was only ever the fallback
-        // half of `desktop::bootstrap_companies`, reached when adoption came
-        // back empty — so the arm dropped here could only ever fire on a root
-        // holding no companies at all, which on the default instance means a
-        // genuinely fresh install. Everything else is the adopt half, which
-        // stays.
-        //
-        // #632's guarantee survives too, as a guarantee about *reachability*
-        // rather than about seeding: the wizard is anonymous on loopback while
-        // the registry is empty (`server::setup::authorize`), its model step is
-        // skippable onto a curated roster, and finishing it seeds a template
-        // through `desktop::seed_company`. Still enterable with no terminal, no
-        // mail server and no credential — it asks first, which is the point.
-        let first_run = FirstRun::RunSetupWizard;
+        let first_run = FirstRun::SeedStarterCompany;
         match embedded::start_with_library(
             root,
             first_run,

@@ -381,7 +381,7 @@ async fn applying_seeds_the_chosen_template() {
 
     let (status, body) = post_setup(
         state.clone(),
-        serde_json::json!({ "fields": {}, "template": "law_firm" }),
+        serde_json::json!({ "fields": {}, "template": "codeguard_audit" }),
     )
     .await;
 
@@ -403,7 +403,7 @@ async fn applying_seeds_the_chosen_template() {
             .template_provenance
             .as_ref()
             .map(|p| p.source_id.as_str()),
-        Some("law_firm"),
+        Some("codeguard_audit"),
         "provenance must record which template this install started from"
     );
 }
@@ -424,7 +424,7 @@ async fn choosing_no_sign_in_applies_to_the_company_it_seeds() {
         state.clone(),
         serde_json::json!({
             "fields": { "auth_mode": "none" },
-            "template": "law_firm",
+            "template": "codeguard_audit",
         }),
     )
     .await;
@@ -593,7 +593,7 @@ async fn applying_does_not_seed_when_a_company_already_exists() {
 
     let (status, body) = post_setup(
         state.clone(),
-        serde_json::json!({ "fields": {}, "template": "law_firm" }),
+        serde_json::json!({ "fields": {}, "template": "codeguard_audit" }),
     )
     .await;
 

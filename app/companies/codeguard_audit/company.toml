@@ -14,10 +14,6 @@ name = "Codeguard Audit Desk"
 output = "Security findings — every critical one proven by a passing Foundry test the customer can re-run"
 human_role = "Submitting code to audit and reviewing the proven findings"
 
-[users]
-# Bootstrap admin so the host can issue a sign-in password headlessly.
-admins = ["admin@example.com"]
-
 [policy]
 # `full` lets the desk act freely in the spike. The proof tool writes a test
 # file into the customer repo and runs it; `readonly` would gate that.

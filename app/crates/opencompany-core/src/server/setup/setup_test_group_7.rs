@@ -32,7 +32,7 @@ async fn a_provider_store_failure_after_setup_is_committed_is_a_note_not_an_erro
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "provider_draft": {
                 "kind": "custom",
@@ -89,7 +89,7 @@ async fn a_composio_store_failure_after_setup_is_committed_is_a_note_not_an_erro
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "Acme",
             "composio_draft": { "credential": "composio-api-key", "value": "ak-not-a-real-key" },
         }),

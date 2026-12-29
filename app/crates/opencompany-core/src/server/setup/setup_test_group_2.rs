@@ -26,7 +26,7 @@ async fn a_failed_write_leaves_no_live_state_behind() {
         state.clone(),
         serde_json::json!({
             "fields": { "auth_mode": "wallet" },
-            "template": "marketing_agency",
+            "template": "codeguard_audit",
         }),
     )
     .await;
@@ -277,7 +277,7 @@ async fn spec_reports_setup_complete_once_a_company_is_registered() {
 async fn a_picked_template_proposes_its_own_roster() {
     let home_dir = home();
     let state = fresh_state(home_dir.path());
-    let expected = crate::desktop::preset("marketing_agency")
+    let expected = crate::desktop::preset("codeguard_audit")
         .expect("a bundled template")
         .manifest_parsed()
         .expect("it parses")
@@ -286,7 +286,7 @@ async fn a_picked_template_proposes_its_own_roster() {
     let (status, body) = post_roster(
         state,
         serde_json::json!({
-            "template": "marketing_agency",
+            "template": "codeguard_audit",
             "industry": "",
             "teamHint": "",
             "automate": "campaign briefs and weekly reporting",
@@ -360,7 +360,7 @@ async fn applying_a_template_seeds_it_under_the_name_the_operator_chose() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "marketing_agency",
+            "template": "codeguard_audit",
             "name": "Northwind Studio",
         }),
     )
@@ -391,7 +391,7 @@ async fn applying_a_template_seeds_it_under_the_name_the_operator_chose() {
     // company's stored manifest also carries the roster `companies/_globals/` contributes,
     // so an equality here would be asserting the size of something this change
     // has nothing to do with.
-    let template_roles: Vec<String> = crate::desktop::preset("marketing_agency")
+    let template_roles: Vec<String> = crate::desktop::preset("codeguard_audit")
         .unwrap()
         .manifest_parsed()
         .unwrap()
@@ -425,14 +425,14 @@ async fn a_template_seed_names_the_operator_as_its_admin() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "admin_email": "ada@example.com",
         }),
     )
     .await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    let id = crate::ports::types::CompanyId::new("agentic-law-firm");
+    let id = crate::ports::types::CompanyId::new("codeguard-audit-desk");
     let record = state
         .registry()
         .get(&id)
@@ -465,7 +465,7 @@ async fn a_seed_with_a_password_creates_a_usable_admin() {
         state.clone(),
         serde_json::json!({
             "fields": { "auth_mode": "email" },
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "admin_email": "Ada@Example.com",
             "admin_password": "correct horse battery staple",
         }),
@@ -477,7 +477,7 @@ async fn a_seed_with_a_password_creates_a_usable_admin() {
         .oneshot(
             Request::builder()
                 .method("POST")
-                .uri("/api/v1/companies/agentic-law-firm/auth/login")
+                .uri("/api/v1/companies/codeguard-audit-desk/auth/login")
                 .header("content-type", "application/json")
                 .body(Body::from(
                     serde_json::json!({
@@ -512,7 +512,7 @@ async fn a_weak_admin_password_refuses_the_whole_apply() {
         state.clone(),
         serde_json::json!({
             "fields": { "auth_mode": "email" },
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "admin_email": "ada@example.com",
             "admin_password": "short",
         }),
@@ -541,7 +541,7 @@ async fn a_very_long_name_is_bounded_before_it_becomes_an_id() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": long,
         }),
     )
@@ -587,14 +587,14 @@ async fn a_blank_name_falls_back_to_the_templates_own() {
         state.clone(),
         serde_json::json!({
             "fields": {},
-            "template": "law_firm",
+            "template": "codeguard_audit",
             "name": "   ",
         }),
     )
     .await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["seeded_company"], "agentic-law-firm", "{body}");
+    assert_eq!(body["seeded_company"], "codeguard-audit-desk", "{body}");
 }
 
 /// The wizard's whole reason for a second route: it needs a roster *before*

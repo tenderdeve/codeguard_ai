@@ -40,26 +40,6 @@ macro_rules! preset {
 
 /// The product company templates shipped with the desktop app.
 pub const PRESETS: &[DesktopPreset] = &[
-    preset!("accounting_firm", "Agentic Accounting Firm"),
-    preset!("consultation_firm", "Agentic Consultation Firm"),
-    preset!("customer_support", "Agentic Customer Support"),
-    preset!("design_studio", "Agentic Design Studio"),
-    preset!("enterprise_sales", "Agentic Enterprise Sales"),
-    preset!("game_business", "Agentic Game Business"),
-    preset!("game_studio", "Agentic Game Studio"),
-    preset!("influencer_business", "Agentic Influencer Business"),
-    preset!("law_firm", "Agentic Law Firm"),
-    preset!("marketing_agency", "Agentic Marketing Agency"),
-    preset!("media_company", "Agentic Media Company"),
-    preset!("pharma_startup", "Agentic Pharma Startup"),
-    preset!("realestate_company", "Agentic Real Estate Company"),
-    preset!("recruiting_company", "Agentic Recruiting Company"),
-    preset!("software_company", "Agentic Software Company"),
-    preset!("venture_capital", "Agentic Venture Capital"),
-    preset!("venture_studio", "Agentic Venture Studio"),
-    preset!("signals_opportunity_studio", "Signals Opportunity Studio"),
-    preset!("startup_accelerator", "Startup Accelerator"),
-    // Codeguard build: the audit desk ships as a preset and seeds by default.
     preset!("codeguard_audit", "Codeguard Audit Desk"),
 ];
 
