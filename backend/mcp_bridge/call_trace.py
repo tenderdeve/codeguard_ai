@@ -160,7 +160,8 @@ def trace(
     for rel, line, body in roots:
         seen.add((rel, line))
         header = body.split("{", 1)[0].strip().replace("\n", " ")
-        lines_out.append(f"// {rel}:{line}  {re.sub(r'\s+', ' ', header)}")
+        signature = re.sub(r"\s+", " ", header)
+        lines_out.append(f"// {rel}:{line}  {signature}")
         walk(rel, line, body, 0)
     out = "\n".join(lines_out)
     if len(out) > limit:
