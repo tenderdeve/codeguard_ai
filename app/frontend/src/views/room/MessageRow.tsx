@@ -303,7 +303,7 @@ export function MessageRow({
           <Markdown
             mentions={message.mentions}
             className={cn(
-              "text-sm leading-6 break-words prose-p:my-0 prose-pre:my-1.5 prose-ul:my-1 prose-ol:my-1 prose-headings:my-1",
+              "break-words prose-code:font-mono prose-code:text-[0.85em] prose-pre:font-mono prose-pre:rounded-sm prose-p:my-0 prose-pre:my-1.5 prose-ul:my-1 prose-ol:my-1 prose-headings:my-1",
               // A line that never left the browser is dimmed, so the
               // difference between sent and not-sent is visible in the text
               // itself and not only in a note under it (B-099). Muted rather
@@ -318,6 +318,9 @@ export function MessageRow({
               // styling, the notice, and the Retry control for exactly that
               // response (CodeRabbit review).
               //
+              sender.kind === "you"
+                ? "border-l-2 border-primary bg-secondary/60 px-2.5 py-1 font-sans text-sm leading-6 rounded-r-sm"
+                : "text-[0.9375rem] leading-[1.6] [font-family:'Source_Serif_4_Variable',Georgia,serif]",
               message.sendFailed !== undefined && "text-muted-foreground",
             )}
           >
