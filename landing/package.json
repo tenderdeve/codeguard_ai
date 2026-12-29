@@ -1,0 +1,8 @@
+{
+  "name": "codeguard-site",
+  "private": true,
+  "type": "module",
+  "scripts": { "desk": "node desk.mjs" },
+  "dependencies": { "@vercel/sandbox": "5.4.1" },
+  "engines": { "node": "22.x" }
+}
