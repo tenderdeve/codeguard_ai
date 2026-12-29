@@ -30,7 +30,7 @@ pub fn validate_servers(servers: &[McpServer]) -> Vec<String> {
 /// Server names a company may not declare: the runtime merges servers by
 /// name, last write wins, so a company server under one of these would stand
 /// in for Codeguard's own MCP server or OpenHuman's docs server.
-pub const RESERVED_SERVER_NAMES: &[&str] = &["codeguard", "gitbooks"];
+pub const RESERVED_SERVER_NAMES: &[&str] = &["desk", "gitbooks"];
 
 /// Validates a single server declaration under a caller-supplied `label`.
 pub fn validate_one(label: &str, server: &McpServer) -> Vec<String> {

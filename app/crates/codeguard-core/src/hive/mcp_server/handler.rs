@@ -1,4 +1,4 @@
-//! The request side of the `codeguard` MCP server: bearer check, JSON-RPC
+//! The request side of the `desk` MCP server: bearer check, JSON-RPC
 //! dispatch, and the two things a call can be — an Codeguard tool decided
 //! under the agent's policy, or a hand-off of that decision to the turn's own
 //! task. The host, the agents and the spec attachment are the

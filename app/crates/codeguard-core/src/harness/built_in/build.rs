@@ -1255,7 +1255,7 @@ pub struct AgentBlueprint {
     /// This agent's own granted MCP servers (issue: company servers were
     /// unreachable once the native-dispatch builder was removed — see
     /// `embed_servers_for_agent`'s doc comment), attached directly to the
-    /// `AgentSpec` in [`agent_spec_for`] alongside the internal `codeguard`
+    /// `AgentSpec` in [`agent_spec_for`] alongside the internal `desk`
     /// server.
     #[cfg(feature = "mcp")]
     pub company_mcp_servers: Vec<openhuman_embed::McpServer>,
@@ -1467,7 +1467,7 @@ pub fn agent_spec_for(
 ) -> AgentSpec {
     // **This crate's own tools are native.**
     //
-    // They used to reach the model only over the `codeguard` MCP server,
+    // They used to reach the model only over the `desk` MCP server,
     // because an `AgentSpec` had no seam for a host's own `dyn Tool` and MCP
     // was the one road a spec offered. The model paid for that road: a
     // discovery call to learn the catalogue, and an `mcp_call_tool` envelope
@@ -1576,7 +1576,7 @@ pub fn agent_spec_for(
     }
     // The company's own registered MCP servers — see `company_mcp_servers`'s
     // doc comment. `AgentSpec::mcp` is additive ("call repeatedly to add
-    // several"), so each attaches beside the `codeguard` server above
+    // several"), so each attaches beside the `desk` server above
     // without displacing it.
     #[cfg(feature = "mcp")]
     for server in blueprint.company_mcp_servers.clone() {
@@ -1615,7 +1615,7 @@ pub fn agent_spec_for(
         // tool spec at all.
         //
         // That is the wrong protocol for this crate: every Codeguard tool
-        // reaches a pooled teammate over the `codeguard` MCP server as
+        // reaches a pooled teammate over the `desk` MCP server as
         // `mcp_call_tool` with a JSON `arguments` object, which is a structured
         // call described in prose. Models answer it with whatever markup they
         // favour, and `native_salvage` exists to parse the result back out.
@@ -1726,15 +1726,15 @@ fn scope_tool_names(
 }
 
 /// The prompt section that tells an agent where this crate's tools went: on
-/// the `codeguard` MCP server, reached through `mcp_call_tool`. Without it
+/// the `desk` MCP server, reached through `mcp_call_tool`. Without it
 /// the model calls `publish_artifact` by its bare name — the tool the belt
 /// brief describes — and OpenHuman answers that no such tool exists.
 fn codeguard_mcp_brief(tools: &[String]) -> String {
     let mut brief = String::from(MCP_BRIEF_HEADING);
     brief.push_str(
         "\n\nEvery tool named below is served \
-         by the MCP server `codeguard`. Call one with `mcp_call_tool` and the arguments \
-         object the tool's schema describes — `{\"server\": \"codeguard\", \"tool\": \"<name>\", \
+         by the MCP server `desk`. Call one with `mcp_call_tool` and the arguments \
+         object the tool's schema describes — `{\"server\": \"desk\", \"tool\": \"<name>\", \
          \"arguments\": {...}}` — never by its bare name; `mcp_list_tools` on that server shows \
          each schema. A result whose text begins `refused:` or `awaiting approval:` is final \
          for this turn: do not retry it.\n\n",
@@ -1746,11 +1746,11 @@ fn codeguard_mcp_brief(tools: &[String]) -> String {
 }
 
 /// The heading [`codeguard_mcp_brief`] opens with.
-const MCP_BRIEF_HEADING: &str = "\n\n## Company tools (MCP server `codeguard`)";
+const MCP_BRIEF_HEADING: &str = "\n\n## Company tools (MCP server `desk`)";
 /// The line of the brief that lists the served tools.
 const MCP_BRIEF_TOOLS_PREFIX: &str = "Tools: ";
 
-/// The tools a system prompt advertises on the `codeguard` MCP server —
+/// The tools a system prompt advertises on the `desk` MCP server —
 /// what [`codeguard_mcp_brief`] wrote, read back. Empty when the prompt
 /// carries no brief. A turn test that used to look for a tool in the wire's
 /// `tools` array looks here for the half of the belt that moved to MCP.

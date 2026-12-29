@@ -159,7 +159,7 @@ async fn spawn_script(turns: Vec<Turn>) -> (String, Arc<Script>) {
 
 fn tool_call_message(tool: &str, args: &Value) -> Value {
     // Plan hive-desks Phase 3: this crate's tools are served over the
-    // `codeguard` MCP server, so a scripted model reaches one exactly as a
+    // `desk` MCP server, so a scripted model reaches one exactly as a
     // real one does — through `mcp_call_tool`. A native tool is unchanged.
     let (tool, args) = crate::hive::tools::via_codeguard_mcp(tool, args.clone());
     let tool = tool.as_str();

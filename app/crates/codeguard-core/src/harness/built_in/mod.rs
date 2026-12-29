@@ -711,7 +711,7 @@ pub struct CompanyAgent {
     /// key everything the runtime writes for it — transcripts, skills root,
     /// action dir — lives under.
     pub runtime_id: String,
-    /// The bearer the `codeguard` MCP server authenticates this agent's
+    /// The bearer the `desk` MCP server authenticates this agent's
     /// tool calls with (plan hive-desks Phase 3): minted at build, registered
     /// on the process-wide [`McpHost`] under [`runtime_id`](Self::runtime_id),
     /// and fixed on the agent's spec, so bearer → agent → in-flight turn is a
@@ -737,7 +737,7 @@ pub struct CompanyAgent {
     /// change which search belt is wired — mints a new `CompanyAgent` anyway.
     step_labels: steps::StepLabels,
     /// This crate's own tools on the belt — everything OpenHuman does not run
-    /// natively — as the `codeguard` MCP server serves them to this agent.
+    /// natively — as the `desk` MCP server serves them to this agent.
     /// Shared with the host's [`McpAgent`] entry; kept here so a test can
     /// still ask which tools a grant wired.
     tools: Arc<Vec<Arc<dyn tinytools::Tool>>>,
@@ -1298,10 +1298,10 @@ impl CompanyAgent {
     /// suffix changes only which transcripts directory the runtime writes,
     /// never the session key a turn resumes.
     ///
-    /// The agent is also registered on the process-wide `codeguard` MCP
+    /// The agent is also registered on the process-wide `desk` MCP
     /// host (plan hive-desks Phase 3) under the same runtime id, with a fresh
     /// bearer and its [`ApprovalPolicy`] as the gate, so its turns are
-    /// attributed there; the spec itself carries no `codeguard` server, and
+    /// attributed there; the spec itself carries no `desk` server, and
     /// every tool of this crate's reaches the model on the belt by its own
     /// name. `events` is the journal the belt's `read` is served from — `None`
     /// keeps `read` on the belt, refusing every call.
@@ -1453,13 +1453,13 @@ impl CompanyAgent {
     }
 
     /// The names of every tool this agent's belt wires, in belt order — the
-    /// OpenHuman-native ones the spec scopes and the ones the `codeguard`
+    /// OpenHuman-native ones the spec scopes and the ones the `desk`
     /// MCP server serves alike.
     pub fn tool_names(&self) -> Vec<String> {
         self.belt_names.clone()
     }
 
-    /// This crate's own tools on the belt — the `codeguard` MCP catalogue
+    /// This crate's own tools on the belt — the `desk` MCP catalogue
     /// the agent reaches through `mcp_call_tool`.
     pub fn tools(&self) -> &[Arc<dyn tinytools::Tool>] {
         &self.tools
@@ -2269,7 +2269,7 @@ pub struct HarnessPool {
     /// gates and isolated turns through. A pool nobody shares has none, and
     /// its hive turns run ungated.
     self_ref: std::sync::OnceLock<std::sync::Weak<HarnessPool>>,
-    /// The process-wide `codeguard` MCP host every roster agent is served
+    /// The process-wide `desk` MCP host every roster agent is served
     /// on (plan hive-desks Phase 3): its listener, its bearers, and the
     /// in-flight turn registry the hive driver attributes calls through.
     mcp: Arc<McpHost>,
@@ -3104,7 +3104,7 @@ impl HarnessPool {
             crate::harness::openhuman_runtime::RuntimeBoot::from_env(),
         )
         .await?;
-        // The `codeguard` MCP listener has to be up before a spec names its
+        // The `desk` MCP listener has to be up before a spec names its
         // endpoint (plan hive-desks Phase 3). Idempotent after the first bind.
         self.mcp.serve_loopback().await.map_err(|err| {
             CodeguardError::Harness(format!("bind the codeguard MCP listener: {err}"))
@@ -4551,7 +4551,7 @@ impl HarnessPool {
         // cut on a byte boundary. `operator_words` for the reason its own docs
         // give — `message` here is the composed text and carries the cycle's
         // briefings, which are not what anybody asked for.
-        // What a seat says through the `codeguard` MCP server's speech
+        // What a seat says through the `desk` MCP server's speech
         // tools reaches the driver through the seat scope
         // (`delegation::seat_turn`), never through the reply text: on a hive
         // seat turn the reply is the seat's own thinking, and on every other
@@ -4752,7 +4752,7 @@ impl HarnessPool {
         Ok(outcome)
     }
 
-    /// The `codeguard` MCP host the pool's agents are served on.
+    /// The `desk` MCP host the pool's agents are served on.
     pub fn mcp(&self) -> &Arc<McpHost> {
         &self.mcp
     }

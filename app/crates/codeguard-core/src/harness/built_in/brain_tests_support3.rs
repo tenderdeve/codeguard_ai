@@ -308,7 +308,7 @@ pub(super) async fn spawn_model_script(turns: Vec<ScriptTurn>) -> String {
                     }
                     ScriptTurn::Call { tool, args } => {
                         // Plan hive-desks Phase 3: a company tool is reached
-                        // through `mcp_call_tool` on the `codeguard` server.
+                        // through `mcp_call_tool` on the `desk` server.
                         let (name, args) = crate::hive::tools::via_codeguard_mcp(tool, args);
                         serde_json::json!({
                             "role": "assistant",

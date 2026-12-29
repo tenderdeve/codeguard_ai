@@ -294,7 +294,7 @@ fn stdio_command_is_rejected_in_hosted_v1() {
 
 #[test]
 fn a_reserved_server_name_is_refused_in_any_case() {
-    for name in ["codeguard", "Codeguard", " gitbooks ", "GITBOOKS"] {
+    for name in ["desk", "Desk", " gitbooks ", "GITBOOKS"] {
         let problems = validate_one("mcp server", &server(name, "https://mcp.example/mcp"));
         assert_eq!(problems.len(), 1, "`{name}` must be refused: {problems:?}");
         assert!(problems[0].contains("reserved"), "{problems:?}");

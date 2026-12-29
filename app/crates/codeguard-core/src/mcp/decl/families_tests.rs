@@ -339,7 +339,7 @@ fn a_directory_label_or_id_carrying_a_backtick_is_not_rendered() {
 
 #[test]
 fn the_brief_never_claims_to_be_every_mcp_server_an_agent_has() {
-    // `mcp_call_tool` also reaches the internal `codeguard` server, which is
+    // `mcp_call_tool` also reaches the internal `desk` server, which is
     // attached to the spec elsewhere and described by its own brief.
     let brief = server_family_brief(
         &[decl("notion", "https://notion.example/mcp")],

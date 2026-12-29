@@ -134,7 +134,7 @@ pub(crate) async fn spawn_script_recording(turns: Vec<Turn>) -> (String, Arc<Scr
                     Turn::Say(text) => json!({ "role": "assistant", "content": text }),
                     Turn::Call { tool, args } => {
                         // Plan hive-desks Phase 3: a company tool is reached
-                        // through `mcp_call_tool` on the `codeguard` server.
+                        // through `mcp_call_tool` on the `desk` server.
                         let (name, args) = crate::hive::tools::via_codeguard_mcp(tool, args);
                         json!({
                             "role": "assistant",

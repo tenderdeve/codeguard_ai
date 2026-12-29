@@ -360,7 +360,7 @@ impl CompanyManifest {
     ///
     /// Speaking is no longer a belt tool a company opts into: every agent is
     /// served `post`, `broadcast`, `dm` and `complete_episode` by the
-    /// `codeguard` MCP server, so the block has nothing left to switch.
+    /// `desk` MCP server, so the block has nothing left to switch.
     pub fn legacy_speech_block(text: &str) -> Option<String> {
         legacy_speech_block(text)
     }
@@ -1448,7 +1448,7 @@ fn legacy_speech_block(text: &str) -> Option<String> {
     Some(
         "`[speech]` no longer exists — speaking is not a belt tool a company switches on: every \
          agent is served `post`, `broadcast`, `dm`, `complete_episode` and `read` by the \
-         `codeguard` MCP server (`docs/spec/runtime/hive.md`). Delete the block."
+         `desk` MCP server (`docs/spec/runtime/hive.md`). Delete the block."
             .to_string(),
     )
 }

@@ -1096,7 +1096,7 @@ fn model_response_from_payload(payload: serde_json::Value) -> TaResult<ModelResp
     )
 }
 
-/// The tool names a request's system prompt advertises on the `codeguard`
+/// The tool names a request's system prompt advertises on the `desk`
 /// MCP server (plan hive-desks Phase 3), added to the salvage's `offered` set:
 /// a model that writes `web_search` as prose meant the served tool, and the
 /// brief is the only place the wire names it — the `tools` array carries

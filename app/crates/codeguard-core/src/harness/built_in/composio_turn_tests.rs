@@ -85,7 +85,7 @@ struct Script {
 
 fn tool_call_message(tool: &str, args: &Value) -> Value {
     // Plan hive-desks Phase 3: this crate's tools are served over the
-    // `codeguard` MCP server, so a scripted model reaches one exactly as a
+    // `desk` MCP server, so a scripted model reaches one exactly as a
     // real one does — through `mcp_call_tool`. A native tool is unchanged.
     let (tool, args) = crate::hive::tools::via_codeguard_mcp(tool, args.clone());
     let tool = tool.as_str();
@@ -485,7 +485,7 @@ fn advertised_tools(script: &Script) -> Vec<String> {
     // Plan hive-desks Phase 3 (matching `search_turn_tests::advertised_tools`):
     // this crate's own tools — `composio_list_tools`/`composio_execute` among
     // them — no longer reach the model as direct function tools. They reach it
-    // as the `codeguard` MCP catalogue, named in the system prompt's MCP
+    // as the `desk` MCP catalogue, named in the system prompt's MCP
     // brief and called through `mcp_call_tool`/`mcp_list_tools`, so
     // "advertised" has to read both halves or every non-native tool looks
     // unreachable.

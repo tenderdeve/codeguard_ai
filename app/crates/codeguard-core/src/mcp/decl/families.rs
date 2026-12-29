@@ -8,7 +8,7 @@
 //!
 //! This renders one line per reachable server naming the tool and the key that
 //! addresses it. It is deliberately a **positive mapping, not a partition**:
-//! `mcp_call_tool` also reaches the internal `codeguard` server, which is
+//! `mcp_call_tool` also reaches the internal `desk` server, which is
 //! attached to the spec elsewhere and described by its own brief, so a claim
 //! here that these are all of an agent's MCP servers would be false.
 //!

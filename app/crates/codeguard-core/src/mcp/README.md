@@ -3,7 +3,7 @@
 Everything Codeguard knows about remote MCP servers: what a company
 declares, what each tool is allowed to do, how a server is probed, the
 company-scoped registry store, and what one agent reaches. The HTTP routes stay
-in `src/server/ops/` and call into here. Codeguard's own `codeguard` MCP
+in `src/server/ops/` and call into here. Codeguard's own `desk` MCP
 server is a different thing and lives in `src/hive/mcp_server*`.
 
 Design docs: [MCP servers](../../../../docs/modules/mcp.md),

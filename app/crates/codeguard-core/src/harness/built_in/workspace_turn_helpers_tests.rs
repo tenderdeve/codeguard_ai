@@ -167,7 +167,7 @@ pub(crate) async fn spawn_script(turns: Vec<Turn>) -> (String, Arc<Script>) {
 /// provider's `tool_calling: true` profile puts the turn loop on.
 pub(crate) fn tool_call_message(tool: &str, args: &Value) -> Value {
     // Plan hive-desks Phase 3: this crate's tools are served over the
-    // `codeguard` MCP server, so a scripted model reaches one exactly as a
+    // `desk` MCP server, so a scripted model reaches one exactly as a
     // real one does — through `mcp_call_tool`. A native tool is unchanged.
     let (tool, args) = crate::hive::tools::via_codeguard_mcp(tool, args.clone());
     let tool = tool.as_str();
@@ -388,7 +388,7 @@ pub(crate) fn advertised_tools(script: &Script) -> Vec<String> {
         })
         .collect();
     // Plan hive-desks Phase 3: this crate's own tools reach the model as the
-    // `codeguard` MCP catalogue, named in the system prompt and called
+    // `desk` MCP catalogue, named in the system prompt and called
     // through `mcp_call_tool`, so "advertised" reads both halves.
     names.extend(
         script

@@ -265,7 +265,7 @@ fn a_hive_agents_prompt_names_no_server_it_cannot_call() {
 /// The boundary the refusal clause must not cross: the brief names servers and
 /// the key that addresses each, never an individual remote tool. A half-written
 /// remote name is one a model may pass back verbatim and be refused for, and the
-/// tool-name channel in a system prompt belongs to the internal `codeguard`
+/// tool-name channel in a system prompt belongs to the internal `desk`
 /// server alone.
 #[test]
 fn the_server_family_brief_never_names_a_remote_mcp_tool() {

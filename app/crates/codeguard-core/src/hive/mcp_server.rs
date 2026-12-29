@@ -7,7 +7,7 @@
 //! tools are OpenHuman's own groups plus the `McpServer`s fixed on its spec.
 //! So every tool this crate authors — ledger, tasks, pages, workspace — was
 //! served here and reached by the agent as
-//! `mcp_call_tool{server: "codeguard", tool, arguments}`. The belt now rides
+//! `mcp_call_tool{server: "desk", tool, arguments}`. The belt now rides
 //! the spec natively (`AgentSpec::tools`); the server stays for the in-flight
 //! registry its handler shares with the turn envelope, and for any caller that
 //! still reaches a tool over MCP. The room's speech tools it served until
@@ -56,7 +56,7 @@ use crate::ports::types::CompanyId;
 
 /// The server name the agents address it by (`mcp_call_tool{server}`), and
 /// the mock brain's contract.
-pub const SERVER_SLUG: &str = "codeguard";
+pub const SERVER_SLUG: &str = "desk";
 /// The route prefix; the full path is `{prefix}/{company}/{runtime_agent_id}`.
 pub const MCP_PATH_PREFIX: &str = "/internal/mcp";
 /// The `Mcp-Session-Id` header, issued on `initialize`.
@@ -409,7 +409,7 @@ impl McpAttach {
     }
 }
 
-/// Attaches the `codeguard` MCP server to an agent spec. The Phase 2
+/// Attaches the `desk` MCP server to an agent spec. The Phase 2
 /// `agent_spec_for` calls this once the pool has an [`McpAttach`] for the
 /// agent; a spec without it has only OpenHuman's native tools.
 #[must_use]

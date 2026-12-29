@@ -1,5 +1,5 @@
 //! The in-flight turn registry and the tool adapter behind the
-//! `codeguard` MCP server.
+//! `desk` MCP server.
 //!
 //! # Attribution
 //!
@@ -402,7 +402,7 @@ pub fn share_belt(belt: Vec<Box<dyn Tool>>) -> Vec<Arc<dyn Tool>> {
 ///
 /// Always a bare name now: this crate's own tools ride the agent's belt
 /// directly (`AgentSpec::tools`), and the speech tools that were still served
-/// over the `codeguard` server went with the conducted episode (OC-2). Kept
+/// over the `desk` server went with the conducted episode (OC-2). Kept
 /// as the one seam the scripted turn tests spell a call through.
 #[must_use]
 pub fn via_codeguard_mcp(tool: &str, args: Value) -> (String, Value) {

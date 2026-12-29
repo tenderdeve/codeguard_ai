@@ -1777,7 +1777,7 @@ impl RuntimeBuilder {
         // Tools: the grant-enforcing built-in provider unless the caller
         // supplied one. A manifest naming `tools.provider = "openhuman"` gets
         // the same answer: the embedded harness (`--features openhuman`) serves
-        // an agent's tools in-process over the `codeguard` MCP server, and
+        // an agent's tools in-process over the `desk` MCP server, and
         // the out-of-process JSON-RPC daemon it used to name is gone
         // (`docs/modules/openhuman/README.md`).
         let tools: Arc<dyn ToolProvider> = match self.tools {

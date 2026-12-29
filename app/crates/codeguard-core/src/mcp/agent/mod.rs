@@ -99,7 +99,7 @@ pub fn capability_brief(declared: bool, registry: bool) -> String {
 /// The company's granted MCP servers, rendered as [`openhuman_embed::McpServer`]
 /// attachments an [`openhuman_embed::AgentSpec`] carries via
 /// [`AgentSpec::mcp`](openhuman_embed::AgentSpec::mcp), alongside the internal
-/// `codeguard` server.
+/// `desk` server.
 ///
 /// Every tool the agent's per-tool policy blocks is added to the attachment's
 /// deny list, which the transport checks before dialling.
