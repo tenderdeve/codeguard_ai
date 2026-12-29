@@ -72,9 +72,7 @@
         #boot-spinner { animation: none !important }
         #boot-slow, #boot-hint { animation-duration: 0s !important }
       }
-      @media (prefers-color-scheme: dark) {
-        #boot { background:#0b332c !important; color:#a9c2b7 !important }
-      }
+      #boot { background:#0b332c !important; color:#a9c2b7 !important }
     </style>
   </head>
   <body>
@@ -95,8 +93,8 @@
       This is deliberately inert: inline styles and markup only, no script and no
       stylesheet link, so it paints on the first byte of HTML rather than waiting
       for anything else to load. It matches the app's own `--surface-*-bg`
-      primitives and follows `prefers-color-scheme`, which is what the app itself
-      defaults to (`main.tsx`: `defaultTheme="system" enableSystem`). A reader who
+      dark primitives, which is what the app itself
+      defaults to (`main.tsx`: `defaultTheme="dark"`). A reader who
       has explicitly overridden the theme has that choice persisted in
       `localStorage`, which only a script could read — so for them the handover
       can still flash. Matching the majority case without a script is the trade.
