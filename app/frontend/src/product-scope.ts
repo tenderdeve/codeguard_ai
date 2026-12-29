@@ -64,7 +64,7 @@ export const HOST_SETTINGS_HIDDEN = true;
  * TinyHumans account key alongside a Composio token as ways to finish
  * onboarding.
  */
-export const COMPOSIO_MANAGED_HIDDEN = false;
+export const COMPOSIO_MANAGED_HIDDEN = true;
 
 /**
  * Hides the managed inference provider, leaving the operator to name one.
@@ -75,4 +75,4 @@ export const COMPOSIO_MANAGED_HIDDEN = false;
  * one click, and it is the only option that also arms the company's connections
  * in the same step.
  */
-export const INFERENCE_MANAGED_HIDDEN = false;
+export const INFERENCE_MANAGED_HIDDEN = true;

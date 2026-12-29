@@ -345,19 +345,10 @@ describe("Composio offers both routes, and says which one is live", () => {
     );
   });
 
-  it("gives a BYOK company the route back, and still no second name for it", async () => {
-    // Clearing a BYOK key and switching to managed are ONE host call, because
-    // the host derives the route from whether a key exists. While managed was
-    // hidden, the only control that made that call could not name where it
-    // landed, so there was no honest button and the section offered none.
-    //
-    // With the route on screen the call has a name — the managed row's
-    // "Use this" — and the own-account row must NOT also offer it as a
-    // "Remove key", which would be one action wearing two labels.
+  it("never offers a BYOK company the hosted route", async () => {
     await mountComposio(composioStatus({ mode: "byok", credentialSource: "static" }));
 
-    expect(find("composio-row-managed-select")).not.toBeNull();
-    expect(find("composio-row-managed-select")!.textContent).toContain("Use this");
+    expect(find("composio-row-managed-select")).toBeNull();
     expect(find("composio-row-byok-remove")).toBeNull();
     // Rotation is still reachable, so a compromised key is still replaceable.
     expect(find("composio-row-byok-replace")).not.toBeNull();
@@ -394,15 +385,12 @@ describe("Composio offers both routes, and says which one is live", () => {
 // the first screen of a first run. That half is below and is unchanged.
 
 describe("the wizard's model step offers the managed endpoint too", () => {
-  it("offers the managed endpoint as a thing to think with", () => {
-    // The wizard has its own provider list, and it is the FIRST screen of a
-    // first run. Offering the route only on the settings card would hide the
-    // one-click option at the one moment every operator passes through.
+  it("does not offer the managed endpoint", () => {
     const offered = SETUP_INFERENCE_OPTIONS.map((option) => option.id);
 
-    expect(offered).toContain("managed");
+    expect(offered).not.toContain("managed");
     expect(offered).toContain("openrouter");
-    expect(INFERENCE_PROVIDERS.find((p) => p.id === "managed")?.label).toBe("TinyHumans");
+    expect(INFERENCE_PROVIDERS.find((p) => p.id === "managed")?.label).toBe("Managed");
   });
 });
 

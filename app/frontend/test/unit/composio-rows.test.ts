@@ -263,8 +263,7 @@ describe("composioRows — the managed row", () => {
       managedCredentialSource: "company",
     });
     expect(managed.active).toBe(false);
-    expect(managed.subline).toBe("Billed to this company's TinyHumans account");
-    expect(managed.controls.select).toBe(true);
+    expect(managed.controls.select).toBe(false);
   });
 
   it("suppresses Use this when the managed chain resolves to nothing", () => {
@@ -281,11 +280,9 @@ describe("composioRows — the managed row", () => {
     expect(managed.tone).toBe("warning");
   });
 
-  it("still offers Use this on a host that never said, because not-said is not none", () => {
-    // Hiding it here would take the only route back to managed away from every
-    // host predating the field.
+  it("never offers the hosted route", () => {
     const managed = managedOf({ mode: "byok", credentialSource: "static" });
-    expect(managed.controls.select).toBe(true);
+    expect(managed.controls.select).toBe(false);
   });
 
   it("offers no Use this on the row the company is already on", () => {

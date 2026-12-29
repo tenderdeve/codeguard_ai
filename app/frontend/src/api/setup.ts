@@ -159,7 +159,7 @@ export interface InferenceReady {
 export const INFERENCE_PROVIDERS = [
   {
     id: "managed",
-    label: "TinyHumans",
+    label: "Managed",
     hint: "The managed endpoint. What a hosted company runs on.",
     needsUrl: false,
     needsKey: true,
