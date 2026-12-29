@@ -86,7 +86,7 @@ function SelectTrigger({
  * makes the ceiling authoritative in every case.
  */
 const SELECT_POPUP_CLASSES =
-  "relative isolate z-50 max-h-(--available-height) max-w-[min(28rem,var(--available-width))] min-w-[min(max(9rem,var(--anchor-width)),28rem,var(--available-width))] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-md ring-1 ring-foreground/10"
+  "relative isolate z-50 max-h-(--available-height) max-w-[min(28rem,var(--available-width))] min-w-[min(max(9rem,var(--anchor-width)),28rem,var(--available-width))] origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-lg bg-popover text-popover-foreground shadow-none border border-border ring-1 ring-foreground/10"
 
 /**
  * The shared look of both scroll arrows (issue #975).
