@@ -17,6 +17,7 @@ import { FeedbackBoard } from "@/views/feedback/FeedbackBoard";
 import { DiscordIcon } from "@/components/discord-icon";
 import { FEEDBACK_CATEGORIES, timeAgo } from "@/lib/language";
 import { DISCORD_INVITE_URL } from "@/lib/links";
+import { COMMUNITY_LINK_HIDDEN, INFERENCE_MANAGED_HIDDEN } from "@/product-scope";
 
 const CATEGORY_LABELS = Object.fromEntries(
   FEEDBACK_CATEGORIES.map((c) => [c.value, c.label]),
@@ -26,7 +27,7 @@ const CATEGORY_LABELS = Object.fromEntries(
 const STATUS_LABELS: Record<string, string> = {
   open: "reported",
   duplicate: "merged with an existing report",
-  forwarded: "sent to TinyHumans",
+  forwarded: "forwarded upstream",
 };
 
 interface Props {
@@ -106,7 +107,7 @@ export function FeedbackView({ client, company }: Props) {
             <CardTitle className="text-base">Flag something</CardTitle>
             <CardDescription>
               You&apos;ll preview exactly what gets shared before it leaves your machine.
-              {provisioned === true && " Reports go to your TinyHumans account."}
+              {provisioned === true && !INFERENCE_MANAGED_HIDDEN && " Reports go to your TinyHumans account."}
               {provisioned === false && " Reports stay here until you choose to file them."}
             </CardDescription>
           </CardHeader>
@@ -149,6 +150,7 @@ export function FeedbackView({ client, company }: Props) {
           </Card>
         )}
 
+        {!COMMUNITY_LINK_HIDDEN && (
         <Card className="overflow-hidden">
           <CardContent className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-center gap-3">
@@ -174,6 +176,7 @@ export function FeedbackView({ client, company }: Props) {
             </Button>
           </CardContent>
         </Card>
+        )}
       </div>
     </div>
   );

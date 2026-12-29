@@ -76,3 +76,6 @@ export const COMPOSIO_MANAGED_HIDDEN = true;
  * in the same step.
  */
 export const INFERENCE_MANAGED_HIDDEN = true;
+
+/** Hides the invitation to the upstream community server. */
+export const COMMUNITY_LINK_HIDDEN = true;

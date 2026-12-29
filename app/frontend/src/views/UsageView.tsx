@@ -39,6 +39,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
+import { INFERENCE_MANAGED_HIDDEN } from "@/product-scope";
 import { formatUsdCost } from "@/lib/cost";
 
 /** Compact token/number formatting: 1.2M, 340K, 5.1K. */
@@ -148,7 +149,7 @@ export function UsageView({ client, company }: Props) {
         width="full"
         description={
           <>
-            What your company is burning — tokens and OAuth calls.
+            What your desk is using: tokens and OAuth calls.
           </>
         }
         actions={
@@ -366,6 +367,7 @@ export type BadgeVariant = "default" | "secondary" | "destructive" | "outline";
  */
 function MediaStatusRow({ caps }: { caps: CapabilityStatusDto }) {
   const { label, variant } = mediaStatus(caps);
+  if (INFERENCE_MANAGED_HIDDEN) return null;
   return (
     <div className="flex items-center justify-between gap-3 border-t pt-4 text-sm">
       <div className="space-y-0.5">
@@ -464,6 +466,7 @@ function SearchStatusRow({ caps }: { caps: CapabilityStatusDto }) {
     caps.searchCredentialSource === "company"
       ? "Source discovery for research — opt-in, uses this company's managed Search credential, and bills that company account per search."
       : "Source discovery for research — opt-in, runs on the managed platform credential, and billed per search.";
+  if (INFERENCE_MANAGED_HIDDEN && !ownProvider) return null;
   return (
     <div className="flex items-center justify-between gap-3 border-t pt-4 text-sm">
       <div className="space-y-0.5">

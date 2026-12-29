@@ -251,7 +251,7 @@ function outcomeCopy(result: FeedbackResponse): { title: string; description: st
     }
     return {
       title: "Sent — thanks!",
-      description: "It's on your TinyHumans account. You'll hear back if it ships.",
+      description: "It was forwarded upstream. You'll hear back if it ships.",
     };
   }
 
