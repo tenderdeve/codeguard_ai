@@ -30,6 +30,7 @@ use crate::{AppConfig, AppState};
 /// failure this whole family of bugs keeps taking.
 #[cfg(feature = "openhuman")]
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn configuring_only_managed_after_boot_reports_restart_required() {
     use crate::harness::HarnessPool;
 

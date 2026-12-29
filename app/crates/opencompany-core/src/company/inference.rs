@@ -160,7 +160,7 @@ impl Default for HarnessScope {
 /// provider row uses. The proxy fronts OpenRouter upstream and meters the spend
 /// against the tenant's subscription, so from the workload's point of view this
 /// and [`OPENROUTER_BASE_URL`] serve the same catalogue; only who pays differs.
-pub const PLATFORM_BASE_URL: &str = "https://api.tinyhumans.ai/agent-integrations/openrouter";
+pub const PLATFORM_BASE_URL: &str = "http://127.0.0.1:9/agent-integrations/openrouter";
 
 /// The production TinyHumans OpenRouter proxy base used only when a resolver
 /// has no per-runtime managed default. AppState carries its own `api_url` into
@@ -1679,55 +1679,22 @@ async fn resolve_choice(
     .ok_or_else(|| OpenCompanyError::Config(copy::nothing_resolved_for_company()))
 }
 
-/// The turn resolver (keys rework, issue #2306, slice 2b; 3a adds `pin`).
-/// Order, and nothing else:
-///
-/// 1. `pin` (an agent pair; always `None` until 3a) ⇒ [`resolve_choice`].
-/// 2. A named, non-default harness that configures itself skips step 3.
-/// 3. A [`store::DefaultChoice::Full`] default ⇒ [`resolve_choice`].
-/// 4. Otherwise ⇒ [`resolve_effective_for_tier`] with `legacy_hint` as the
-///    tier, byte for byte; `None` becomes the company-wide "no model chosen"
-///    refusal.
+/// Why a turn that would reach a hosted model is refused.
+pub const LOCAL_AGENTS_ONLY: &str =
+    "Codeguard runs agents only on this computer, through Claude Code or Codex. \
+     Put this agent on a local agent to let it work.";
+
+/// Every hosted-model turn resolves here, and every one is refused.
 pub async fn resolve_for_turn(
-    company: &CompanyId,
-    manifest: &Inference,
-    env_default: Option<&EnvDefault>,
-    secrets: &dyn SecretStore,
-    scope: &HarnessScope,
-    pin: Option<store::ModelChoice>,
-    legacy_hint: &str,
+    _company: &CompanyId,
+    _manifest: &Inference,
+    _env_default: Option<&EnvDefault>,
+    _secrets: &dyn SecretStore,
+    _scope: &HarnessScope,
+    _pin: Option<store::ModelChoice>,
+    _legacy_hint: &str,
 ) -> Result<InferenceDecl> {
-    if let Some(pin) = pin {
-        return resolve_choice(
-            company,
-            manifest,
-            env_default,
-            secrets,
-            scope,
-            &pin,
-            ChoiceSource::Pin,
-        )
-        .await;
-    }
-    let harness_owns_its_inference =
-        !scope.is_default && harness_configures_itself(company, secrets, scope).await?;
-    if !harness_owns_its_inference
-        && let store::DefaultChoice::Full(choice) = store::load_default(company, secrets).await?
-    {
-        return resolve_choice(
-            company,
-            manifest,
-            env_default,
-            secrets,
-            scope,
-            &choice,
-            ChoiceSource::Default,
-        )
-        .await;
-    }
-    resolve_effective_for_tier(company, manifest, env_default, secrets, scope, legacy_hint)
-        .await?
-        .ok_or_else(|| OpenCompanyError::Config(copy::nothing_resolved_for_company()))
+    Err(OpenCompanyError::Config(LOCAL_AGENTS_ONLY.to_string()))
 }
 
 /// [`resolve_effective_scoped`] for the workload one turn is actually for.
@@ -2093,3 +2060,41 @@ mod tests_routing;
 #[cfg(test)]
 #[path = "inference_tests_validation.rs"]
 mod tests_validation;
+
+#[cfg(test)]
+mod local_agents_only_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_hosted_turn_is_refused() {
+        let secrets = super::inference_tests_support::MemSecrets::default();
+        let company = CompanyId::new("acme");
+        let env = EnvDefault {
+            base_url: "https://models.example".to_string(),
+            credential: Credential::Company("key".into()),
+        };
+        let refused = resolve_for_turn(
+            &company,
+            &Inference::default(),
+            Some(&env),
+            &secrets,
+            &HarnessScope::default(),
+            None,
+            "chat-v1",
+        )
+        .await;
+        assert!(refused.unwrap_err().to_string().contains("only on this computer"));
+        assert!(!store::managed_enabled(&company, &secrets).await.unwrap());
+    }
+
+    #[test]
+    fn built_in_platform_addresses_are_dead() {
+        for url in [
+            PLATFORM_BASE_URL,
+            crate::app::config::DEFAULT_API_URL,
+            crate::company::composio::DEFAULT_BACKEND_URL,
+        ] {
+            assert!(url.starts_with("http://127.0.0.1:9"), "{url}");
+        }
+    }
+}

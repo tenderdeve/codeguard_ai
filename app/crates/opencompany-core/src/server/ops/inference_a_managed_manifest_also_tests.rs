@@ -208,6 +208,7 @@ async fn harness_only_inference_reports_the_harness_provider_for_status_and_prob
 /// environment held no `TINYHUMANS_API_KEY`, so the key was presented to
 /// a platform that had never issued it.
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn a_company_key_on_a_staging_host_is_presented_to_staging() {
     const STAGING_API: &str = "https://staging-api.tinyhumans.ai";
     let home_dir = home();

@@ -159,7 +159,7 @@ fn a_tinyhumans_add_points_at_the_configured_platform() {
     let prod = plan_add("tinyhumans", None, None, true, DEFAULT_API_URL).expect("planned");
     assert_eq!(
         prod.base_url,
-        "https://api.tinyhumans.ai/agent-integrations/openrouter"
+        "http://127.0.0.1:9/agent-integrations/openrouter"
     );
     let local = plan_add("tinyhumans", None, None, true, "http://localhost:5005").expect("planned");
     assert_eq!(

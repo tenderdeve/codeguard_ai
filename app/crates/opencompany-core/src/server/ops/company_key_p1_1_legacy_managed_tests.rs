@@ -483,6 +483,7 @@ async fn a_host_with_no_hub_offers_no_link_and_refuses_to_start_one() {
 }
 
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn starting_a_link_sends_the_console_to_the_hub_with_a_challenge_not_a_secret() {
     let home_dir = home();
     let state = state_with_hub(home_dir.path(), "acme").await;

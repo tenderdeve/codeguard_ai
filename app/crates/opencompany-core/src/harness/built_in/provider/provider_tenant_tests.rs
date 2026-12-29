@@ -287,6 +287,7 @@ async fn request_plan_never_attaches_the_product_header_for_third_party_provider
 /// provider or the agent. This is what makes a console switch take effect on
 /// the next turn.
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn tenant_provider_live_switches_between_turns_without_rebuild() {
     let url_a = spawn_stub("reply-from-A").await;
     let url_b = spawn_stub("reply-from-B").await;
@@ -351,6 +352,7 @@ async fn tenant_provider_live_switches_between_turns_without_rebuild() {
 /// provider must report a vocabulary member for it, and the raw name must
 /// not appear anywhere in what the meter would persist.
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn a_tenant_model_is_reported_as_a_slug_and_never_as_the_operators_name() {
     let url = spawn_stub("ok").await;
     let company = CompanyId::new("acme");
@@ -429,6 +431,7 @@ async fn a_tenant_model_is_reported_as_a_slug_and_never_as_the_operators_name() 
 }
 
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn tenant_provider_errors_when_nothing_is_configured() {
     let company = CompanyId::new("acme");
     let secrets: Arc<dyn SecretStore> = Arc::new(MemSecrets::default());

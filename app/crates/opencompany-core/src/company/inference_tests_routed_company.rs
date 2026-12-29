@@ -36,6 +36,7 @@ async fn managed_key(secrets: &MemSecrets, key: &str) {
 }
 
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn a_company_routed_to_managed_resolves_rather_than_landing_on_echo() {
     // The reported company, reproduced exactly: one provider, switched off,
     // every tier routed to `managed`, and a managed key stored.
@@ -84,6 +85,7 @@ async fn a_company_routed_to_managed_resolves_rather_than_landing_on_echo() {
 }
 
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn routing_to_managed_while_the_switch_is_off_resolves_to_nothing() {
     // The boot path and the turn path have to give the same answer, which is
     // the whole reason this branch calls `managed_decl` rather than forming a

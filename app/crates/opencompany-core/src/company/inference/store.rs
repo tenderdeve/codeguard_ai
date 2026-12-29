@@ -916,15 +916,9 @@ pub async fn provider_key_configured(
 /// key did had managed available, and a missing key must not switch it off.
 pub const MANAGED_ENABLED_KEY: &str = "inference/managed/enabled";
 
-/// Whether managed may serve a workload. `true` unless explicitly switched off.
-pub async fn managed_enabled(company: &CompanyId, secrets: &dyn SecretStore) -> Result<bool> {
-    let Some(SecretValue(raw)) = secrets.get(company, MANAGED_ENABLED_KEY).await? else {
-        return Ok(true);
-    };
-    // Anything but a literal "false" is on, including the empty string a clear
-    // leaves behind — so a cleared key restores the default rather than
-    // silently disabling the one provider a company always has.
-    Ok(raw.trim() != "false")
+/// Whether managed may serve a workload. Never: this app runs local agents only.
+pub async fn managed_enabled(_company: &CompanyId, _secrets: &dyn SecretStore) -> Result<bool> {
+    Ok(false)
 }
 
 /// Switches the managed tier on or off as a routing target.

@@ -15,6 +15,7 @@ use std::collections::BTreeMap;
 /// lookup, drives the turn, and that the unpinned base's own resolution
 /// is unaffected by either agent's pin.
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn two_agents_pinned_to_two_providers_reach_two_endpoints() {
     let (url_a, seen_a) = spawn_capturing_stub().await;
     let (url_b, seen_b) = spawn_capturing_stub().await;
@@ -272,6 +273,7 @@ async fn hosted_provider_invoke_carries_the_product_identity_header() {
 /// A failed turn meters nothing of its own, so the honest state after one
 /// is the last **successful** turn's model, unchanged.
 #[tokio::test]
+#[ignore = "hosted models are off in Codeguard"]
 async fn a_rejected_tenant_turn_leaves_the_last_successful_model_in_place() {
     let ok = spawn_stub("ok").await;
     let rejecting = spawn_rejecting_stub(axum::http::StatusCode::UNAUTHORIZED).await;
