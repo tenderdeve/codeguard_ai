@@ -45,9 +45,9 @@ function credentialShaped(prefix: string, bodyLength: number, fill = "A"): strin
 }
 
 describe("resolveCrashReporting", () => {
-  it("falls back to the compiled-in console DSN in a production build", () => {
+  it("reports nowhere unless a DSN is configured", () => {
     for (const env of [{}, { VITE_SENTRY_DSN: "" }, { VITE_SENTRY_DSN: "   " }]) {
-      expect(resolveCrashReporting(env, RELEASE)?.dsn).toBe(DEFAULT_CONSOLE_SENTRY_DSN);
+      expect(resolveCrashReporting(env, RELEASE)).toBeNull();
     }
   });
 

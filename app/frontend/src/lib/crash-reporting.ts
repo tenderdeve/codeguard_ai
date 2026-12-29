@@ -491,7 +491,7 @@ export function sanitizeEvent(event: ErrorEvent): ErrorEvent {
  * `VITE_SENTRY_DSN=off` for a bundle that reports nothing.
  */
 export const DEFAULT_CONSOLE_SENTRY_DSN =
-  "https://ee905504c09005339f499082282ce189@sentry.tinyhumans.ai/13";
+  "off";
 
 /** The build-time variables this surface reads. */
 export interface CrashReportingEnv {
