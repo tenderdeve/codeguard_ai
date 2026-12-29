@@ -34,7 +34,7 @@ import { FeedbackDialog } from "@/components/feedback-dialog";
 import { HostSwitcher } from "@/components/host-switcher";
 import { NotificationsButton } from "@/components/notifications-button";
 import { TitleBarSearch } from "@/components/title-bar-search";
-import { DiscordLink, SettingsButton } from "@/components/title-bar-utilities";
+import { SettingsButton } from "@/components/title-bar-utilities";
 import { RouteLoading } from "@/components/route-loading";
 import { TITLE_BAR_ICON_BUTTON } from "@/components/window-title-bar";
 import { SidebarResizeHandle, SidebarShellFooter } from "@/components/sidebar-shell";
@@ -183,7 +183,6 @@ import { LedgersView, MANAGE_SEGMENT } from "@/views/LedgersView";
 import { ArtifactRoute } from "@/views/ArtifactRoute";
 import { TaskDetailRoute } from "@/views/TaskDetailRoute";
 import { InboxView } from "@/views/InboxView";
-import { FeedbackView } from "@/views/FeedbackView";
 import { SetupRouteView } from "@/views/SetupRouteView";
 import { UnknownRouteView } from "@/views/UnknownRouteView";
 import { ConnectionsSection } from "@/views/connections/ConnectionsSection";
@@ -3502,7 +3501,6 @@ export function AppShell({
                 onNavigate={() => setView("notifications")}
               />
               <SettingsButton view={view} onNavigate={setView} />
-              <DiscordLink />
             </>
           }
           profile={
@@ -4075,7 +4073,6 @@ export function AppShell({
               }
             />
           )}
-          {view === "feedback" && <FeedbackView client={client} company={company} />}
           {view === "not-found" && <UnknownRouteView address={sub} />}
           </SectionContentRail>
         </ContentSurface>

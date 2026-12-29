@@ -207,6 +207,7 @@ export const SETTINGS_FIELD_COLUMN = "max-w-4xl";
  * General rather than rendering a screen whose commands do not exist.
  */
 export function isPageAvailable(page: (typeof SETTINGS_PAGES)[number]): boolean {
+  if (page.id === "feedback") return false;
   return !("desktopOnly" in page && page.desktopOnly) || isDesktopRuntime();
 }
 
