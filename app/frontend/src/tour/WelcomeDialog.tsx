@@ -34,9 +34,9 @@ export function WelcomeDialog({
           <div className="mb-1 flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
             <Compass className="size-5" />
           </div>
-          <DialogTitle>Welcome to your company</DialogTitle>
+          <DialogTitle>Welcome to Codeguard</DialogTitle>
           <DialogDescription>
-            This is your operator console — where your AI staff, their desks, automations, and
+            This is your audit desk, where your agents, their audits, automations and
             connections all live. Take a two-minute tour to see where everything is.
           </DialogDescription>
         </DialogHeader>

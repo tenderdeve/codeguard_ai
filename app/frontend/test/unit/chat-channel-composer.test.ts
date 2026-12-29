@@ -302,7 +302,7 @@ describe("the tour's composer stops address a writable channel", () => {
 
   it("finds the two stops that spotlight the composer", () => {
     expect(composerStops.length).toBe(2);
-    expect(composerStops.map((s) => s.title)).toEqual(["Talk to your company", "You're all set"]);
+    expect(composerStops.map((s) => s.title)).toEqual(["Talk to your agents", "You're all set"]);
   });
 
   it("names a channel outright rather than inheriting the last one", () => {

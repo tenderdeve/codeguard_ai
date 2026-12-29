@@ -56,8 +56,8 @@ export const TOUR: TourStop[] = [
     view: "chat",
     target: '[data-tour="sidebar"]',
     placement: "right",
-    title: "Welcome to your company",
-    body: "Your conversations are on top; Company and Connections are pinned at the bottom. Open one and what's inside it appears beside the page.",
+    title: "Welcome to Codeguard",
+    body: "This is your audit desk. Audits and Chat come first, then Agents, Work, Workspace, Brain, Automations, Finance and Connections.",
   },
   {
     // Addressed rather than inheriting the last channel: `#general` is present
@@ -66,8 +66,8 @@ export const TOUR: TourStop[] = [
     sub: GENERAL_CHANNEL_ID,
     target: '[data-tour="chat-composer"]',
     placement: "top",
-    title: "Talk to your company",
-    body: "Ask for an update or hand off a task in plain language — like messaging an agent.",
+    title: "Talk to your agents",
+    body: "Ask for an update on an audit or hand off a task in plain language.",
   },
   {
     view: "chat",
@@ -75,15 +75,15 @@ export const TOUR: TourStop[] = [
     // gone, and the list is on every route now.
     target: '[data-tour="conversations"]',
     placement: "right",
-    title: "Your AI staff",
-    body: "Every channel and direct message is listed here, on every page. The agents that do the work each have one.",
+    title: "Your agents",
+    body: "Every channel and direct message is listed here, on every page. Each agent on the desk has one.",
   },
   {
     view: "company",
     target: '[data-tour="nav-company"]',
     placement: "right",
-    title: "Your company",
-    body: "Who's on it, what they're working on, the files they keep, what they remember, and what it all costs, and the automations it runs — six pages under one row.",
+    title: "Agents",
+    body: "Who is on the desk and what each agent does. Work, Workspace, Brain and Finance below show what they are doing, the files they keep, what they remember and what it costs.",
   },
   {
     view: "workflows",
@@ -91,7 +91,7 @@ export const TOUR: TourStop[] = [
     target: '[data-tour="nav-workflows"]',
     placement: "right",
     title: "Automations",
-    body: "Turn recurring work into a repeatable flow — a graph of steps your agents run end to end.",
+    body: "Turn recurring work into a repeatable flow: a graph of steps your agents run end to end.",
   },
   {
     // The accounts page is `#/connections/apps` since it left the settings
@@ -101,7 +101,7 @@ export const TOUR: TourStop[] = [
     target: '[data-tour="nav-connections"]',
     placement: "right",
     title: "Connect your tools",
-    body: "Plug in the tools your company already uses — Gmail, Slack, Notion — so your agents can act for real.",
+    body: "Add tool servers and skills, and check that Claude Code and Codex are signed in on this computer.",
   },
   {
     // Addressed, for the reason the first composer stop above gives.
@@ -110,7 +110,7 @@ export const TOUR: TourStop[] = [
     target: '[data-tour="chat-composer"]',
     placement: "top",
     title: "You're all set",
-    body: "That's the tour. Say hi to your company to get going — you can replay this anytime from Settings.",
+    body: "That's the tour. Say hi to your agents to get going. You can replay this anytime from Settings.",
   },
 ];
 

@@ -123,7 +123,7 @@ describe("every guided-tour stop can actually anchor", () => {
   });
 
   it("still opens on the welcome and closes on the composer", () => {
-    expect(TOUR[0].title).toBe("Welcome to your company");
+    expect(TOUR[0].title).toBe("Welcome to Codeguard");
     expect(TOUR[0].target).toBe('[data-tour="sidebar"]');
     expect(TOUR[TOUR.length - 1].target).toBe('[data-tour="chat-composer"]');
   });
