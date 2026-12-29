@@ -69,13 +69,6 @@ const PAGES = [
     sections: ["connections/McpServersSection"],
   },
   {
-    // One section, outside `views/` — hence the `../`. The Routing tab was
-    // removed in the keys rework (issue #2306, phase 5b); a company now has
-    // one default provider and model, and an agent may pin its own.
-    view: "InferenceView",
-    sections: ["../inference/ProvidersTab"],
-  },
-  {
     view: "FeedbackView",
     sections: ["feedback/FeedbackBoard"],
   },
