@@ -164,13 +164,6 @@ async function walkToBusiness(client: OpenCompanyClient) {
   await act(async () => {
     root.render(createElement(SetupWizard, { client, onDone: () => {} }));
   });
-  // Step 0 is the setup-way choice; the add-provider sequence sits behind "Set
-  // it up yourself", and connecting nothing is a first-class answer to it.
-  await act(async () => {
-    (container.querySelector('[data-testid="setup-way-self-managed"]') as HTMLElement).click();
-  });
-  await next(); // -> step 1, where connecting nothing is a first-class answer
-  await next(); // -> business
 }
 
 /** business -> sign-in (none) -> review, with the business step answered. */
@@ -327,37 +320,6 @@ describe("what a finished wizard says the company is", () => {
       '[data-testid="setup-company-name"]',
     ) as HTMLInputElement;
     expect(field.value, "a name the operator typed is theirs").toBe("Northwind Studio");
-  });
-
-  it("keeps a typed name across a change of setup way", async () => {
-    // Switching ways clears what belongs to a branch — the key, its verdict,
-    // the roster designed under it. The name is an answer about the company,
-    // the same under either way.
-    const client = clientWith(status(), "preset", {});
-    await walkToBusiness(client);
-    await pickTemplate(TEMPLATE.id);
-    await fill("setup-company-name", "Northwind Studio");
-
-    for (let i = 0; i < 2; i += 1) {
-      await act(async () => {
-        button("Back").click();
-      });
-    }
-    await act(async () => {
-      (container.querySelector('[data-testid="setup-way-managed"]') as HTMLElement).click();
-    });
-    await act(async () => {
-      (container.querySelector('[data-testid="setup-way-self-managed"]') as HTMLElement).click();
-    });
-    await next(); // -> step 1, whose answers the switch cleared
-    await next(); // -> business
-
-    const field = container.querySelector(
-      '[data-testid="setup-company-name"]',
-    ) as HTMLInputElement;
-    expect(field.value, "the company is called what it is called under either way").toBe(
-      "Northwind Studio",
-    );
   });
 
   it("keeps a typed name across leaving the step and coming back", async () => {

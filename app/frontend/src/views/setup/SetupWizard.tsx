@@ -65,8 +65,6 @@ import {
 } from "@/lib/company-setup";
 import { isDesktopRuntime } from "@/api/transport";
 import { probeEndpoint } from "@/inference/connect";
-import { TINYHUMANS_API_KEYS_URL } from "@/lib/links";
-import { SelfManagedConnectStep } from "./SelfManagedConnectStep";
 import type { ComposioDraft } from "./SelfManagedConnectStep";
 import { cn } from "@/lib/utils";
 import { HOST_SETTINGS_HIDDEN } from "@/product-scope";
@@ -140,7 +138,7 @@ function isStepOne(id: string): boolean {
 /** How each setup way is described, in what the operator gets rather than in mechanism. */
 const SETUP_WAY_COPY: Record<SetupWay, { label: string; hint: string }> = {
   managed: {
-    label: "Managed with TinyHumans",
+    label: "Managed",
     hint: "One key covers the model, the integrations and search. We look after the credentials.",
   },
   "self-managed": {
@@ -148,24 +146,6 @@ const SETUP_WAY_COPY: Record<SetupWay, { label: string; hint: string }> = {
     hint: "Bring your own provider and your own integration keys. Nothing is brokered for you.",
   },
 };
-
-/**
- * Where a TinyHumans key is minted by hand: the API-keys tab of the hub **this
- * host is on**, as the host reports it (`inference.keys_url`). Not a constant:
- * a host on staging sends its operator to staging, because a key minted on
- * production would be refused by the platform every other surface of this
- * host talks to. A host too old to report one falls back to the production
- * link the console always carried; a host whose `api_url` follows no known
- * convention reports `null`, and then there is no link to offer.
- */
-function tinyhumansKeySource(
-  status: SetupStatus | null,
-): { label: string; url: string } | undefined {
-  const url =
-    status?.inference.keys_url === undefined ? TINYHUMANS_API_KEYS_URL : status.inference.keys_url;
-  return url ? { label: "TinyHumans", url } : undefined;
-}
-
 
 /**
  * Advanced: the settings that already work, grouped by subject.
@@ -733,7 +713,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
         (s) =>
           (!BRANCH_STEP_IDS.includes(s.id) || tested.kind !== "hosted") &&
           (s.id !== "setup-way" || asksSetupWay) &&
-          (!isStepOne(s.id) || (setupWay !== null && STEP_ONE_FOR[setupWay] === s.id)) &&
+          !isStepOne(s.id) &&
           (s.id !== "account" || !status || requiresSignIn(status, values)) &&
           (s.id !== "advanced" || ADVANCED_GROUPS.length > 0),
       ),
@@ -1378,54 +1358,6 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
           />
         )}
 
-        {current.id === STEP_ONE_FOR.managed && (
-          <ManagedLoginStep
-            status={status}
-            client={client}
-            value={values.tinyhumans_api_key ?? ""}
-            onChange={(v) => {
-              set("tinyhumans_api_key", v);
-              setTested({ kind: "untested" });
-            }}
-            tested={tested}
-            onTested={((generation) => (t: TestState) => {
-              // A verdict asked under a setup way the operator has since left
-              // must not land on the one they switched to — see
-              // `setupWayGenerationRef`. The dialog's own staleness rule cannot
-              // answer this one: it compares the answers the step was holding,
-              // and switching away unmounts the step with those answers intact.
-              if (generation === setupWayGenerationRef.current) setTested(t);
-            })(setupWayGenerationRef.current)}
-          />
-        )}
-
-        {current.id === STEP_ONE_FOR["self-managed"] && (
-          <SelfManagedConnectStep
-            client={client}
-            draft={providerDraft}
-            onDraft={((generation) => (next: AddProviderInput | null) => {
-              // A draft assembled under a setup way the operator has since left
-              // must not land on the one they switched to — see
-              // `setupWayGenerationRef`. Same rule the test verdict follows, and
-              // the same reason: the probe behind it is a network round trip.
-              if (generation !== setupWayGenerationRef.current) return;
-              setProviderDraft(next);
-              // And the roster with it. `advance` only designs when there is
-              // none, so a team designed before this provider answered would
-              // otherwise survive into Review as a curated one under copy
-              // promising a designed one.
-              setRoster(null);
-            })(setupWayGenerationRef.current)}
-            composio={composioDraft}
-            onComposio={((generation) => (next: ComposioDraft | null) => {
-              // Same rule as the provider draft — see `setupWayGenerationRef`.
-              // The roster is not cleared here: Composio is what the team can
-              // reach, not what designs it.
-              if (generation === setupWayGenerationRef.current) setComposioDraft(next);
-            })(setupWayGenerationRef.current)}
-          />
-        )}
-
         {current.id === "advanced" && (
           <AdvancedStep status={status} values={values} set={set} />
         )}
@@ -1852,165 +1784,6 @@ async function runConnectionTest(
       error: err instanceof Error ? err.message : String(err),
     });
   }
-}
-
-/**
- * Managed step 1: the Account page's "Connect to TinyHumans" dialog, asked as
- * a wizard step.
- *
- * Same ask, same link out, same one key. What it is *not* is the model step:
- * there is no provider to pick, because taking the managed way already picked
- * one, and there is no BYOK endpoint to name.
- *
- * ## Where the key goes
- *
- * Not into `config.toml`, and not through the wizard's own one-secret
- * inference write. It is the **company's** TinyHumans account key, and the
- * host fans it out from there the way `PUT …/credential` does for the Account
- * page: the Composio copy, the LLM copy, the `tinyhumans` row with the model
- * this step's probe reached, and the company default — each only where nothing
- * of its own is already set.
- *
- * The write is deferred to the finish rather than made here, because the
- * fan-out fills a company's slots and the company does not exist yet — the
- * apply is what creates it. So this step collects and proves; the host reports
- * back what the fan-out actually did, slot by slot, on the completion screen.
- *
- * No one-click grant button (`link/start`): that flow is company-scoped too,
- * and adding an entry point for it is explicitly out of scope here. A link out
- * to mint a key by hand is the whole of the alternative, exactly as the
- * Account dialog offers it.
- */
-function ManagedLoginStep({
-  status,
-  client,
-  value,
-  onChange,
-  tested,
-  onTested,
-}: {
-  status: SetupStatus;
-  client: OpenCompanyClient;
-  value: string;
-  onChange: (v: string) => void;
-  tested: TestState;
-  onTested: (t: TestState) => void;
-}) {
-  const key = value.trim();
-  const keySource = tinyhumansKeySource(status);
-  // Read from inside a call that started before it — see `runConnectionTest`.
-  const live = useRef<ProbeAnswers>({ provider: MANAGED_PROVIDER, key, baseUrl: "" });
-  live.current = { provider: MANAGED_PROVIDER, key, baseUrl: "" };
-
-  const run = async () => {
-    // Guards the Enter shortcut as well as the button: an empty box would
-    // probe the host's own credential and report a pass for a key this
-    // operator never gave.
-    if (!key) return;
-    await runConnectionTest(
-      client,
-      { provider: MANAGED_PROVIDER, key, baseUrl: "" },
-      () => live.current,
-      onTested,
-    );
-  };
-
-  return (
-    <div className="space-y-7">
-      <div>
-        <Label
-          htmlFor="setup-key"
-          className="text-base font-medium leading-snug"
-          data-testid="setup-question"
-        >
-          Connect to TinyHumans
-        </Label>
-        <p className="text-xs leading-snug text-muted-foreground" data-testid="setup-model-prompt">
-          Paste your account key. We&apos;ll check it reaches before going any further.
-        </p>
-
-        <div className="mt-2.5 flex items-center gap-2">
-          <Input
-            id="setup-key"
-            autoFocus
-            type="password"
-            autoComplete="off"
-            spellCheck={false}
-            value={value}
-            placeholder="th-…"
-            data-testid="setup-field-key"
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void run();
-            }}
-          />
-          <Button
-            type="button"
-            variant={tested.kind === "ok" ? "outline" : "default"}
-            disabled={tested.kind === "testing" || !key}
-            onClick={() => void run()}
-            data-testid="setup-test-connection"
-            className="shrink-0"
-          >
-            {tested.kind === "testing" ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                Testing…
-              </>
-            ) : tested.kind === "ok" ? (
-              "Test again"
-            ) : (
-              "Test connection"
-            )}
-          </Button>
-        </div>
-
-        {/* What one key actually buys, said before it is asked for rather than
-            discovered afterwards. Named in surfaces rather than in slots: the
-            operator has not seen the Connections pages yet. */}
-        <p className="mt-2 text-xs leading-snug text-muted-foreground" data-testid="setup-key-fills">
-          One key: your team&apos;s model, and the account it connects tools like Gmail and
-          Slack through. Anything you set up yourself later keeps its own key.
-        </p>
-
-        {/* A link out, not a grant. The key is minted on their own dashboard
-            and pasted back, which works with no company in existence — the
-            whole of when this step runs. The dashboard is the one belonging
-            to the hub this host is on, as the host reports it. */}
-        {keySource && (
-          <p className="mt-2 text-xs leading-snug text-muted-foreground">
-            Don&apos;t have one yet?{" "}
-            <a
-              href={keySource.url}
-              target="_blank"
-              rel="noreferrer"
-              data-testid="setup-key-get-link"
-              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "ml-1")}
-            >
-              Get an API key
-              <ExternalLink className="size-3.5" />
-            </a>
-          </p>
-        )}
-      </div>
-
-      <div className="space-y-2">
-        {tested.kind === "ok" && (
-          <p className="text-sm leading-snug text-status-done-text" data-testid="setup-test-ok">
-            Reached {tested.baseUrl}
-            {tested.model ? ` using ${tested.model}` : ""} and got a reply.
-          </p>
-        )}
-        {tested.kind === "failed" && (
-          <Alert variant="destructive" data-testid="setup-test-failed">
-            <AlertTriangle />
-            <AlertTitle>That didn&apos;t connect</AlertTitle>
-            <AlertDescription>{tested.error}</AlertDescription>
-          </Alert>
-        )}
-      </div>
-    </div>
-  );
 }
 
 /** The connection verdict. See `tested` on the wizard for why each state exists. */

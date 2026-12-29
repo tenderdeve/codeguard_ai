@@ -118,31 +118,6 @@ async function click(testId: string) {
   });
 }
 
-/**
- * Gets past step 0 onto step 1, and is a no-op once already there.
- *
- * The flow opens on the setup-way choice, and step 1 sits behind
- * "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  if (!find("setup-way-self-managed")) return;
-  await click("setup-way-self-managed");
-  await next();
-}
-
-/**
- * Gets past step 1 without connecting anything.
- *
- * The self-managed branch's step 1 is the real add-provider sequence now, and
- * both of its connections are optional — so leaving it unanswered is the whole
- * of skipping it, and Next is not gated. This presses the "set this up later"
- * affordance rather than choosing a "No model" the step no longer offers.
- */
-async function skipConnect() {
-  await chooseSelfManaged();
-  await click("setup-provider-later");
-}
-
 const next = async () =>
   act(async () => {
     const match = Array.from(container.querySelectorAll("button")).find((b) =>
@@ -175,8 +150,6 @@ const settle = async () =>
 
 /** Walks the whole flow and presses the finish button. */
 async function finish() {
-  await skipConnect();
-  await next(); // -> business
   await fill("setup-field-industry", "E-commerce — homeware");
   await next(); // -> sign-in
   await next(); // -> account
@@ -191,8 +164,6 @@ describe("the sign-in step, on a host that cannot send mail", () => {
   it("says people sign in with a password, whether the host echoes a code or not", async () => {
     for (const echoes_code of [true, false]) {
       await show(clientWith(status({ mail: { wired: false, echoes_code } })));
-      await skipConnect();
-      await next();
       await fill("setup-field-industry", "Homeware");
       await next(); // -> sign-in
 
@@ -212,8 +183,6 @@ describe("the sign-in step, on a host that cannot send mail", () => {
 
   it("says nothing when the host has a mail transport", async () => {
     await show(clientWith(status({ mail: { wired: true, echoes_code: false } })));
-    await skipConnect();
-    await next();
     await fill("setup-field-industry", "Homeware");
     await next(); // -> sign-in
 
@@ -225,8 +194,6 @@ describe("the hand-off after setup applies", () => {
   it("asks for a password on the account step and sends it with the apply", async () => {
     const client = clientWith(status());
     await show(client);
-    await skipConnect();
-    await next(); // -> business
     await fill("setup-field-industry", "E-commerce — homeware");
     await next(); // -> sign-in
     await next(); // -> account
@@ -253,8 +220,6 @@ describe("the hand-off after setup applies", () => {
   it("refuses to leave the account step on a password that is too short", async () => {
     const client = clientWith(status());
     await show(client);
-    await skipConnect();
-    await next(); // -> business
     await fill("setup-field-industry", "E-commerce — homeware");
     await next(); // -> sign-in
     await next(); // -> account
@@ -310,8 +275,6 @@ describe("the hand-off after setup applies", () => {
   it("arranges nothing on a host with no sign-in", async () => {
     const client = clientWith(status({ auth_modes: ["email", "none"] }));
     await show(client);
-    await skipConnect();
-    await next(); // -> business
     await fill("setup-field-industry", "E-commerce — homeware");
     await next(); // -> sign-in
     await click("auth-mode-none");

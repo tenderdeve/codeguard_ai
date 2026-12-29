@@ -154,21 +154,6 @@ const settle = async () =>
   });
 
 /**
- * Gets past step 0 onto step 1, and is a no-op where step 0 is absent.
- *
- * The flow opens on the setup-way choice, and the add-provider sequence sits
- * behind "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  const option = find("setup-way-self-managed") as HTMLElement | null;
-  if (!option) return;
-  await act(async () => {
-    option.click();
-  });
-  await next();
-}
-
-/**
  * Business -> sign-in -> account -> review, with no model step in front of it.
  *
  * Nothing here answers a model question, which is the assertion this helper
@@ -244,44 +229,21 @@ describe("a host that already reaches a model", () => {
 });
 
 describe("a host that reaches no model of its own", () => {
-  it("still asks how this company connects, now behind the setup-way choice", async () => {
+  it("asks for no hosted model and opens on the business question", async () => {
     await show(clientWith(status()));
 
-    expect(find("setup-add-provider"), "step 1 is not step 0").toBeNull();
-
-    await chooseSelfManaged();
-
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-account",
       "step-review",
     ]);
-    expect(container.textContent).toContain("step 2 of 6");
-    expect(find("setup-add-provider"), "step 1 should render").toBeTruthy();
-  });
-
-  it("still gates the managed branch on a verdict", async () => {
-    await show(clientWith(status()));
-    await act(async () => {
-      (find("setup-way-managed") as HTMLElement).click();
-    });
-    await next();
-
-    await next();
-    expect(find("setup-problem"), "an untested connection must hold the step").toBeTruthy();
-    expect(find("setup-field-key"), "and must not have left it").toBeTruthy();
+    expect(container.textContent).toContain("step 1 of 4");
+    expect(find("setup-add-provider")).toBeNull();
   });
 
   it("says nothing about a host-provided model", async () => {
     await show(clientWith(status()));
-    await chooseSelfManaged();
-
-    // Connecting nothing answers the step, which is what lets this walk reach
-    // Review without a credential.
-    await next(); // -> business
     await goToReview();
 
     expect(stepLabel(), "the walk should have reached Review").toMatch(/^Review · step/);

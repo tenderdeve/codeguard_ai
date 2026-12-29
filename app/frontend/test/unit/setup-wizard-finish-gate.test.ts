@@ -112,53 +112,8 @@ const next = async () =>
     button("Next").click();
   });
 
-/**
- * Gets past step 0 onto step 1, and is a no-op once already there.
- *
- * The flow opens on the setup-way choice, and the add-provider sequence sits
- * behind "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  const option = container.querySelector('[data-testid="setup-way-self-managed"]') as
-    | HTMLElement
-    | null;
-  if (!option) return;
-  await act(async () => {
-    option.click();
-  });
-  await next();
-}
-
-/**
- * Onto the managed step 1, which is the branch a credential is typed and proved
- * on — and the only one this file's gate assertions are about.
- */
-async function chooseManaged() {
-  const option = container.querySelector('[data-testid="setup-way-managed"]') as
-    | HTMLElement
-    | null;
-  if (!option) return;
-  await act(async () => {
-    option.click();
-  });
-  await next();
-}
-
-/**
- * Leaves step 1 with nothing connected.
- *
- * The self-managed branch's two connections are both optional, so this is the
- * whole of skipping it — and Next is not gated there, which is its own
- * assertion below.
- */
-async function skipConnect() {
-  await chooseSelfManaged();
-  await next(); // -> business
-}
-
 /** step 1 -> business -> sign-in -> account -> review. */
 async function goToReview() {
-  await skipConnect();
   await fill("setup-field-industry", "E-commerce — homeware");
   await next(); // -> sign-in
   // Left as it stands: the host default is email sign-in, which is the case
@@ -203,7 +158,6 @@ describe("finishing setup with no companies on the host", () => {
         }),
       ),
     );
-    await skipConnect();
 
     const picker = container.querySelector(
       '[data-testid="setup-field-template"]',
@@ -243,7 +197,6 @@ describe("finishing setup with no companies on the host", () => {
    */
   it("will not leave the first question empty", async () => {
     await show(clientWith(status()));
-    await skipConnect();
 
     await act(async () => {
       button("Next").click();
@@ -263,7 +216,6 @@ describe("finishing setup with no companies on the host", () => {
    */
   it("will not pass the email step on a host that asks people to sign in", async () => {
     await show(clientWith(status()));
-    await skipConnect();
     await fill("setup-field-industry", "E-commerce — homeware");
     await next(); // -> sign-in
     await next(); // -> account, because the mode above asks people to sign in
@@ -298,18 +250,6 @@ describe("finishing setup with no companies on the host", () => {
    * rather than an error, and the operator finds out several screens later, if
    * at all. Untested therefore holds the flow here.
    */
-  it("will not pass the managed step on an untested connection", async () => {
-    await show(clientWith(status()));
-    await chooseManaged();
-
-    await act(async () => {
-      button("Next").click();
-    });
-    expect(container.querySelector('[data-testid="setup-problem"]')).toBeTruthy();
-    // Still on the model step, not the first question.
-    expect(container.querySelector('[data-testid="setup-field-key"]')).toBeTruthy();
-    expect(container.querySelector('[data-testid="setup-field-industry"]')).toBeNull();
-  });
 
   /**
    * Nobody gets stuck (decision D3). A hosted operator has no key of their own
@@ -318,7 +258,6 @@ describe("finishing setup with no companies on the host", () => {
    */
   it("lets an operator continue without a model, explicitly", async () => {
     await show(clientWith(status()));
-    await skipConnect();
 
     expect(container.querySelector('[data-testid="setup-field-industry"]')).toBeTruthy();
   });
@@ -328,92 +267,12 @@ describe("finishing setup with no companies on the host", () => {
    * holds, because "we could not reach that" is exactly when carrying on
    * silently would produce the wrong company.
    */
-  it("holds, and says why, when the connection fails", async () => {
-    await show(
-      clientWith(status(), {
-        post: async () => ({
-          ok: false,
-          baseUrl: "https://api.tinyhumans.ai/openai/v1",
-          error: "That key was rejected by the provider.",
-        }),
-      }),
-    );
-
-    await chooseManaged();
-    await fill("setup-field-key", "rejected-key");
-    await act(async () => {
-      (
-        container.querySelector('[data-testid="setup-test-connection"]') as HTMLElement
-      ).click();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    const failure = container.querySelector('[data-testid="setup-test-failed"]');
-    expect(failure?.textContent).toContain("rejected by the provider");
-    await act(async () => {
-      button("Next").click();
-    });
-    expect(container.querySelector('[data-testid="setup-field-industry"]')).toBeNull();
-  });
 
   /**
    * A passing test releases the gate, and names the endpoint it reached — a
    * tick earned against the default endpoint, on a host meant to point
    * elsewhere, is a wrong answer the operator watched us produce.
    */
-  it("releases the gate on a passing test, naming the endpoint", async () => {
-    await show(
-      clientWith(status(), {
-        post: async () => ({ ok: true, baseUrl: "https://example.test/v1" }),
-      }),
-    );
-
-    await chooseManaged();
-    await fill("setup-field-key", "working-key");
-    await act(async () => {
-      (
-        container.querySelector('[data-testid="setup-test-connection"]') as HTMLElement
-      ).click();
-    });
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-
-    expect(
-      container.querySelector('[data-testid="setup-test-ok"]')?.textContent,
-    ).toContain("https://example.test/v1");
-    await next();
-    expect(container.querySelector('[data-testid="setup-field-industry"]')).toBeTruthy();
-  });
-
-  it("requires a key before testing", async () => {
-    let requests = 0;
-    await show(
-      clientWith(status(), {
-        post: async () => {
-          requests += 1;
-          return { ok: true, baseUrl: "https://example.test/v1" };
-        },
-      }),
-    );
-
-    await chooseManaged();
-    expect(button("Test connection").disabled).toBe(true);
-    await act(async () => {
-      button("Test connection").click();
-    });
-    expect(requests).toBe(0);
-
-    await fill("setup-field-key", "working-key");
-    expect(button("Test connection").disabled).toBe(false);
-    await act(async () => {
-      button("Test connection").click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    expect(requests).toBe(1);
-  });
 
 
   /**

@@ -208,24 +208,6 @@ async function goToReview() {
   await settle();
 }
 
-/**
- * Gets past step 0 onto step 1, and is a no-op where step 0 is absent.
- *
- * The flow opens on the setup-way choice, and the add-provider sequence sits
- * behind "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  if (!find("setup-way-self-managed")) return;
-  await click("setup-way-self-managed");
-  await next();
-}
-
-/** Onto the managed step 1, which is the branch a verdict still gates. */
-async function chooseManaged() {
-  await click("setup-way-managed");
-  await next();
-}
-
 describe("a host whose model answers", () => {
   it("proves the credential before the step is taken away", async () => {
     const seen: Seen = { probes: [] };
@@ -275,66 +257,23 @@ describe("a host whose credential resolves but no longer reaches", () => {
   const unreachable = (seen?: Seen) =>
     clientWith(hosted(), { probe: onlyWithOwnKey, seen });
 
-  it("keeps the model step rather than skipping the only live check", async () => {
+  it("still offers no hosted model step", async () => {
     await show(unreachable());
-    await chooseSelfManaged();
 
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-account",
       "step-review",
     ]);
-    expect(container.textContent).toContain("step 2 of 6");
-    expect(find("setup-add-provider"), "step 1 must render").toBeTruthy();
-  });
-
-  it("shows the failure on the branch a credential is typed on", async () => {
-    await show(unreachable());
-    await chooseManaged();
-
-    expect(text("setup-test-failed")).toContain(DEAD);
-    // Not "This host already has a model" — it has a credential that no longer
-    // works, and the operator needs to know which of the two is true.
-    expect(all("setup-host-model")).toHaveLength(0);
-  });
-
-  it("still gates the managed branch, so the failure cannot be walked past", async () => {
-    await show(unreachable());
-    await chooseManaged();
-
-    await next();
-    expect(find("setup-problem"), "a failed connection must hold the step").toBeTruthy();
-    expect(find("setup-field-key"), "and must not have left it").toBeTruthy();
-  });
-
-  it("is completable once the operator supplies a key of their own", async () => {
-    const seen: Seen = { probes: [] };
-    await show(unreachable(seen));
-    await chooseManaged();
-
-    await fill("setup-field-key", "sk-mine");
-    await click("setup-test-connection");
-    await settle();
-
-    expect(find("setup-test-ok"), "their own key should pass").toBeTruthy();
-    await next(); // -> business
-    await goToReview();
-
-    expect(stepLabel(), "the walk should have reached Review").toMatch(/^Review · step/);
-    await click("setup-finish");
-    await settle();
-    expect(seen.apply, "setup should have been applied").toBeTruthy();
+    expect(container.textContent).toContain("step 1 of 4");
+    expect(find("setup-add-provider")).toBeNull();
   });
 
   it("is completable without a model at all", async () => {
     const seen: Seen = { probes: [] };
     await show(unreachable(seen));
 
-    await chooseSelfManaged();
-    await next(); // -> business
     await goToReview();
 
     expect(stepLabel(), "the walk should have reached Review").toMatch(/^Review · step/);
@@ -346,8 +285,6 @@ describe("a host whose credential resolves but no longer reaches", () => {
   it("never claims on review that the host supplies the model", async () => {
     await show(unreachable());
 
-    await chooseSelfManaged();
-    await next(); // -> business
     await goToReview();
 
     expect(stepLabel(), "the walk should have reached Review").toMatch(/^Review · step/);
@@ -357,32 +294,18 @@ describe("a host whose credential resolves but no longer reaches", () => {
 });
 
 describe("a host that reaches no model of its own", () => {
-  it("probes nothing on its own, and asks the question as it always has", async () => {
+  it("probes nothing on its own, and asks no model question", async () => {
     const seen: Seen = { probes: [] };
     await show(clientWith(status(), { seen }));
 
     expect(seen.probes, "nothing to prove, so nothing to call").toHaveLength(0);
-    await chooseSelfManaged();
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-account",
       "step-review",
     ]);
-    expect(container.textContent).toContain("step 2 of 6");
-    // Read off the page rather than a test id, so this says the same thing
-    // against the flow as it stands today.
-    expect(container.textContent).toContain("Connect what your team thinks with");
-  });
-
-  it("still gates the managed branch on a verdict the operator earns", async () => {
-    await show(clientWith(status()));
-    await chooseManaged();
-
-    await next();
-    expect(find("setup-problem"), "an untested connection must hold the step").toBeTruthy();
-    expect(find("setup-field-key"), "and must not have left it").toBeTruthy();
+    expect(container.textContent).toContain("step 1 of 4");
+    expect(container.textContent).not.toContain("Connect what your team thinks with");
   });
 });

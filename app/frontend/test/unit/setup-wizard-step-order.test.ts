@@ -89,43 +89,6 @@ async function click(testId: string) {
   });
 }
 
-/**
- * Gets past step 0 onto step 1, and is a no-op once already there.
- *
- * The flow opens on the setup-way choice, and step 1 sits behind
- * "Set it up yourself" — so a walk starting at the model step answers that
- * first, while one that has navigated back to it must not answer it again.
- */
-async function chooseSelfManaged() {
-  if (!find("setup-way-self-managed")) return;
-  await click("setup-way-self-managed");
-  await next();
-}
-
-/**
- * Gets onto the managed step 1, which is where a credential is still typed and
- * proved — the self-managed branch stages a provider instead.
- */
-async function connectManaged() {
-  await click("setup-way-managed");
-  await next();
-  await fill("setup-field-key", "th-not-a-real-key");
-  await click("setup-test-connection");
-}
-
-/**
- * Gets past step 1 without connecting anything.
- *
- * The self-managed branch's step 1 is the real add-provider sequence now, and
- * both of its connections are optional — so leaving it unanswered is the whole
- * of skipping it, and Next is not gated. This presses the "set this up later"
- * affordance rather than choosing a "No model" the step no longer offers.
- */
-async function skipConnect() {
-  await chooseSelfManaged();
-  await click("setup-provider-later");
-}
-
 function labelled(...wanted: string[]): HTMLButtonElement {
   const match = Array.from(container.querySelectorAll("button")).find((b) =>
     wanted.includes(b.textContent?.trim() ?? ""),
@@ -168,8 +131,6 @@ async function fill(testId: string, value: string) {
 
 /** model (skipped) -> business (answered) -> sign-in. */
 async function goToSignIn() {
-  await skipConnect();
-  await next(); // -> business
   await fill("setup-field-industry", "E-commerce — homeware");
   await next(); // -> sign-in
 }
@@ -227,36 +188,32 @@ describe("where the sign-in question sits", () => {
 });
 
 describe("a step this host does not need gets no slot", () => {
-  it("draws six steps on a host that asks people to sign in", async () => {
+  it("draws four steps on a host that asks people to sign in", async () => {
     await show(clientWith(status()));
     await goToSignIn();
 
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-account",
       "step-review",
     ]);
-    expect(container.textContent).toContain("step 4 of 6");
+    expect(container.textContent).toContain("step 2 of 4");
   });
 
-  it("draws five, and never the address field, once no sign-in is chosen", async () => {
+  it("draws three, and never the address field, once no sign-in is chosen", async () => {
     await show(clientWith(status()));
     await goToSignIn();
     await click("auth-mode-none");
 
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-review",
     ]);
-    // The bar must renumber too: a five-step flow that says "of 6" is telling
+    // The bar must renumber too: a three-step flow that says "of 4" is telling
     // the operator about a screen they will never be shown.
-    expect(container.textContent).toContain("step 4 of 5");
+    expect(container.textContent).toContain("step 2 of 3");
 
     await next();
     // Review, not "wherever the press left us": absence proves nothing about a
@@ -309,32 +266,10 @@ describe("the position survives the list changing under it", () => {
 describe("the questions a modelless run does not ask", () => {
   it("asks only what kind of company it is when there is no model", async () => {
     await show(clientWith(status()));
-    await skipConnect();
-    await next(); // -> business
 
     expect(find("setup-field-industry"), "the one question that still counts").toBeTruthy();
     expect(find("setup-field-automate")).toBeNull();
     expect(find("setup-field-teamHint")).toBeNull();
-  });
-
-  it("asks all three once a model answers for them", async () => {
-    // A passing test on step 1 is what makes the design brief real, so this
-    // client has to answer the probe rather than the apply.
-    const client = {
-      scopeFor: () => "/api/v1/company",
-      get: async () => status(),
-      post: async (path: string) =>
-        path.endsWith("/inference/test")
-          ? { ok: true, baseUrl: "https://api.example/v1", model: "m" }
-          : { complete: true, config_path: "/data/config.toml", restart_required: [] },
-    } as unknown as OpenCompanyClient;
-    await show(client);
-    await connectManaged();
-    await next(); // -> business
-
-    expect(find("setup-field-industry")).toBeTruthy();
-    expect(find("setup-field-automate")).toBeTruthy();
-    expect(find("setup-field-teamHint")).toBeTruthy();
   });
 });
 
@@ -378,8 +313,6 @@ describe("what a modelless run asks the host for", () => {
 
   it("asks for the curated team outright, rather than by saying nothing", async () => {
     const body = await rosterRequestFrom(async () => {
-      await skipConnect();
-      await next(); // -> business
       await fill("setup-field-industry", "E-commerce — homeware");
       await next(); // -> sign-in
       await click("auth-mode-none");
@@ -387,93 +320,5 @@ describe("what a modelless run asks the host for", () => {
     });
 
     expect(body.forceCurated, "no model means no model").toBe(true);
-  });
-
-  it("sends neither half of the design brief once there is no model to read it", async () => {
-    const body = await rosterRequestFrom(async () => {
-      // Answered first, then taken back: the drafts survive in state, and must
-      // not steer the curated pick they are no longer an answer to. Taking it
-      // back is now switching the way, which throws the verdict away.
-      await connectManaged();
-      await next(); // -> business, with a model
-      await fill("setup-field-industry", "E-commerce — homeware");
-      await fill("setup-field-automate", "Meta ads, order dispatch");
-      await fill("setup-field-teamHint", "someone chasing invoices");
-      await back(); // -> step 1
-      await back(); // -> the way
-      await skipConnect();
-      await next(); // -> business
-      await next(); // -> sign-in
-      await click("auth-mode-none");
-      await next(); // -> review
-    });
-
-    expect(body.automate).toBe("");
-    expect(body.teamHint).toBe("");
-    expect(body.forceCurated).toBe(true);
-  });
-
-  it("does not submit a roster designed under an answer that has since changed", async () => {
-    // A model designed one, the operator went back and connected nothing. The
-    // wizard designs only when it holds none, so the old one would otherwise
-    // ride through Review under copy promising a standard team.
-    const body = await rosterRequestFrom(async () => {
-      await connectManaged();
-      await next(); // -> business
-      await fill("setup-field-industry", "E-commerce — homeware");
-      await next(); // -> sign-in
-      await click("auth-mode-none");
-      await next(); // -> review, designs with the model
-      await back(); // -> sign-in
-      await back(); // -> business
-      await back(); // -> step 1
-      await back(); // -> the way
-      await skipConnect();
-      await next(); // -> business
-      await next(); // -> sign-in
-      await next(); // -> review, must design again
-    });
-
-    expect(body.forceCurated, "the second design is the modelless one").toBe(true);
-  });
-});
-
-/**
- * A verdict is only true of the answers it was asked with.
- *
- * The key field stays live while a test is in flight, so an answer can land
- * after the operator has changed the thing it was asked about. Clearing the
- * field mid-test is the case that bites: a late `ok` would release the step on
- * a credential nobody supplied, and submit an empty one as the company's
- * account key.
- */
-describe("a connection verdict that arrives after the question changed", () => {
-  it("is discarded when the key it was asked about has been cleared", async () => {
-    let release!: (value: unknown) => void;
-    const inFlight = new Promise((resolve) => {
-      release = resolve;
-    });
-    const client = {
-      scopeFor: () => "/api/v1/company",
-      get: async () => status(),
-      post: async (path: string) =>
-        path.endsWith("/inference/test")
-          ? inFlight
-          : { complete: true, config_path: "/data/config.toml", restart_required: [] },
-    } as unknown as OpenCompanyClient;
-
-    await show(client);
-    await connectManaged(); // in flight, unresolved
-    await fill("setup-field-key", "");
-
-    // The late answer, for a key that is no longer in the field.
-    await act(async () => {
-      release({ ok: true, baseUrl: "https://api.example/v1", model: "m" });
-      await inFlight;
-    });
-
-    expect(find("setup-test-ok"), "a verdict about a cleared key must not land").toBeNull();
-    await next();
-    expect(find("setup-problem"), "and the step must still be held").toBeTruthy();
   });
 });

@@ -107,31 +107,6 @@ async function click(testId: string) {
   });
 }
 
-/**
- * Gets past step 0 onto step 1, and is a no-op once already there.
- *
- * The flow opens on the setup-way choice, and step 1 sits behind
- * "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  if (!find("setup-way-self-managed")) return;
-  await click("setup-way-self-managed");
-  await next();
-}
-
-/**
- * Gets past step 1 without connecting anything.
- *
- * The self-managed branch's step 1 is the real add-provider sequence now, and
- * both of its connections are optional — so leaving it unanswered is the whole
- * of skipping it, and Next is not gated. This presses the "set this up later"
- * affordance rather than choosing a "No model" the step no longer offers.
- */
-async function skipConnect() {
-  await chooseSelfManaged();
-  await click("setup-provider-later");
-}
-
 function labelled(...wanted: string[]): HTMLButtonElement {
   const match = Array.from(container.querySelectorAll("button")).find((b) =>
     wanted.includes(b.textContent?.trim() ?? ""),
@@ -168,8 +143,6 @@ async function fill(testId: string, value: string) {
 
 /** model (skipped) -> business (answered) -> sign-in. */
 async function goToSignIn() {
-  await skipConnect();
-  await next();
   await fill("setup-field-industry", "E-commerce — homeware");
   await next();
 }
@@ -198,8 +171,6 @@ describe("the sign-in a desktop install starts from", () => {
     // address step is gone from the bar before the operator has pressed
     // anything, rather than appearing and then being taken away.
     expect(slots()).toEqual([
-      "step-setup-way",
-      "step-self-managed-connect",
       "step-business",
       "step-signin",
       "step-review",

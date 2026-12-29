@@ -115,31 +115,6 @@ async function click(testId: string) {
   });
 }
 
-/**
- * Gets past step 0 onto step 1, and is a no-op once already there.
- *
- * The flow opens on the setup-way choice, and step 1 sits behind
- * "Set it up yourself".
- */
-async function chooseSelfManaged() {
-  if (!find("setup-way-self-managed")) return;
-  await click("setup-way-self-managed");
-  await next();
-}
-
-/**
- * Gets past step 1 without connecting anything.
- *
- * The self-managed branch's step 1 is the real add-provider sequence now, and
- * both of its connections are optional — so leaving it unanswered is the whole
- * of skipping it, and Next is not gated. This presses the "set this up later"
- * affordance rather than choosing a "No model" the step no longer offers.
- */
-async function skipConnect() {
-  await chooseSelfManaged();
-  await click("setup-provider-later");
-}
-
 const next = async () =>
   act(async () => {
     const match = Array.from(container.querySelectorAll("button")).find((b) =>
@@ -175,8 +150,6 @@ const settle = async () =>
  * preselects `none` and the address step is absent.
  */
 async function finishNoSignIn() {
-  await skipConnect();
-  await next(); // -> business
   await fill("setup-field-industry", "E-commerce — homeware");
   await next(); // -> sign-in (none preselected)
   await next(); // -> review
@@ -187,8 +160,6 @@ async function finishNoSignIn() {
 
 /** An email-sign-in host: the account step, with its password, then finish. */
 async function finishWithSignIn() {
-  await skipConnect();
-  await next(); // -> business
   await fill("setup-field-industry", "E-commerce — homeware");
   await next(); // -> sign-in
   await next(); // -> account
