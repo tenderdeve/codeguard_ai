@@ -44,7 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from mcp_bridge import call_trace, precedent_filter
+from mcp_bridge import activity, call_trace, precedent_filter
 
 # Matches the version OpenCompany's client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
@@ -1281,12 +1281,18 @@ def dispatch(method: str, params: dict[str, Any]) -> dict[str, Any]:
         handler = _HANDLERS.get(name)
         if handler is None:
             return _text_result(f"Unknown tool: {name!r}", is_error=True)
+        arguments = params.get("arguments") or {}
+        call = activity.started(name, arguments)
+        failed = True
         try:
-            return _text_result(handler(params.get("arguments") or {}))
+            text = handler(arguments)
+            failed = False
         except ToolError as exc:
-            return _text_result(str(exc), is_error=True)
+            text = str(exc)
         except Exception as exc:  # noqa: BLE001 - a crash here must not kill the desk
-            return _text_result(f"{type(exc).__name__}: {exc}", is_error=True)
+            text = f"{type(exc).__name__}: {exc}"
+        activity.finished(call, name, text, failed)
+        return _text_result(text, is_error=failed)
     # Notifications (e.g. notifications/initialized) carry no id and want no
     # result; an empty object is a reply the client discards.
     return {}
