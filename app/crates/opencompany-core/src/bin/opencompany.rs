@@ -1,3 +1,13 @@
+#[cfg(feature = "acp")]
+#[path = "../../../opencompany-app/src/acp/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod acp;
+
+#[cfg(feature = "acp")]
+fn default_data_dir() -> std::path::PathBuf {
+    opencompany::app::config::data_dir_from_env()
+}
+
 use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
@@ -540,6 +550,10 @@ fn company_builder(
     }
     if let Some(stores) = state.stores() {
         builder = builder.with_stores(stores);
+    }
+    #[cfg(feature = "acp")]
+    if let Some(factory) = state.acp_agents() {
+        builder = builder.with_acp_agents(factory);
     }
     #[cfg(feature = "smtp")]
     if let Ok(Some(cfg)) = opencompany::server::ops::mailer::TenantMailboxConfig::from_env() {
@@ -2052,6 +2066,10 @@ async fn async_main(sso_secret: Option<opencompany::ports::types::SecretValue>) 
                         .and_then(|path| skills_root_for(&company_source_dir(path))),
                     None,
                 ));
+            #[cfg(feature = "acp")]
+            {
+                state = state.with_acp_agents(Arc::new(acp::LocalAcpAgentFactory));
+            }
             // Issue #290: with every builder input above now resolved, this host
             // can rebuild a company's runtime in place. Wired BEFORE the
             // companies register, so the very first `PUT …/inference` on a

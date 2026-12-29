@@ -142,7 +142,7 @@ async fn register_company_loads_manifest_and_registers() {
     let state = AppState::new(AppConfig::default());
     let dir = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/law_firm"
+        "/tests/fixtures/law_firm"
     ));
 
     let (id, name, _schedules) = register_company(&state, &home, dir).await.unwrap();
@@ -166,7 +166,7 @@ async fn register_company_loads_manifest_and_registers() {
 fn company_source_dir_normalizes_manifest_file_to_its_directory() {
     let dir = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/law_firm"
+        "/tests/fixtures/law_firm"
     ));
     // A directory argument is returned unchanged.
     assert_eq!(company_source_dir(dir), dir);
@@ -208,7 +208,7 @@ async fn register_company_accepts_a_manifest_file_path() {
     // `--company` also accepts the manifest file inside the company dir.
     let file = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/law_firm/company.toml"
+        "/tests/fixtures/law_firm/company.toml"
     ));
 
     let (_id, name, _schedules) = register_company(&state, &home, file).await.unwrap();
@@ -220,7 +220,7 @@ async fn register_company_accepts_a_manifest_file_path() {
         runtime.source_dir(),
         Some(std::path::Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../companies/law_firm"
+            "/tests/fixtures/law_firm"
         )))
     );
     assert!(
@@ -242,7 +242,7 @@ async fn register_company_stamps_provenance_from_directory() {
     let state = AppState::new(AppConfig::default());
     let dir = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/law_firm"
+        "/tests/fixtures/law_firm"
     ));
 
     register_company(&state, &home, dir).await.unwrap();
@@ -278,7 +278,7 @@ async fn register_company_stamps_provenance_from_manifest_file() {
     let state = AppState::new(AppConfig::default());
     let file = std::path::Path::new(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/law_firm/company.toml"
+        "/tests/fixtures/law_firm/company.toml"
     ));
 
     register_company(&state, &home, file).await.unwrap();
