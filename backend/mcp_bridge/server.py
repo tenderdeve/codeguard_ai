@@ -1,6 +1,6 @@
-"""Audit MCP bridge — exposes the audit tool plane to an OpenCompany desk.
+"""Audit MCP bridge — exposes the audit tool plane to the audit desk.
 
-OpenCompany seats reach tools over a streamable-HTTP JSON-RPC MCP endpoint
+Desk seats reach tools over a streamable-HTTP JSON-RPC MCP endpoint
 declared in ``company.toml``::
 
     [[mcp_server]]
@@ -8,8 +8,8 @@ declared in ``company.toml``::
     endpoint = "http://127.0.0.1:8900/mcp"
     read_only_tools = ["forge_build", "forge_test"]
 
-The wire contract is taken from OpenCompany's own end-to-end example
-(``crates/opencompany-core/examples/team_orchestration_e2e.rs``): a plain JSON
+The wire contract is taken from the desk app's end-to-end example
+(``app/crates/codeguard-core/examples/team_orchestration_e2e.rs``): a plain JSON
 ``POST`` carrying a JSON-RPC envelope, a ``Bearer`` credential, and a reply of
 ``{"jsonrpc": "2.0", "id": ..., "result": ...}``. Unauthenticated calls get a
 401, which is what the shipped client expects.
@@ -46,7 +46,7 @@ from typing import Any
 
 from mcp_bridge import activity, call_trace, precedent_filter
 
-# Matches the version OpenCompany's client negotiates.
+# Matches the version the desk client negotiates.
 MCP_PROTOCOL_VERSION = "2025-11-25"
 SERVER_NAME = "codeguard-audit"
 SERVER_VERSION = "0.1.0"

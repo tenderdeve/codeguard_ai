@@ -1,4 +1,4 @@
-"""Offline checks on the desk config: OpenCompany company bundle and hive playbook."""
+"""Offline checks on the desk config: company bundle and hive playbook."""
 
 from __future__ import annotations
 
