@@ -544,7 +544,7 @@ fn condition_guarded_loop_is_valid() {
 fn the_shipped_guarded_loop_preset_is_valid() {
     const GAME: &str = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../companies/game_studio/workflows/game_build_pipeline.toml"
+        "/tests/fixtures/workflows/game_build_pipeline.toml"
     ));
     parse_workflow(GAME).expect("the game-studio guarded loop is valid");
 }

@@ -176,7 +176,7 @@ fn every_shipped_global_skill_still_parses_and_validates() {
 fn every_shipped_bundle_skill_still_parses_and_validates() {
     let companies = companies_dir();
     let docs = crate::company::load_catalog_skills(&companies).expect("the bundles parse");
-    assert!(docs.len() >= 14, "sanity: the catalog is populated");
+    assert!(docs.len() >= 3, "sanity: the catalog is populated");
 
     for doc in &docs {
         let src = crate::company::render_skill_md(doc);

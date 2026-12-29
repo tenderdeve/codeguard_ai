@@ -116,7 +116,7 @@ pub(super) async fn state_with(
 }
 
 pub(super) fn repo_skills_root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../companies")
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/library")
 }
 
 pub(super) async fn state_with_registry(home: &std::path::Path) -> AppState {

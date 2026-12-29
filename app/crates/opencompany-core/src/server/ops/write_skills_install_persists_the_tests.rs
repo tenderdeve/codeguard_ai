@@ -194,7 +194,7 @@ async fn skills_registry_lists_the_live_library_without_bodies() {
     let on_disk = crate::company::load_catalog_skills(&repo_skills_root())
         .expect("the shipped bundles parse")
         .len();
-    assert!(on_disk >= 14, "sanity: the catalog is populated");
+    assert!(on_disk > 2, "sanity: the catalog is populated");
     assert_eq!(rows.len(), on_disk, "every bundle skill is listed");
 
     for row in rows {

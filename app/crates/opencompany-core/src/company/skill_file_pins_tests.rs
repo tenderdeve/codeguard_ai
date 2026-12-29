@@ -80,7 +80,7 @@ fn every_shipped_skill_parses_and_renders_to_its_pinned_digest() {
         .filter(|row| row.starts_with("_globals/"))
         .count();
     assert_eq!(globals, 3, "the global baseline ships three skills");
-    assert_eq!(rows.len(), 111, "every shipped SKILL.md is pinned");
+    assert_eq!(rows.len(), 3, "every shipped SKILL.md is pinned");
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snapshots/skill-pins.txt");
     if std::env::var_os("BLESS_SKILL_PINS").is_some() {

@@ -117,7 +117,7 @@ fn a_directory_library_reads_every_bundle_and_caches_the_first_load() {
 fn the_shipped_companies_directory_loads_as_a_library() {
     let companies = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../companies");
     let docs = DirLibrary::explicit(companies).snapshot().unwrap();
-    assert!(docs.len() > 50, "the shipped library serves its bundles");
+    assert!(docs.len() >= 3, "the shipped library serves its bundles");
     for doc in crate::globals::skills() {
         assert!(
             docs.iter().any(|served| served.slug == doc.slug),

@@ -335,7 +335,7 @@ fn render_workflow_of_an_invalid_graph_fails_reparse() {
 
 const CAMPAIGN: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../companies/marketing_agency/workflows/campaign_pipeline.toml"
+    "/tests/fixtures/workflows/campaign_pipeline.toml"
 ));
 
 #[test]

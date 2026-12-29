@@ -3,7 +3,7 @@ use crate::company::parse_workflow;
 
 const CAMPAIGN: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../companies/marketing_agency/workflows/campaign_pipeline.toml"
+    "/tests/fixtures/workflows/campaign_pipeline.toml"
 ));
 
 /// The shipped campaign pipeline translates into a graph tinyflows accepts,

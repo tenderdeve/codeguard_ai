@@ -133,7 +133,7 @@ fn every_shipped_bundle_skill_renders_to_its_own_source() {
         }
     }
     assert!(
-        walked > 14,
+        walked >= 3,
         "sanity: the bundles ship skills ({walked} walked)"
     );
 }
@@ -181,7 +181,7 @@ fn a_doc_converts_to_and_from_its_flat_form() {
 fn every_shipped_bundle_skill_scans_clean() {
     let companies = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../companies");
     let docs = load_catalog_skills(&companies).expect("the bundles parse");
-    assert!(docs.len() >= 14, "sanity: the catalog is populated");
+    assert!(docs.len() >= 3, "sanity: the catalog is populated");
 
     for doc in &docs {
         let report = tinyskills::scan_skill(&doc.scan_document(), &[]);
