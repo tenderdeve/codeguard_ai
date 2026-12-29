@@ -8,7 +8,7 @@ made for this with a low spend limit, audit only code you trust, and keep the de
 
 ## Run it with Docker
 
-Needs this repository and the desk app checkout side by side (or set `DESK_APP`).
+The first build downloads the public libraries the app is built on, and takes a while.
 
 ```bash
 ./deploy/build.sh

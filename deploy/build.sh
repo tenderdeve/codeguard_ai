@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Builds the desk image. DESK_APP is the desk app checkout; extra arguments go to docker.
+# Builds the desk image. Extra arguments go to docker.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
-exec docker buildx build --load -t codeguard-desk:local -f "$root/deploy/Dockerfile" \
-  --build-context app="${DESK_APP:-$root/../codeguard-desk-app}" "$@" "$root"
+git -C "$root" submodule update --init --recursive --depth 1 --jobs 8
+git -C "$root/app/vendor/openhuman" checkout -q -- crates/openhuman-tinyhumans/src/backend/url.rs
+exec docker buildx build --load -t codeguard-desk:local -f "$root/deploy/Dockerfile" "$@" "$root"

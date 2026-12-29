@@ -1,25 +1,27 @@
 # syntax=docker/dockerfile:1
-# Build with deploy/build.sh: the `app` context is the desk app checkout.
+# Build with deploy/build.sh.
 
 FROM rust:1.98-slim-bookworm AS rust
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      pkg-config ca-certificates curl git g++ make cmake libssl-dev \
+      pkg-config ca-certificates curl git patch g++ make cmake libssl-dev \
       libx11-dev libxi-dev libxtst-dev libxrandr-dev libxcb1-dev libxkbcommon-dev \
     && rm -rf /var/lib/apt/lists/*
 
 FROM rust AS server
 WORKDIR /build
-COPY --from=app Cargo.toml Cargo.lock rust-toolchain.toml ./
-COPY --from=app vendor ./vendor
-COPY --from=app companies ./companies
-COPY --from=app crates/opencompany-core ./crates/opencompany-core
-COPY --from=app crates/opencompany-app/src/acp ./crates/opencompany-app/src/acp
+COPY app/Cargo.toml app/Cargo.lock app/rust-toolchain.toml ./
+COPY app/vendor ./vendor
+COPY app/patches ./patches
+RUN patch -d vendor/openhuman -p1 < patches/openhuman-hosted-off.patch
+COPY app/companies ./companies
+COPY app/crates/codeguard-core ./crates/codeguard-core
+COPY app/crates/codeguard-app/src/acp ./crates/codeguard-app/src/acp
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/target \
     CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_DEBUG=0 \
-    cargo build --release --locked -j 6 -p opencompany-core --bin opencompany --features acp,composio \
-    && install -Ds target/release/opencompany /out/opencompany
+    cargo build --release --locked -j 6 -p codeguard-core --bin codeguard --features acp,composio \
+    && install -Ds target/release/codeguard /out/codeguard
 
 FROM rust AS hive
 WORKDIR /build
@@ -31,9 +33,9 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 FROM node:22-bookworm-slim AS console
 WORKDIR /console
-COPY --from=app frontend/package.json frontend/package-lock.json ./
+COPY app/frontend/package.json app/frontend/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund
-COPY --from=app --exclude=node_modules --exclude=dist frontend ./
+COPY app/frontend ./
 RUN VITE_SENTRY_DSN=off npx vite build && npm run build:pages-sdk
 
 FROM ghcr.io/foundry-rs/foundry:v1.5.1 AS foundry
@@ -46,12 +48,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN --mount=type=cache,target=/root/.npm npm install -g --no-audit --no-fund \
       @anthropic-ai/claude-code@2.1.358 @agentclientprotocol/claude-agent-acp@0.109.0
 COPY --from=foundry /usr/local/bin/forge /usr/local/bin/forge
-COPY --from=server /out/opencompany /usr/local/bin/codeguard-desk
+COPY --from=server /out/codeguard /usr/local/bin/codeguard-desk
 COPY --from=hive /out/hive /usr/local/bin/hive
 
 WORKDIR /app
-COPY --from=app companies ./companies
-COPY --from=app LICENSE NOTICE ./
+COPY app/companies ./companies
+COPY app/LICENSE app/NOTICE ./
 COPY --from=console /console/dist ./console
 COPY backend/mcp_bridge ./mcp_bridge
 RUN python3 -m compileall -q mcp_bridge
