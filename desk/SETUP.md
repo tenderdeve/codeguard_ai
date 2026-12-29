@@ -100,7 +100,7 @@ after `create_proof_of_code_and_test` passes and `verify_finding` rules on it. `
 is 1800 so one lead turn has room for that.
 
 ### Rollback
-`git checkout <known-good commit> -- desk/codeguard_audit`, copy into opencompany,
+`git checkout <known-good commit> -- desk/codeguard_audit`, copy into `app/companies/codeguard_audit`,
 fresh data dir, reseed both MCP secrets. Stop hive: `kill "$(cat ~/Work/hive-serve.pid)"`;
 unregister: `claude mcp remove --scope user hive`.
 
@@ -110,12 +110,12 @@ curl -s -X POST http://127.0.0.1:<host-port>/api/v1/company/chat \
   -H 'Content-Type: application/json' \
   -d '{"text":"<neutral audit prompt, no hints>","chat":"audit","deliverable":"once"}'
 ```
-Host port is random per launch (`lsof -p <opencompany-desktop pid>`); local auth is "none".
+Host port is random per launch (`lsof -p <desk app pid>`); local auth is "none".
 
 ## 5. Clean run hygiene (avoid contamination)
 Between runs, reset so the lead starts fresh:
-- rename `target/dev-web/codeguard_audit/harness/codeguard-audit-desk/*/acp-session.json`
-- archive `target/dev-web/codeguard_audit/companies/codeguard-audit-desk/events.jsonl` (+ `runs.jsonl`)
+- rename `~/Work/codeguard-desk-data/harness/codeguard-audit-desk/*/acp-session.json`
+- archive `~/Work/codeguard-desk-data/companies/codeguard-audit-desk/events.jsonl` (+ `runs.jsonl`)
 Verify the lead transcript shows the new target, 0 refs to prior targets.
 
 ## 6. Precedent corpus (optional; was down in the 2026-10-27 runs)
