@@ -3,6 +3,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { resolveConnectionPage } from "@/views/connection-pages";
 
 import { useHashView } from "@/hooks/use-hash-view";
 import { DEFAULT_VIEW, isNavigationActive, VIEWS, type View } from "@/lib/console-routes";
@@ -252,23 +253,16 @@ describe("resolving an address", () => {
   // a plain visit to Apps are the same two segments. Without the rewrite the
   // bookmark renders the provider grid — a link that looks like it worked,
   // which is the failure `#/settings/connections` above exists to prevent.
-  it("rewrites the retired Credentials tab onto the Composio page", async () => {
-    rewrite = REWRITE_RETIRED;
-    await visit("#/connections/apps?tab=credentials");
-    expect(seen).toEqual(["connections", "composio"]);
-    // And the query goes with it: the tab it named does not exist on the
-    // destination, so leaving it on the bar would hand out a dead address again.
-    expect(window.location.hash).toBe("#/connections/composio");
-  });
 
   // The other side of that branch: Apps' own default tab was never a separate
   // place, so neither address may be moved off the page they have always shown.
   it.each(["#/connections/apps", "#/connections/apps?tab=providers"])(
-    "leaves %s on the Apps page",
+    "sends %s to the first page left",
     async (hash) => {
       rewrite = REWRITE_RETIRED;
       await visit(hash);
-      expect(seen).toEqual(["connections", "apps"]);
+      expect(seen[0]).toBe("connections");
+      expect(resolveConnectionPage(seen[1])).toBe("mcp");
     },
   );
 

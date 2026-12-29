@@ -70,15 +70,18 @@ describe("the Connections section", () => {
     }
   });
 
-  it("leads with Apps, so the section is never an empty frame", () => {
-    expect(DEFAULT_CONNECTION_PAGE).toBe("apps");
-    expect(resolveConnectionPage(null)).toBe("apps");
-    expect(resolveConnectionPage("not-a-page")).toBe("apps");
+  it("leads with MCP Servers, so the section is never an empty frame", () => {
+    expect(DEFAULT_CONNECTION_PAGE).toBe("mcp");
+    expect(resolveConnectionPage(null)).toBe("mcp");
+    expect(resolveConnectionPage("not-a-page")).toBe("mcp");
     expect(resolveConnectionPage("mcp")).toBe("mcp");
   });
 
   it("distinguishes its page ids from unknown sub-hashes", () => {
-    expect(isConnectionPage("apps")).toBe(true);
+    expect(isConnectionPage("skills")).toBe(true);
+    for (const hosted of ["apps", "api-key", "composio", "search"]) {
+      expect(isConnectionPage(hosted), hosted).toBe(false);
+    }
     expect(isConnectionPage("oauth")).toBe(false);
     expect(isConnectionPage(null)).toBe(false);
   });
@@ -116,8 +119,8 @@ describe("the Connections section", () => {
     // Apps rename had: a rename that reaches the rail and not the page leaves an
     // operator clicking "LLM" and landing on a page headed "Inference".
     const label = (id: string) => CONNECTION_PAGES.find((p) => p.id === id)?.label;
-    expect(label("inference")).toBe("LLM");
-    expect(read("views/InferenceView.tsx")).toContain('title="LLM"');
+    expect(label("inference")).toBe("Local agents");
+    expect(read("views/InferenceView.tsx")).toContain('title="Local agents"');
     expect(read("views/InferenceView.tsx")).not.toContain('title="Inference"');
     expect(label("api-key")).toBe("Account");
     expect(read("views/connections/ApiKeyView.tsx")).toContain('title="Account"');
@@ -134,26 +137,21 @@ describe("the Connections section", () => {
     // longer find. `group` is typed against the page table, so the reverse —
     // a group label over no pages — is the one this has to catch at runtime.
     const filed = CONNECTION_PAGE_GROUPS.flatMap((group) => connectionPagesIn(group.id));
-    expect(filed.map((page) => page.id).sort()).toEqual(
-      CONNECTION_PAGES.map((page) => page.id).sort(),
-    );
-    expect(filed).toHaveLength(CONNECTION_PAGES.length);
+    expect(filed.map((page) => page.id).sort()).toEqual(["hosting", "inference", "mcp", "skills"]);
     for (const group of CONNECTION_PAGE_GROUPS) {
       expect(connectionPagesIn(group.id).length, group.id).toBeGreaterThan(0);
     }
   });
 
-  it("draws the groups in order, with Account at the head of the keys", () => {
+  it("draws the groups in order, with only the local pages", () => {
     expect(
       CONNECTION_PAGE_GROUPS.map((group) => [
         group.label,
         connectionPagesIn(group.id).map((page) => page.label),
       ]),
     ).toEqual([
-      ["Integrations", ["Apps", "MCP Servers", "Skills"]],
-      // Account first: it is the account the rest of this group is billed to,
-      // so the key that pays comes before the keys it pays for.
-      ["API Keys", ["Account", "LLM", "Composio", "Search"]],
+      ["Integrations", ["MCP Servers", "Skills"]],
+      ["Agents", ["Local agents"]],
       ["Others", ["Hosting"]],
     ]);
   });
@@ -165,20 +163,7 @@ describe("the Connections section", () => {
     // has to be held rather than the page table's first entry alone.
     expect(CONNECTION_PAGE_GROUPS[0].label).toBe("Integrations");
     expect(connectionPagesIn(CONNECTION_PAGE_GROUPS[0].id)[0].id).toBe(DEFAULT_CONNECTION_PAGE);
-    expect(DEFAULT_CONNECTION_PAGE).toBe("apps");
-  });
-
-  it("gives Composio an address of its own rather than a tab of the Apps page", () => {
-    // The draft of #2259 gave the rail a second row on `#/connections/apps`
-    // pointing at its Credentials tab, which made the rail resolve on
-    // `(page, tab)` — a mechanic nothing else in the console had. A page id is
-    // the plainer answer, and `connectionsHref` types it like every other.
-    expect(isConnectionPage("composio")).toBe(true);
-    expect(connectionsHref("composio")).toBe("#/connections/composio");
-    expect(resolveConnectionPage("composio")).toBe("composio");
-    // And the Apps page has no tab strip left to point at.
-    expect(read("views/OAuthView.tsx")).not.toContain("APP_TABS");
-    expect(read("views/OAuthView.tsx")).not.toContain("<PageTabs");
+    expect(DEFAULT_CONNECTION_PAGE).toBe("mcp");
   });
 
   it("draws no rail of its own, whichever surface the sub-navigation is on", () => {
@@ -205,20 +190,14 @@ describe("the Connections section", () => {
       [
         "Integrations",
         [
-          ["Apps", "apps"],
           ["MCP Servers", "mcp"],
           ["Skills", "skills"],
         ],
       ],
       [
-        "API Keys",
+        "Agents",
         [
-          ["Account", "api-key"],
-          ["LLM", "inference"],
-          // A page, not a tab of Apps: one row, one address, like every other
-          // row on this rail.
-          ["Composio", "composio"],
-          ["Search", "search"],
+          ["Local agents", "inference"],
         ],
       ],
       ["Others", [["Hosting", "hosting"]]],

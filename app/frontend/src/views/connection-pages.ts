@@ -104,9 +104,9 @@ export const CONNECTION_PAGES = [
     // is linked from the chat pane's "cannot reach a model" banner and from
     // workflow run rows, and a relabel is not a reason to break either.
     id: "inference",
-    label: "LLM",
+    label: "Local agents",
     icon: BrainCircuit,
-    hint: "The model agents think with",
+    hint: "Claude Code and Codex on this computer",
     group: "keys",
   },
   {
@@ -161,11 +161,14 @@ export const CONNECTION_PAGES = [
 
 export type ConnectionPage = (typeof CONNECTION_PAGES)[number]["id"];
 
-export const DEFAULT_CONNECTION_PAGE: ConnectionPage = "apps";
+export const DEFAULT_CONNECTION_PAGE: ConnectionPage = "mcp";
+
+/** Pages that need a hosted account. Codeguard runs local agents only. */
+const HIDDEN_PAGES: ReadonlySet<string> = new Set(["apps", "api-key", "composio", "search"]);
 
 /** Whether a hash segment names a real sub-page. */
 export function isConnectionPage(sub: string | null): sub is ConnectionPage {
-  return CONNECTION_PAGES.some((page) => page.id === sub);
+  return CONNECTION_PAGES.some((page) => page.id === sub && !HIDDEN_PAGES.has(page.id));
 }
 
 /** The sub-page a hash segment resolves to, defaulting to Apps. */
@@ -214,7 +217,7 @@ export function connectionsHref(page: ConnectionPage): string {
  */
 export const CONNECTION_PAGE_GROUPS = [
   { id: "integrations", label: "Integrations" },
-  { id: "keys", label: "API Keys" },
+  { id: "keys", label: "Agents" },
   { id: "others", label: "Others" },
 ] as const satisfies readonly {
   id: (typeof CONNECTION_PAGES)[number]["group"];
@@ -227,5 +230,5 @@ export type ConnectionPageGroup = (typeof CONNECTION_PAGE_GROUPS)[number]["id"];
 export function connectionPagesIn(
   group: ConnectionPageGroup,
 ): readonly (typeof CONNECTION_PAGES)[number][] {
-  return CONNECTION_PAGES.filter((page) => page.group === group);
+  return CONNECTION_PAGES.filter((page) => page.group === group && !HIDDEN_PAGES.has(page.id));
 }

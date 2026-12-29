@@ -1,12 +1,8 @@
 import type { OpenCompanyClient } from "@/api/client";
 import { resolveConnectionPage } from "@/views/connection-pages";
-import { ApiKeyView } from "@/views/connections/ApiKeyView";
-import { ComposioView } from "@/views/connections/ComposioView";
 import { HostingView } from "@/views/HostingView";
 import { InferenceView } from "@/views/InferenceView";
 import { McpServersView } from "@/views/McpServersView";
-import { OAuthView } from "@/views/OAuthView";
-import { SearchView } from "@/views/SearchView";
 import { SkillsView } from "@/views/SkillsView";
 
 interface Props {
@@ -73,21 +69,6 @@ export function ConnectionsSection({ client, company, sub }: Props) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      {/* Remounted per company, the same rule `SkillsView`/`HostingView` below
-          apply: React otherwise preserves `status`, `billing` and `canManage`
-          from the previous company until the new requests resolve, so the
-          page can briefly show the previous company's balance, account links
-          and credential controls under the new company's name. */}
-      {page === "api-key" && (
-        <ApiKeyView key={company ?? "self"} client={client} company={company} />
-      )}
-      {page === "apps" && <OAuthView client={client} company={company} />}
-      {/* Remounted per company for the reason every credential page on this
-          rail is: a key typed for one company must never ride into another
-          company's Save. */}
-      {page === "composio" && (
-        <ComposioView key={company ?? "self"} client={client} company={company} />
-      )}
       {page === "mcp" && <McpServersView client={client} company={company} />}
       {/* Remounted per company, the same rule every other view on this rail
           follows. Without it this hook stays mounted across a switch, so a
@@ -107,9 +88,6 @@ export function ConnectionsSection({ client, company, sub }: Props) {
           ride into another company's Save. */}
       {page === "hosting" && (
         <HostingView key={company ?? "self"} client={client} company={company} />
-      )}
-      {page === "search" && (
-        <SearchView key={company ?? "self"} client={client} company={company} />
       )}
     </div>
   );

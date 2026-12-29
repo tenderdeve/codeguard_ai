@@ -113,13 +113,9 @@ describe("which sections get a rail", () => {
     // row per address exactly as it was before it had groups.
     render("connections", "mcp");
     expect(railRows()).toEqual([
-      "Apps",
       "MCP Servers",
       "Skills",
-      "Account",
-      "LLM",
-      "Composio",
-      "Search",
+      "Local agents",
       "Hosting",
     ]);
   });
@@ -137,9 +133,9 @@ describe("which sections get a rail", () => {
     const captions = [...nav.querySelectorAll("div")]
       .filter((el) => el.className.includes("uppercase"))
       .map((el) => (el.textContent ?? "").trim());
-    expect(captions).toEqual(["Integrations", "API Keys", "Others"]);
-    // Eight rows, three captions, and not one caption among the pressables.
-    expect(nav.querySelectorAll("button")).toHaveLength(8);
+    expect(captions).toEqual(["Integrations", "Agents", "Others"]);
+    // Four rows, three captions, and not one caption among the pressables.
+    expect(nav.querySelectorAll("button")).toHaveLength(4);
     for (const caption of captions) expect(railRows()).not.toContain(caption);
   });
 
@@ -227,13 +223,13 @@ describe("never two rails at once", () => {
     const chips = container.querySelector(".lg\\:hidden")!;
     expect(chips.textContent).toContain("Balance, budget and spend from the ledger");
 
-    // And the same one level up: `#/connections/not-a-page` renders Apps.
+    // And the same one level up: `#/connections/not-a-page` renders MCP Servers.
     render("connections", "not-a-page");
     expect(
       [...container.querySelectorAll('nav [aria-current="page"]')].map((el) =>
         (el.textContent ?? "").trim(),
       ),
-    ).toEqual(["Apps"]);
+    ).toEqual(["MCP Servers"]);
   });
 
   it("marks exactly one row current, and it is the leaf", () => {
@@ -452,26 +448,26 @@ describe("one address lights one row, across groups", () => {
     // `inference` row, so its first row would claim the unknown-segment
     // fallback and light Apps beside LLM.
     for (const [sub, label] of [
-      [null, "Apps"],
-      ["apps", "Apps"],
+      [null, "MCP Servers"],
+      ["apps", "MCP Servers"],
       ["mcp", "MCP Servers"],
       ["skills", "Skills"],
-      ["api-key", "Account"],
-      ["inference", "LLM"],
-      ["composio", "Composio"],
-      ["search", "Search"],
+      ["api-key", "MCP Servers"],
+      ["inference", "Local agents"],
+      ["composio", "MCP Servers"],
+      ["search", "MCP Servers"],
       ["hosting", "Hosting"],
-      ["not-a-page", "Apps"],
+      ["not-a-page", "MCP Servers"],
     ] as const) {
       expect(lit(sub), String(sub)).toEqual([label]);
     }
   });
 
-  it("keeps Apps the row a bare `#/connections` lands on", () => {
+  it("keeps MCP Servers the row a bare `#/connections` lands on", () => {
     // `DEFAULT_CONNECTION_PAGE` and the first rail row have to agree, or every
     // existing bookmark to the section quietly lands somewhere else.
     expect(connections.children![0].children![0].sub).toBe(DEFAULT_CONNECTION_PAGE);
-    expect(connections.children![0].children![0].label).toBe("Apps");
+    expect(connections.children![0].children![0].label).toBe("MCP Servers");
   });
 
   it("marks exactly one of them current on screen, rail and chips alike", () => {
@@ -480,11 +476,11 @@ describe("one address lights one row, across groups", () => {
         (el.textContent ?? "").trim(),
       );
 
-    renderAt("#/connections/apps", "connections", "apps");
-    expect(current()).toEqual(["Apps"]);
+    renderAt("#/connections/mcp", "connections", "mcp");
+    expect(current()).toEqual(["MCP Servers"]);
 
-    renderAt("#/connections/composio", "connections", "composio");
-    expect(current()).toEqual(["Composio"]);
+    renderAt("#/connections/skills", "connections", "skills");
+    expect(current()).toEqual(["Skills"]);
     // And below `lg`, where a filled chip is the only thing saying where you
     // are: one chip, not two, exactly as `#/finances/wallet` gets one.
     const chips = container.querySelector(".lg\\:hidden")!;
@@ -492,7 +488,7 @@ describe("one address lights one row, across groups", () => {
       [...chips.querySelectorAll("button")]
         .filter((b) => b.className.includes("bg-rail-selected"))
         .map((b) => b.textContent?.trim()),
-    ).toEqual(["Composio"]);
+    ).toEqual(["Skills"]);
   });
 
   it("navigates by (view, sub) like every other row, with no query in sight", () => {
@@ -503,9 +499,9 @@ describe("one address lights one row, across groups", () => {
     renderAt("#/connections/apps", "connections", "apps", onNavigate);
     act(() => {
       [...container.querySelectorAll<HTMLButtonElement>("nav button")]
-        .find((el) => el.textContent?.trim() === "Composio")!
+        .find((el) => el.textContent?.trim() === "Skills")!
         .click();
     });
-    expect(onNavigate).toHaveBeenCalledWith("connections", "composio");
+    expect(onNavigate).toHaveBeenCalledWith("connections", "skills");
   });
 });
