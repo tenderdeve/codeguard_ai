@@ -11,7 +11,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   NAV_SECTIONS,
   SidebarNavigation,
-  SidebarSectionTabs,
+  PRIMARY_NAV,
+  SidebarPrimaryNav,
   childActive,
   childAnchor,
   sectionOwning,
@@ -34,7 +35,7 @@ import type { View } from "@/lib/console-routes";
 let container: HTMLDivElement;
 let root: Root;
 
-function render(view: View) {
+function render(view: View, onNavigate: (view: View, sub?: string) => void = () => {}) {
   act(() =>
     root.render(
       createElement(
@@ -45,7 +46,7 @@ function render(view: View) {
         // The column (now only the conversation list's slot) and the foot's
         // section tabs, which are what Company and Connections became.
         createElement(SidebarNavigation),
-        createElement(SidebarSectionTabs, { view, onNavigate: () => {} }),
+        createElement(SidebarPrimaryNav, { view, onNavigate }),
       ),
     ),
   );
@@ -60,7 +61,7 @@ function tabs(): HTMLButtonElement[] {
 function litTabs(): string[] {
   return tabs()
     .filter((el) => el.getAttribute("aria-current") === "page")
-    .map((el) => el.getAttribute("aria-label") ?? "");
+    .map((el) => (el.textContent ?? "").trim());
 }
 
 beforeEach(() => {
@@ -293,25 +294,69 @@ describe("the rendered sidebar", () => {
     expect(slot.className).toContain("py-2");
   });
 
-  it("draws one tab per section, Company then Connections", () => {
+  it("draws one labelled row per destination, Audits first", () => {
     render("chat");
-    expect(tabs().map((el) => el.getAttribute("aria-label"))).toEqual(["Company", "Connections"]);
-    expect(tabs().map((el) => el.dataset.tour)).toEqual(["nav-company", "nav-connections"]);
+    expect(tabs().map((el) => (el.textContent ?? "").trim())).toEqual([
+      "Audits",
+      "Chat",
+      "Agents",
+      "Work",
+      "Workspace",
+      "Brain",
+      "Automations",
+      "Finance",
+      "Connections",
+    ]);
+    expect(PRIMARY_NAV.map((row) => row.label)).toEqual(
+      tabs().map((el) => (el.textContent ?? "").trim()),
+    );
   });
 
-  it("marks the section an address is in, and only that", () => {
-    render("workspace");
-    expect(litTabs()).toEqual(["Company"]);
-    render("connections");
-    expect(litTabs()).toEqual(["Connections"]);
+  it("keeps the anchors the guided tour points at", () => {
+    render("audits");
+    const anchors = tabs().map((el) => el.dataset.tour);
+    for (const anchor of ["nav-company", "nav-workflows", "nav-connections"]) {
+      expect(anchors).toContain(anchor);
+    }
+    expect(
+      container.querySelector('[data-tour="nav-company"]')?.textContent?.trim(),
+    ).toBe("Agents");
+    expect(
+      container.querySelector('[data-tour="nav-workflows"]')?.textContent?.trim(),
+    ).toBe("Automations");
   });
 
-  it("lights Company, and nothing on Room, for the Automations address", () => {
-    render("workflows");
-    expect(litTabs()).toEqual(["Company"]);
-    // And on the Room route no tab is lit: the list is not a section.
-    render("chat");
-    expect(litTabs()).toEqual([]);
+  it("marks the row an address is on, and only that", () => {
+    for (const [view, label] of [
+      ["audits", "Audits"],
+      ["chat", "Chat"],
+      ["company", "Agents"],
+      ["team", "Agents"],
+      ["ledgers", "Work"],
+      ["tasks", "Work"],
+      ["workspace", "Workspace"],
+      ["brain", "Brain"],
+      ["workflows", "Automations"],
+      ["finances", "Finance"],
+      ["connections", "Connections"],
+    ] as [View, string][]) {
+      render(view);
+      expect(litTabs(), view).toEqual([label]);
+    }
+  });
+
+  it("lights no row for a page reached from the foot of the sidebar", () => {
+    for (const view of ["settings", "notifications", "approvals"] as View[]) {
+      render(view);
+      expect(litTabs(), view).toEqual([]);
+    }
+  });
+
+  it("navigates to the row's own view when pressed", () => {
+    const seen: View[] = [];
+    render("audits", (view) => seen.push(view));
+    act(() => container.querySelector<HTMLButtonElement>('[data-tour="nav-ledgers"]')!.click());
+    expect(seen).toEqual(["ledgers"]);
   });
 
   it("renders one node per tour anchor, whichever section is open", () => {

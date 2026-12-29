@@ -20,6 +20,7 @@ import {
   type NotificationDto,
   type TeamMemberDto,
   type Verdict,
+  isDetachedChat,
 } from "@/api/types";
 import {
   Sidebar,
@@ -50,7 +51,8 @@ import {
   storeSidebarWidth,
 } from "@/lib/sidebar-width";
 import { SectionContentRail } from "@/components/section-rail";
-import { SidebarNavigation, SidebarSectionTabs } from "@/components/sidebar-navigation";
+import { SidebarNavigation, SidebarPrimaryNav } from "@/components/sidebar-navigation";
+import { TentMark } from "@/components/tent-mark";
 import { RoomRailSlotProvider } from "@/components/room-rail";
 import { SetupController } from "@/setup/SetupController";
 import {
@@ -76,6 +78,7 @@ import {
   mergeOpenTurns,
   openTurnsFromRuns,
   PendingSyncPosts,
+  turnStateKey,
 } from "@/lib/live-reply";
 import {
   type AgentReplyEvent,
@@ -102,6 +105,7 @@ import {
   coordinationObservations,
   EMPTY_TURN_LEDGER,
   reduceTurnBracket,
+  workingAgents,
 } from "@/lib/coordination";
 import { useLedgerNav } from "@/hooks/use-ledger-nav";
 import {
@@ -139,6 +143,7 @@ import {
   GENERAL_CHANNEL_ID,
   makeMessage,
   mergeHistoryInOrder,
+  reconcileIds,
 } from "@/lib/chat";
 import { CONNECTION_PROVIDERS } from "@/lib/connections";
 import { defaultDesks, type Desk } from "@/lib/desks";
@@ -159,6 +164,8 @@ import { CompanyView } from "@/views/company/CompanyView";
 import { ManageListsView } from "@/views/company/ManageListsView";
 import { readLastChannel } from "@/lib/last-channel";
 import { RoomView } from "@/views/RoomView";
+import { AuditsView, type DeskMessage } from "@/views/audits/AuditsView";
+import { turnFailureAction } from "@/lib/turn-failure";
 import { receiptAgentAfter, shouldClearReceipt } from "@/views/room/ChatLiveReceipt";
 import {
   buildChannels,
@@ -223,6 +230,8 @@ const FinanceSection = lazy(() =>
 
 /** `SidebarProvider`'s `onOpenChange` while the column is held open. */
 const NO_OP = () => {};
+
+const AUDIT_CHAT = "audit";
 
 /**
  * The `h1` a cold visit to `#/finances/<sub>` announces before the chunk lands.
@@ -3358,6 +3367,61 @@ export function AppShell({
   // its first child; that provider renders no DOM of its own, and `SetupDialog`
   // portals its content, so mounting it alongside `RouteLoading` costs nothing
   // visually.
+  const sendToAuditDesk = useCallback(
+    async (text: string) => {
+      const channel = channelForThread(chatChannelByThreadRef.current, AUDIT_CHAT) ?? AUDIT_CHAT;
+      const local = makeMessage("you", text);
+      setTranscripts((t) => ({ ...t, [channel]: [...(t[channel] ?? []), local] }));
+      const key = turnStateKey(AUDIT_CHAT);
+      const gen = onSendStart(key);
+      try {
+        const answer = await client.chat(text, company, AUDIT_CHAT, null, undefined, true);
+        if (answer.messageId) {
+          setTranscripts((t) => ({
+            ...t,
+            [channel]: reconcileIds(t[channel] ?? [], local.id, answer.messageId!),
+          }));
+        }
+        if (isDetachedChat(answer)) onSendDetached(key, answer.turnId, gen, AUDIT_CHAT);
+        else onSendEnd(key, gen, answer.responses.map((r) => r.text));
+      } catch (err) {
+        onSendFailed(key, gen);
+        setTranscripts((t) => ({
+          ...t,
+          [channel]: (t[channel] ?? []).filter((m) => m.id !== local.id),
+        }));
+        throw err;
+      }
+    },
+    [client, company, onSendStart, onSendDetached, onSendEnd, onSendFailed, setTranscripts],
+  );
+  const auditChannel = channelForThread(chatChannelByThread, AUDIT_CHAT) ?? AUDIT_CHAT;
+  const auditTranscript = transcripts[auditChannel];
+  const auditDeskMessages = useMemo<DeskMessage[]>(
+    () =>
+      (auditTranscript ?? [])
+        .filter((m) => m.from !== "system" && m.text.trim() !== "")
+        .slice(-6)
+        .map((m) => ({
+          id: m.id,
+          who: (m.channel && agentNames[m.channel]) || m.channel || "The desk",
+          text: m.text,
+          at: m.at,
+          mine: m.from === "you",
+        })),
+    [auditTranscript, agentNames],
+  );
+  const auditDeskProblem = useMemo(() => {
+    const last = [...(auditTranscript ?? [])].reverse().find((m) => m.from === "company");
+    const failure = last?.turnFailure;
+    if (!failure) return null;
+    return { message: failure.message, action: turnFailureAction(failure) ?? undefined };
+  }, [auditTranscript]);
+  const auditDeskWorking = useMemo(
+    () => workingAgents(turnLedger).map((id) => agentNames[id] ?? id),
+    [turnLedger, agentNames],
+  );
+
   const setupController = (
     <SetupController
       client={client}
@@ -3467,6 +3531,7 @@ export function AppShell({
             `ChannelRail`'s own caption row (`sidebar-title-row.tsx`). Renders
             nothing off macOS desktop or with the native title bar in force;
             see `usesOverlayTitleBar()`. */}
+        <div className="dark flex h-full min-h-0 flex-col bg-background text-foreground">
         <SidebarTitleRow
           onStartChannelConversation={() => setTitleChannelPickOpen(true)}
           onComposeMessage={() => setTitleComposeOpen(true)}
@@ -3474,6 +3539,14 @@ export function AppShell({
           onAddAgent={() => setTitleAddOpen(true)}
         />
         <nav aria-label="Main navigation" className="flex min-h-0 flex-1 flex-col">
+          <a
+            href="#/audits"
+            className="flex shrink-0 items-center gap-2.5 px-4 pt-4 pb-3 text-lg font-bold tracking-tight focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          >
+            <TentMark tone="brand" className="h-6 w-[1.35rem]" />
+            Codeguard
+          </a>
+          <SidebarPrimaryNav view={view} onNavigate={setView} />
           <SidebarContent data-tour="sidebar" className="min-h-0 flex-1 pt-0">
           <SidebarNavigation />
         </SidebarContent>
@@ -3494,7 +3567,6 @@ export function AppShell({
           tabs={
             <>
               <TitleBarSearch client={client} company={company} />
-              <SidebarSectionTabs view={view} onNavigate={setView} />
               <NotificationsButton
                 pending={pending}
                 active={view === "notifications" || view === "approvals"}
@@ -3513,6 +3585,7 @@ export function AppShell({
             />
           }
         />
+        </div>
         <SidebarResizeHandle
           width={sidebarWidth}
           min={MIN_SIDEBAR_WIDTH}
@@ -3593,6 +3666,19 @@ export function AppShell({
               rewritten onto Room and the roster (`console-route-rewrites.ts`).
               `#/setup` drew the graph behind its dialog; it draws an empty,
               named page there now (`SetupRouteView`). */}
+          {view === "audits" && (
+            <AuditsView
+              client={client}
+              company={company}
+              sub={sub}
+              onNavigate={(auditId) => navigate("audits", auditId)}
+              onOpenChat={() => navigate("chat", AUDIT_CHAT)}
+              onSend={sendToAuditDesk}
+              messages={auditDeskMessages}
+              working={auditDeskWorking}
+              agentsProblem={auditDeskProblem}
+            />
+          )}
           {view === "setup" && <SetupRouteView />}
           {view === "company" && (
             <CompanyView

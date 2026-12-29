@@ -3,14 +3,15 @@ import {
   Brain,
   FolderClosed,
   type LucideIcon,
+  MessagesSquare,
   Network,
   Plug,
+  ShieldCheck,
   Wallet,
   Workflow,
 } from "lucide-react";
 
 import { SidebarGroup, useSidebar } from "@/components/ui/sidebar";
-import { TITLE_BAR_ICON_BUTTON } from "@/components/window-title-bar";
 import { useRoomRailSlot } from "@/components/room-rail";
 import { isNavigationActive, type View } from "@/lib/console-routes";
 import { CONNECTION_PAGE_GROUPS, connectionPagesIn } from "@/views/connection-pages";
@@ -480,9 +481,6 @@ export function childAnchor(section: NavSection, child: NavChild): string | unde
  * child rows that used to be hidden here at 3rem are content-rail rows now.
  */
 export function SidebarNavigation() {
-  // No props any more. The section rows that navigated from here are the
-  // foot's icon tabs (`SidebarSectionTabs`), so this column draws only the
-  // conversation list's mount point.
   const { setElement } = useRoomRailSlot();
 
   return (
@@ -539,27 +537,30 @@ export function SidebarNavigation() {
           className="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto px-2 py-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_bottom,transparent,black_10px,black_calc(100%-10px),transparent)]"
         />
       </SidebarGroup>
-
-      {/* The two section rows (Company, Connections) that were fixed here
-          are icon tabs on the floating sidebar's foot now — see
-          `SidebarSectionTabs` below and `sidebar-shell.tsx`. */}
     </>
   );
 }
 
-/**
- * The sections as icon tabs: Company and Connections, the first two of the
- * floating sidebar's foot (`sidebar-shell.tsx`), beside Overview,
- * Notifications and Settings.
- *
- * They were two labelled rows pinned under the conversation list. The foot
- * carries every destination an operator reaches from anywhere as one strip of
- * glyphs, and these two are exactly that — so they read as tabs alongside the
- * other three rather than as a second list in a second style. Same table, same
- * active rule (`sectionOwning`) and the same `data-tour` anchors as the rows,
- * so the guided tour and the specs that find `nav-company` still do.
- */
-export function SidebarSectionTabs({
+export interface PrimaryNavRow {
+  view: View;
+  label: string;
+  icon: LucideIcon;
+  anchor: string;
+}
+
+export const PRIMARY_NAV: PrimaryNavRow[] = [
+  { view: "audits", label: "Audits", icon: ShieldCheck, anchor: "nav-audits" },
+  { view: "chat", label: "Chat", icon: MessagesSquare, anchor: "nav-chat" },
+  { view: "company", label: "Agents", icon: Network, anchor: "nav-company" },
+  { view: "ledgers", label: "Work", icon: BookText, anchor: "nav-ledgers" },
+  { view: "workspace", label: "Workspace", icon: FolderClosed, anchor: "nav-workspace" },
+  { view: "brain", label: "Brain", icon: Brain, anchor: "nav-brain" },
+  { view: "workflows", label: "Automations", icon: Workflow, anchor: "nav-workflows" },
+  { view: "finances", label: "Finance", icon: Wallet, anchor: "nav-finances" },
+  { view: "connections", label: "Connections", icon: Plug, anchor: "nav-connections" },
+];
+
+export function SidebarPrimaryNav({
   view,
   onNavigate,
 }: {
@@ -567,26 +568,34 @@ export function SidebarSectionTabs({
   onNavigate: (view: View, sub?: string) => void;
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
-  const active = sectionOwning(view);
   return (
-    <>
-      {NAV_SECTIONS.map((section) => (
-        <button
-          key={section.view}
-          type="button"
-          data-tour={`nav-${section.view}`}
-          aria-current={section === active ? "page" : undefined}
-          aria-label={section.label}
-          title={section.label}
-          onClick={() => {
-            onNavigate(section.view, section.sub);
-            if (isMobile) setOpenMobile(false);
-          }}
-          className={TITLE_BAR_ICON_BUTTON}
-        >
-          <section.icon aria-hidden="true" className="size-4" />
-        </button>
-      ))}
-    </>
+    <ul data-testid="sidebar-primary-nav" className="flex shrink-0 flex-col gap-0.5 border-b px-2 pb-2">
+      {PRIMARY_NAV.map((row) => {
+        const current = isNavigationActive(row.view, view);
+        return (
+          <li key={row.view}>
+            <button
+              type="button"
+              data-tour={row.anchor}
+              aria-current={current ? "page" : undefined}
+              onClick={() => {
+                onNavigate(row.view);
+                if (isMobile) setOpenMobile(false);
+              }}
+              className={cn(
+                "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm font-medium transition-colors",
+                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none",
+                current
+                  ? "bg-rail-selected text-rail-selected-foreground"
+                  : "text-ink-secondary hover:bg-rail-hover hover:text-foreground",
+              )}
+            >
+              <row.icon aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">{row.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

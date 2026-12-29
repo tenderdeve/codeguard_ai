@@ -86,24 +86,18 @@ afterEach(() => {
 });
 
 describe("which sections get a rail", () => {
-  it("draws one for Company, with its pages whole and in order", () => {
-    // Finance is a caption group rather than a row: its heading is a `<div>`
-    // (not a button, so it is not in this list) and its three pages are always
-    // listed under it. Brain went the other way — it was a three-row group and
-    // is one row again, because its Overview / Upload / Settings are tabs in
-    // the page's own header now.
-    render("company");
-    expect(railRows()).toEqual([
-      "Agents",
-      "Work",
-      "Workspace",
-      "Brain",
-      "Automations",
-      "Overview",
-      "Invoicing",
-      "Wallet",
-    ]);
-    expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("Company");
+  it("draws none for the pages the sidebar already lists by name", () => {
+    for (const view of ["company", "ledgers", "workspace", "brain", "workflows"] as View[]) {
+      render(view);
+      expect(container.querySelector("nav"), view).toBeNull();
+      expect(container.querySelector("[data-testid='page']"), view).not.toBeNull();
+    }
+  });
+
+  it("draws one for Finance, with its pages whole and in order", () => {
+    render("finances");
+    expect(railRows()).toEqual(["Overview", "Invoicing", "Wallet"]);
+    expect(container.querySelector("nav")?.getAttribute("aria-label")).toBe("Finance");
   });
 
   it("draws one for Connections, with every page that section holds", () => {
@@ -131,7 +125,7 @@ describe("which sections get a rail", () => {
     render("connections", "mcp");
     const nav = container.querySelector("nav")!;
     const captions = [...nav.querySelectorAll("div")]
-      .filter((el) => el.className.includes("uppercase"))
+      .filter((el) => el.hasAttribute("data-rail-caption"))
       .map((el) => (el.textContent ?? "").trim());
     expect(captions).toEqual(["Integrations", "Agents", "Others"]);
     // Four rows, three captions, and not one caption among the pressables.
@@ -139,25 +133,12 @@ describe("which sections get a rail", () => {
     for (const caption of captions) expect(railRows()).not.toContain(caption);
   });
 
-  it("draws none for Room, and Company's rail for Automations", () => {
-    // Room is not a section: its sub-navigation is the conversation list, which
-    // is pinned in the sidebar, so a rail here would be 240px charged for
-    // nothing. Automations is a row on Company's rail, so `#/workflows` draws it
-    // with Automations the current page.
-    render("chat");
-    expect(container.querySelector("nav")).toBeNull();
-    expect(container.querySelector("[data-testid='page']")).not.toBeNull();
-
-    render("workflows");
-    expect(container.querySelector("nav[aria-label='Company']")).not.toBeNull();
-    expect(container.querySelector("[data-testid='page']")).not.toBeNull();
-    // Whatever the rail marks as the current page is Automations — the chip
-    // strip and the column both say the same row.
-    const current = [...container.querySelectorAll('nav [aria-current="page"]')].map((el) =>
-      el.textContent?.trim(),
-    );
-    expect(current.length).toBeGreaterThan(0);
-    expect(new Set(current)).toEqual(new Set(["Automations"]));
+  it("draws none for Room or for Automations", () => {
+    for (const view of ["chat", "workflows", "audits"] as View[]) {
+      render(view);
+      expect(container.querySelector("nav"), view).toBeNull();
+      expect(container.querySelector("[data-testid='page']"), view).not.toBeNull();
+    }
   });
 
   it("draws none for an address filed under no section", () => {
@@ -179,36 +160,18 @@ describe("which sections get a rail", () => {
 });
 
 describe("never two rails at once", () => {
-  it("keeps Finance's pages on Company's rail rather than giving them a second", () => {
-    // The Finance decision, asserted as the property it is for rather than as a
-    // layout preference: sidebar + 240 + 240 + content is the 768–1023px band
-    // of issue #1383 reproduced at every width. One rail per section, always.
+  it("gives Finance one rail of its own pages and no second", () => {
     render("finances", "wallet");
     expect(container.querySelectorAll("nav")).toHaveLength(1);
-    expect(railRows()).toEqual([
-      "Agents",
-      "Work",
-      "Workspace",
-      "Brain",
-      "Automations",
-      "Overview",
-      "Invoicing",
-      "Wallet",
-    ]);
+    expect(railRows()).toEqual(["Overview", "Invoicing", "Wallet"]);
   });
 
-  it("lists a caption group's pages whether or not one of them is open", () => {
-    // The inverse of what this asserted. Finance was a collapsible row whose
-    // pages appeared only while it was the open one; it is a caption group now,
-    // and a heading that hides what it heads is not a heading — so its three
-    // pages stand on Company's rail at all times, exactly as the Settings
-    // rail's groups do.
-    render("company");
+  it("lists Finance's pages only while Finance is open", () => {
+    render("finances");
     expect(railRows()).toContain("Wallet");
     render("brain");
-    expect(railRows()).toContain("Wallet");
-    // Still one rail, which is the property the Finance decision was about.
-    expect(container.querySelectorAll("nav")).toHaveLength(1);
+    expect(railRows()).not.toContain("Wallet");
+    expect(container.querySelectorAll("nav")).toHaveLength(0);
   });
 
   it("marks the resolved page for a segment that names none of them", () => {
@@ -263,18 +226,13 @@ describe("never two rails at once", () => {
 
 describe("one line per row, with the gloss on hover", () => {
   it("prints the label alone and hangs the hint off `title` (issue #2131)", () => {
-    // The rail matches what PR #2133 did to Settings, because the two sit side
-    // by side: a second line under every label wrapped at `w-60` and turned a
-    // five-row rail into fifteen lines of prose. The hint is kept as data — it
-    // is the row's `title` here and the line under the active chip below `lg` —
-    // so this asserts where it is shown, not that it went away.
-    render("company");
-    const agents = container.querySelector<HTMLButtonElement>("nav button")!;
-    expect(agents.textContent?.trim()).toBe("Agents");
-    expect(agents.getAttribute("title")).toBe("Who is in this company");
-    expect(agents.className).toContain("items-center");
-    expect(agents.className).not.toContain("items-start");
-    expect(agents.querySelector("svg")?.getAttribute("class")).not.toContain("mt-0.5");
+    render("finances");
+    const first = container.querySelector<HTMLButtonElement>("nav button")!;
+    expect(first.textContent?.trim()).toBe("Overview");
+    expect(first.getAttribute("title")).toBe("Balance, budget and spend from the ledger");
+    expect(first.className).toContain("items-center");
+    expect(first.className).not.toContain("items-start");
+    expect(first.querySelector("svg")?.getAttribute("class")).not.toContain("mt-0.5");
   });
 
   it("still names the active page once, below lg, where a chip has no room for it", () => {
@@ -300,58 +258,28 @@ describe("one line per row, with the gloss on hover", () => {
   });
 });
 
-describe("the tour anchors travelled with the rows", () => {
-  it("keeps one node per anchor, and keeps the ones specs click", () => {
-    render("company");
-    const anchors = [...container.querySelectorAll("[data-tour]")].map((el) =>
-      el.getAttribute("data-tour"),
-    );
-    expect(new Set(anchors).size, anchors.join(", ")).toBe(anchors.length);
-    // `list-switcher.spec.ts` clicks this one from `#/company`.
-    expect(anchors).toContain("nav-ledgers");
-    // And it is a button inside the anchor, the shape every selector in the
-    // e2e suite is written as (`[data-tour="nav-x"] >> role=button`).
-    expect(
-      container.querySelector('[data-tour="nav-ledgers"] button')?.textContent?.trim(),
-    ).toBe("Work");
-  });
-
-  it("gives the row that shares its section's address no anchor of its own", () => {
-    // Agents *is* `#/company`, so an anchor here would put two `nav-company`
-    // nodes on screen and every selector written against it becomes a
-    // strict-mode violation rather than a click. The sidebar row keeps the name.
-    render("company");
-    expect(container.querySelectorAll('[data-tour="nav-company"]')).toHaveLength(0);
-  });
-
-  it("gives a caption group no anchor of its own", () => {
-    // Finance is not a row any more, so there is nothing for `nav-finances` to
-    // anchor to and its pages carry their own anchors. A tour step pointing at
-    // a caption would point at a `<div>` nobody can press — the degradation
-    // `tour/steps.ts` documents as a skipped step rather than a broken one.
-    render("finances");
-    const anchors = [...container.querySelectorAll("[data-tour]")].map((el) =>
-      el.getAttribute("data-tour"),
-    );
-    expect(anchors.filter((a) => a === "nav-finances")).toHaveLength(0);
-    // Its pages carry no anchor either: `data-tour` names a tour *step*, and
-    // there is no step pointing inside Finance. The rail's own rows have them
-    // because the tour walks the sections.
-    expect(anchors).not.toContain("nav-wallet");
-    expect(anchors).toContain("nav-agents");
+describe("the tour anchors live on the sidebar's rows", () => {
+  it("leaves none on the content rail, so no anchor is ever drawn twice", () => {
+    for (const [view, sub] of [
+      ["finances", null],
+      ["connections", "mcp"],
+      ["company", null],
+    ] as [View, string | null][]) {
+      render(view, sub);
+      expect(container.querySelectorAll("[data-tour]"), view).toHaveLength(0);
+    }
   });
 });
 
 describe("clicking a row", () => {
   it("navigates by (view, sub), the same pair the sidebar rows used", () => {
     const onNavigate = vi.fn();
-    render("company", null, onNavigate);
-    act(() => {
-      container
-        .querySelector<HTMLButtonElement>('[data-tour="nav-workspace"] button')!
-        .click();
-    });
-    expect(onNavigate).toHaveBeenCalledWith("workspace", undefined);
+    render("connections", "mcp", onNavigate);
+    const skills = [...container.querySelectorAll<HTMLButtonElement>("nav button")].find(
+      (el) => el.textContent?.trim() === "Skills",
+    )!;
+    act(() => skills.click());
+    expect(onNavigate).toHaveBeenCalledWith("connections", "skills");
   });
 
   it("navigates a nested page to its own segment", () => {

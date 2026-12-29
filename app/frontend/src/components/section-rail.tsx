@@ -3,7 +3,6 @@ import type { LucideIcon } from "lucide-react";
 
 import {
   childActive,
-  childAnchor,
   grandchildActive,
   sectionOwning,
   type NavChild,
@@ -136,7 +135,7 @@ export function SectionRail({
             before the sub-page, so heading navigation meets a section-level
             heading ahead of the page's own `h1` (issue #1392, and
             `nav-rail-headings.test.ts` holds it). */}
-        <div className="px-2 pb-2 pt-1 text-xs font-medium text-muted-foreground">{label}</div>
+        <div className="px-2 pb-2 pt-1 text-sm font-semibold">{label}</div>
         {rows.map((row) => (
           <Fragment key={row.key}>
             {row.group ? (
@@ -147,7 +146,10 @@ export function SectionRail({
               // `nav` is already named by its `aria-label`, and a heading here
               // would land in the document outline ahead of the page's own `h1`
               // (issue #1392).
-              <div className="px-2 pt-3 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+              <div
+                data-rail-caption=""
+                className="px-2 pt-3 pb-1 text-xs font-semibold text-muted-foreground"
+              >
                 {row.label}
               </div>
             ) : (
@@ -345,10 +347,14 @@ export function SectionContentRail({
   // sidebar's scroll at 238px and unmounted nothing; Room → Company and
   // Connections → Flows each unmounted the rail once and dropped the scroll to
   // 0. Exactly the crossings that changed this element's type.
-  const rows = section?.children ? sectionRows(section, view, sub, onNavigate) : [];
+  const all = section?.children ? sectionRows(section, view, sub, onNavigate) : [];
+  const grouped = all.length > 0 && all.every((row) => row.group);
+  const open = grouped ? undefined : all.find((row) => row.active && row.children?.length);
+  const rows = grouped ? all : (open?.children ?? []);
+  const label = grouped ? (section?.label ?? "") : (open?.label ?? "");
 
   return (
-    <SectionRail label={section?.label ?? ""} rows={rows}>
+    <SectionRail label={label} rows={rows}>
       {children}
     </SectionRail>
   );
@@ -375,7 +381,7 @@ function sectionRows(
   });
 
   return (section.children ?? []).map((child) => ({
-    ...row(child, childActive(section, child, view, sub), childAnchor(section, child)),
+    ...row(child, childActive(section, child, view, sub)),
     group: child.group,
     children: child.children?.map((grandchild) =>
       // No `data-tour` on a nested row: the anchors follow the address, and a
