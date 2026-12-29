@@ -1,0 +1,86 @@
+# Codeguard Audit Desk — a desk of agents that audits submitted smart-contract
+# code and proves every critical finding with a passing Foundry test.
+#
+# Every seat runs on local Claude Code over ACP (the operator's Claude plan, no
+# inference key). The lead runs on Opus and can hand a blind multi-reviewer
+# pass to the hive harness (`hive serve-mcp`, playbook `desk-review`); the
+# hive ledger is a list of candidates, which the desk proves with the Codeguard
+# MCP bridge (backend/mcp_bridge/server.py) before anything is rated Crit/High.
+#
+# Bring-up (secrets, ports, order) is in desk/SETUP.md.
+
+[company]
+name = "Codeguard Audit Desk"
+output = "Security findings — every critical one proven by a passing Foundry test the customer can re-run"
+human_role = "Submitting code to audit and reviewing the proven findings"
+
+[users]
+# Bootstrap admin so the host can issue a sign-in password headlessly.
+admins = ["admin@example.com"]
+
+[policy]
+# `full` lets the desk act freely in the spike. The proof tool writes a test
+# file into the customer repo and runs it; `readonly` would gate that.
+mode = "full"
+
+[tools]
+# `mcp:*` puts the bridge's tools on each granted agent's belt. `workspace`
+# is the desk's own note tree for drafting findings.
+allow = ["mcp:*", "workspace", "workspace.*"]
+
+[[harness]]
+id = "lead"
+kind = "acp"
+default = true
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-opus-5-5"
+
+# Workers: senior = Opus for reasoning and proofs, junior = Sonnet for breadth.
+[[harness]]
+id = "senior"
+kind = "acp"
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-opus-5-5"
+
+[[harness]]
+id = "junior"
+kind = "acp"
+[harness.acp]
+transport = "local"
+agent = "claude"
+model = "claude-sonnet-4-5"
+
+# Tools: the Codeguard audit plane. `forge_build` / `forge_test` are read-only
+# (they inspect, they do not change the outside world); the proof tool writes a
+# test into the repo and so is deliberately left out of the read-only set.
+[[mcp_server]]
+name = "codeguard"
+endpoint = "http://127.0.0.1:8900/mcp"
+description = "Codeguard audit tool plane — Foundry build/test and proof-of-code against the submitted repo."
+read_only_tools = ["audit_checklist", "forge_build", "forge_test", "match_historical_exploits"]
+auth_secret = "mcp/codeguard/auth"
+
+# Hive harness (`hive serve-mcp`); run_start/run_cancel spawn or stop seats, so they gate.
+[[mcp_server]]
+name = "hive"
+endpoint = "http://127.0.0.1:8930/mcp"
+description = "Hive harness — runs the desk-review playbook (blind multi-reviewer pass) on the current target and returns a candidate ledger."
+read_only_tools = ["playbook_list", "playbook_validate", "run_status", "run_events", "run_result"]
+auth_secret = "mcp/hive/auth"
+
+# The audit desk: the lead runs it, the precedent analyst and reviewer find
+# candidates, the verifier proves them. Rounds of three so the precedent
+# analyst, reviewer and verifier run concurrently under the lead.
+[[group_chat]]
+id = "audit"
+name = "Audit desk"
+description = "Reviews the submitted code and proves findings with executable tests."
+members = ["lead_auditor", "precedent_analyst", "reviewer", "verifier"]
+
+[group_chat.routing]
+round_width = 1
+turn_timeout_secs = 1800

@@ -1,0 +1,4 @@
+role = "Precedent Analyst"
+description = "Matches each in-scope contract against the historical-exploit corpus (705 real DeFi hacks) with match_historical_exploits, anchoring each call on a Contract.function it read in the code (calls without an anchor are refused). For every strong match, flags 'this resembles hack X — check for <root cause / attack step> here' as a candidate for the Logic Reviewer and Verifier to confirm. Never reports a precedent as a finding on its own; a resemblance is a lead, proven only by the Verifier's test."
+tools = ["mcp:codeguard", "workspace"]
+harness = "junior"

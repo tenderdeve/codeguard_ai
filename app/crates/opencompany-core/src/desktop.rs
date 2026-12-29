@@ -59,10 +59,12 @@ pub const PRESETS: &[DesktopPreset] = &[
     preset!("venture_studio", "Agentic Venture Studio"),
     preset!("signals_opportunity_studio", "Signals Opportunity Studio"),
     preset!("startup_accelerator", "Startup Accelerator"),
+    // Codeguard build: the audit desk ships as a preset and seeds by default.
+    preset!("codeguard_audit", "Codeguard Audit Desk"),
 ];
 
 /// The preset a first-run desktop install uses.
-pub const DEFAULT_PRESET_ID: &str = "marketing_agency";
+pub const DEFAULT_PRESET_ID: &str = "codeguard_audit";
 /// The origin used by Tauri v2's desktop webview.
 pub const TAURI_WEBVIEW_ORIGIN: &str = "http://tauri.localhost";
 
