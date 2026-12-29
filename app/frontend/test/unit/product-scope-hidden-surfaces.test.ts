@@ -8,7 +8,7 @@ import type { OpenCompanyClient } from "@/api/client";
 import type { ComposioStatus } from "@/api/composio";
 import { ApiError } from "@/api/types";
 import { INFERENCE_PROVIDERS, SETUP_INFERENCE_OPTIONS } from "@/api/setup";
-import { HostSwitcher, hostSwitcherMenu } from "@/components/host-switcher";
+import { HostSwitcher } from "@/components/host-switcher";
 import { canCreateCompanies, offersCompanyCreation } from "@/components/create-company-dialog";
 import { ComposioSection } from "@/views/connections/ComposioSection";
 import { HostsProvider, type HostsValue } from "@/connections/HostsContext";
@@ -135,58 +135,17 @@ async function openWhateverExists() {
   });
 }
 
-describe("the switcher carries hosts, and only hosts", () => {
-  /**
-   * The asymmetry these pin.
-   *
-   * `HOSTS_HIDDEN` is off and `COMPANY_SWITCHING_HIDDEN` is still on, so the
-   * one control in the title row holds exactly one of its two groups. That is
-   * the arrangement most likely to be broken by accident: the switcher derives
-   * `menu` from both flags at once, so turning either one back on has to leave
-   * the other's group exactly where it was.
-   */
-  it("opens a menu, and is a real button for a keyboard to land on", async () => {
-    await show(hosts([CONNECTION, SECOND]));
-
-    // The trigger still names the company, and now it also opens.
-    expect(container.textContent).toContain("Acme");
-    const trigger = container.querySelector("button");
-    expect(trigger).not.toBeNull();
-    expect(trigger?.getAttribute("aria-haspopup")).toBe("menu");
-  });
-
-  it("offers the host roster, a way to add one and a way to manage one", async () => {
-    await show(hosts([CONNECTION, SECOND]));
-    await openWhateverExists();
-
-    expect(find("host-row-c1")).not.toBeNull();
-    expect(find("host-row-c2")).not.toBeNull();
-    expect(find("host-switcher-add")).not.toBeNull();
-    expect(find("host-switcher-manage")).not.toBeNull();
-  });
-
+describe("the switcher offers no other host or company", () => {
   it("offers no company switching and no way to make another company", async () => {
     await show(hosts([CONNECTION]));
     await openWhateverExists();
 
+    expect(find("host-switcher-add")).toBeNull();
+    expect(find("host-switcher-manage")).toBeNull();
     expect(find("company-row-a")).toBeNull();
     expect(find("company-row-b")).toBeNull();
     expect(find("switcher-new-company")).toBeNull();
     expect(container.textContent).not.toContain("All companies");
-  });
-
-  it("opens the roster on a single host, not just on two", async () => {
-    // The rule `hostSwitcherMenu` states — any host at all opens a menu —
-    // reaches the rendered tree rather than stopping at the predicate. One
-    // host is the ordinary web console, and "Manage hosts" is the only way to
-    // rename or re-address the one it has.
-    expect(hostSwitcherMenu(1)).toBe(true);
-
-    await show(hosts([CONNECTION]));
-    await openWhateverExists();
-
-    expect(document.querySelector("[role='menu']")).not.toBeNull();
-    expect(find("host-switcher-add")).not.toBeNull();
   });
 });
 
@@ -395,12 +354,7 @@ describe("the wizard's model step offers the managed endpoint too", () => {
 });
 
 describe("the roster's keyboard shortcuts go with the roster", () => {
-  it("selects a host on Cmd-2 now that the roster is on screen", async () => {
-    // The listener is installed on `window` by the provider, not by the menu,
-    // and it is gated on the same flag as the roster it drives. The pairing is
-    // the point: a shortcut that switched hosts with no roster on screen would
-    // swallow the browser's own Cmd-2 and act invisibly, and a roster whose
-    // printed `⌘2` did nothing would be furniture.
+  it("leaves Cmd-2 alone with no roster on screen", async () => {
     const picked: string[] = [];
     const value = { ...hosts([CONNECTION, SECOND]), onSelect: (id: string) => picked.push(id) };
     await show(value as HostsValue);
@@ -411,7 +365,7 @@ describe("the roster's keyboard shortcuts go with the roster", () => {
       );
     });
 
-    expect(picked).toEqual(["c2"]);
+    expect(picked).toEqual([]);
   });
 });
 

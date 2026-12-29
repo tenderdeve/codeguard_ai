@@ -24,7 +24,7 @@
 //     implies its own button performed the restart.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, ExternalLink, Loader2, Lock, RotateCw } from "lucide-react";
+import { AlertTriangle, Loader2, Lock, RotateCw } from "lucide-react";
 
 import { loginWithPassword, type SignIn } from "@/api/auth";
 import type { OpenCompanyClient } from "@/api/client";
@@ -46,7 +46,7 @@ import {
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { OnboardingShell } from "@/components/onboarding-shell";
 import { PageHeader } from "@/components/page-header";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { useOptionalHosts } from "@/connections/HostsContext";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -1731,59 +1731,6 @@ function SetupWayStep({
       </div>
     </div>
   );
-}
-
-/** What a connection test was asked with — the answers its verdict is true of. */
-interface ProbeAnswers {
-  provider: string;
-  key: string;
-  baseUrl: string;
-}
-
-/**
- * Run one connection test and settle the verdict — unless the answers moved
- * under it.
- *
- * The staleness rule is why this is shared rather than written per step. Both
- * step-1 screens leave their inputs live while a test is in flight, so an
- * answer can arrive after the operator has changed the thing it was asked
- * about, and a verdict is only ever true of the answers it was asked with. A
- * late `ok` overwriting a settled `skipped` submits a passing tick for a
- * credential nobody is using.
- */
-async function runConnectionTest(
-  client: OpenCompanyClient,
-  asked: ProbeAnswers,
-  live: () => ProbeAnswers,
-  onTested: (t: TestState) => void,
-): Promise<void> {
-  const stale = () => {
-    const now = live();
-    return (
-      asked.provider !== now.provider || asked.key !== now.key || asked.baseUrl !== now.baseUrl
-    );
-  };
-
-  onTested({ kind: "testing" });
-  try {
-    const result = await testInference(client, {
-      provider: asked.provider,
-      key: asked.key || null,
-      baseUrl: asked.baseUrl || null,
-    });
-    if (stale()) return;
-    onTested(
-      result.ok
-        ? { kind: "ok", baseUrl: result.baseUrl, model: result.model }
-        : { kind: "failed", error: result.error ?? "Could not reach the provider." },
-    );
-  } catch (err: unknown) {
-    if (stale()) return;
-    onTested({
-      kind: "failed",
-      error: err instanceof Error ? err.message : String(err),
-    });
-  }
 }
 
 /** The connection verdict. See `tested` on the wizard for why each state exists. */

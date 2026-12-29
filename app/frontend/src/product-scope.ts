@@ -22,7 +22,7 @@
  * so `availableConnectors` still offers `local` and `ssh` only on the desktop
  * (`connections/types.ts`). Nothing here changes that split.
  */
-export const HOSTS_HIDDEN = false;
+export const HOSTS_HIDDEN = true;
 
 /**
  * Hides the composer's intent group — "Just chatting" / "Do it once" /

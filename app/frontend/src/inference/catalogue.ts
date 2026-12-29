@@ -243,7 +243,7 @@ export const CLOUD_PROVIDERS: readonly CloudProvider[] = [
   {
     slug: "tinyhumans",
     label: "TinyHumans",
-    endpoint: "https://api.tinyhumans.ai/agent-integrations/openrouter",
+    endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
     auth: "bearer",
     keyPlaceholder: "th-...",
   },

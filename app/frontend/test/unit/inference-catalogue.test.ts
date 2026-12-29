@@ -45,7 +45,7 @@ describe("the provider catalogue the console renders from", () => {
     expect(tinyhumans).toHaveLength(1);
     expect(tinyhumans[0]).toMatchObject({
       label: "TinyHumans",
-      endpoint: "https://api.tinyhumans.ai/agent-integrations/openrouter",
+      endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
       auth: "bearer",
       keyPlaceholder: "th-...",
     });

@@ -71,7 +71,7 @@ export function entry(slug: string): CatalogueEntry | undefined {
       slug: MANAGED_SLUG,
       label: "Managed",
       category: "account",
-      endpoint: "api.tinyhumans.ai",
+      endpoint: "",
       keySource: null,
       keyHint: "Your TinyHumans account key",
     };

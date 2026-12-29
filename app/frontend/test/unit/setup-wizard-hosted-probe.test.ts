@@ -143,7 +143,6 @@ const find = (testId: string) => container.querySelector(`[data-testid="${testId
 
 const all = (testId: string) => container.querySelectorAll(`[data-testid="${testId}"]`);
 
-const text = (testId: string) => find(testId)?.textContent ?? "";
 
 /** The slots the progress bar is actually drawing. */
 const slots = () =>
