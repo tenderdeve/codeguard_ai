@@ -431,13 +431,39 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
       floors it at its content height, so on a short viewport `main` grows past
       its share, the page grows past `min-h-svh`, and the document scrolls.
     */
-    <div className="flex min-h-svh flex-col bg-background">
-      <header className="flex shrink-0 items-center justify-between border-b px-6 py-4">
+    <div className="flex min-h-svh flex-col bg-background lg:flex-row">
+      <aside
+        data-testid="login-brand-panel"
+        className="flex shrink-0 flex-col justify-between gap-8 bg-brand-700 px-6 py-6 text-brand-50 lg:w-[44%] lg:px-12 lg:py-12"
+      >
+        <div className="flex items-center gap-2.5">
+          <span
+            aria-hidden
+            className="grid h-6 w-7 place-items-center bg-brand-50 text-brand-700 [clip-path:polygon(17%_0,83%_0,100%_100%,0_100%)]"
+          >
+            <svg viewBox="0 0 16 16" className="size-3.5" fill="none" stroke="currentColor" strokeWidth="2.6">
+              <path d="M3 8.5l3.2 3.2L13 5" />
+            </svg>
+          </span>
+          <span className="text-base font-extrabold tracking-[-0.02em] [font-stretch:116%]">Codeguard</span>
+        </div>
+        <div className="space-y-3 lg:space-y-5">
+          <p className="max-w-[12ch] text-3xl leading-[1.02] font-extrabold tracking-[-0.035em] [font-stretch:118%] sm:text-4xl lg:text-6xl">
+            No proof, no critical.
+          </p>
+          <p className="hidden max-w-[40ch] [font-family:'Source_Serif_4_Variable',Georgia,serif] text-lg leading-relaxed text-brand-100 lg:block">
+            A critical finding only counts here when a test proves it. Sign in to see your audits.
+          </p>
+        </div>
+        <span aria-hidden className="hidden lg:block" />
+      </aside>
+      <div className="flex min-w-0 flex-1 flex-col">
+      <header className="flex shrink-0 items-center justify-between border-b px-6 py-4 lg:justify-end lg:border-b-0">
         {/* `data-slot` so a deployment can restyle the product mark with CSS
             alone — the same convention `components/ui/*` already uses. Without a
             handle here, every white-label deployment has to patch this JSX and
             re-patch it on every update. */}
-        <div data-slot="brand" className="flex items-center gap-2">
+        <div data-slot="brand" className="flex items-center gap-2 lg:hidden">
           <img data-slot="brand-mark" src="/favicon.svg" alt="" className="size-7" />
           <span data-slot="brand-name" className="text-sm font-semibold">
             Codeguard
@@ -516,14 +542,14 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
                 of it, then an ellipsis, with `title` holding the rest.
               */
               <h1
-                className="line-clamp-3 text-2xl font-semibold tracking-tight break-words"
+                className="line-clamp-3 text-3xl leading-tight font-extrabold tracking-[-0.03em] break-words [font-stretch:116%]"
                 title={heading}
                 data-testid="login-heading"
               >
                 {heading}
               </h1>
             ) : null}
-            {headingNote ? <p className="text-sm text-muted-foreground">{headingNote}</p> : null}
+            {headingNote ? <p className="[font-family:'Source_Serif_4_Variable',Georgia,serif] text-base text-muted-foreground">{headingNote}</p> : null}
           </div>
         ) : null}
 
@@ -822,6 +848,7 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
         </>
         )}
       </main>
+      </div>
     </div>
   );
 }
