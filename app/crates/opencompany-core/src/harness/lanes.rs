@@ -316,13 +316,13 @@ pub fn build(
     let mut lanes = Vec::new();
     let mut unavailable = Vec::new();
 
-    let default_engine = match default_harness.kind.as_str() {
-        // The base deps already resolved the default's own `[harness.inference]`
-        // precedence (`default_harness_inference`) before this was called —
-        // wrap them in the caller's shared pool exactly as it always did.
-        "built_in" => {
-            Some(Arc::new(HarnessRunTurn::new(pool, Arc::new(base.clone()))) as Arc<dyn RunTurn>)
-        }
+    let mut default_engine = match default_harness.kind.as_str() {
+        // A `built_in` default is built at the end, once `default_serves` is
+        // known: building it here from `base` (whose `serves` is still `None`)
+        // made the default pool seat — and the hive register — every agent,
+        // including ones bound to an `acp` lane, which then ran on the default
+        // provider instead of their own harness.
+        "built_in" => None,
         "acp" => match resolve_acp_engine(
             &default_harness,
             acp_agents,
@@ -400,6 +400,16 @@ pub fn build(
     } else {
         Some(agents_on(record, &default_harness_id, &default_harness_id))
     };
+
+    // The base deps already resolved the default's own `[harness.inference]`
+    // precedence (`default_harness_inference`) before this was called — wrap
+    // them in the caller's shared pool, narrowed to the agents it serves.
+    if default_harness.kind == "built_in" {
+        let mut deps = base.clone();
+        deps.serves = default_serves.clone();
+        default_engine =
+            Some(Arc::new(HarnessRunTurn::new(pool, Arc::new(deps))) as Arc<dyn RunTurn>);
+    }
 
     Lanes {
         default_serves,

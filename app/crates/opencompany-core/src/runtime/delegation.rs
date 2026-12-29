@@ -1593,9 +1593,19 @@ impl<'a> DelegationRunner<'a> {
     /// one fact rather than something a shared drain can decide.
     pub(crate) async fn drain_and_execute(&self, chat_id: Option<&str>) -> Result<Drained> {
         let mut drained = Drained::default();
-        for delegation in self.queue.drain(self.max_delegations) {
-            let out = self.run_delegation(delegation, chat_id).await?;
-            drained.absorb(out);
+        // One turn's batch runs concurrently: each delegation targets its own
+        // teammate (often on its own harness lane, e.g. a separate ACP
+        // process), so running them in sequence only serialised independent
+        // work. Outcomes are absorbed in queue order; the first error wins.
+        let batch = self.queue.drain(self.max_delegations);
+        let outcomes = futures::future::join_all(
+            batch
+                .into_iter()
+                .map(|delegation| self.run_delegation(delegation, chat_id)),
+        )
+        .await;
+        for out in outcomes {
+            drained.absorb(out?);
         }
         if self.queue.has_queued() {
             let nested = Box::pin(self.drain_and_execute(chat_id)).await?;
