@@ -1,0 +1,3 @@
+{
+  "apiKeyHelper": "cat /data/home/.claude/desk/anthropic-key"
+}

@@ -1,0 +1,11 @@
+**
+!hive-harness
+hive-harness/target
+hive-harness/targets
+!backend/mcp_bridge
+**/__pycache__
+!desk/hive
+!landing/example
+landing/example/out
+landing/example/cache
+!deploy
