@@ -17,7 +17,7 @@ One other project is needed: [OpenCompany](https://github.com/tinyhumansai/openc
 desktop app used as the desk's UI.
 
 `hive-harness/` was built in its own repository and imported here with its history. The desk and
-the benchmark still check for a build of that repository at `6b8a462`, which has the same source.
+the benchmark still check for a build of that repository at `5dd2088`, which has the same source.
 
 ## Simulate an audit
 
