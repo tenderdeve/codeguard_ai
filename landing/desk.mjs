@@ -32,7 +32,7 @@ async function start() {
   await desk.runCommand({
     cmd: "codeguard-start",
     detached: true,
-    env: { ...env, OPENCOMPANY_PUBLIC_URL: url },
+    env: { ...env, CODEGUARD_PUBLIC_URL: url },
   });
   for (let attempt = 0; attempt < 60; attempt++) {
     if (await healthy(url)) return console.log(`running for ${hours} h: ${url}`);

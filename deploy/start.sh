@@ -7,8 +7,9 @@ umask 077
 : "${ANTHROPIC_API_KEY:?set ANTHROPIC_API_KEY to a key with a spend limit}"
 
 export HOME=/data/home SVM_HOME=/home/desk/.svm DISABLE_AUTOUPDATER=1
-export OPENCOMPANY_CONSOLE_DIR=/app/console OPENCOMPANY_SKILL_LIBRARY=/app/companies
-export OPENCOMPANY_AUTH_MODE=email OPENCOMPANY_ANALYTICS=off OPENCOMPANY_SENTRY=off
+export CODEGUARD_CONSOLE_DIR=/app/console CODEGUARD_SKILL_LIBRARY=/app/companies
+export CODEGUARD_AUDIT_HOME=/data AUDIT_MCP_ACTIVITY=/data/activity.jsonl
+export CODEGUARD_AUTH_MODE=email CODEGUARD_ANALYTICS=off CODEGUARD_SENTRY=off
 
 SECRETS="$HOME/.claude/desk"
 mkdir -p "$SECRETS" /data/desk /data/targets /data/hive-runs
@@ -45,7 +46,7 @@ for name, port, token in (("codeguard", 8900, "BRIDGE_TOKEN"), ("hive", 8930, "H
 path.write_text(json.dumps(config))
 PY
 
-export OPENCOMPANY_ADMIN_EMAIL="$DESK_ADMIN_EMAIL" OPENCOMPANY_DATA_DIR=/data/desk
+export CODEGUARD_ADMIN_EMAIL="$DESK_ADMIN_EMAIL" CODEGUARD_DATA_DIR=/data/desk
 desk() {
   exec codeguard-desk serve --company /app/companies/codeguard_audit --home /data/desk --bind "$1"
 }
