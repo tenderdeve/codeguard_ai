@@ -39,6 +39,8 @@
  */
 
 export type View =
+  /** The audit desk: start an audit, watch it, read its findings and report. */
+  | "audits"
   | "company"
   | "chat"
   | "inbox"
@@ -128,6 +130,7 @@ export type View =
  * still answer.
  */
 const ROUTABLE: Record<View, true> = {
+  audits: true,
   company: true,
   chat: true,
   /** No nav row: parked by issue #302, host routes and per-agent store intact. */
@@ -242,7 +245,7 @@ export const VIEWS: View[] = Object.keys(ROUTABLE) as View[];
  * that mean "just opened the console" must navigate to `/` — an empty hash
  * resolves here by definition and cannot drift.
  */
-export const DEFAULT_VIEW: View = "chat";
+export const DEFAULT_VIEW: View = "audits";
 
 /**
  * Whether a sidebar destination owns the current view.

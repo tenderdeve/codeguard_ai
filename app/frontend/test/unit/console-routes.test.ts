@@ -293,14 +293,14 @@ describe("resolving an address", () => {
     expect(window.location.hash).toBe("#/ledgers/tasks");
   });
 
-  it("opens the console in the Room (#1321, four-row sidebar)", async () => {
+  it("opens the console on Audits", async () => {
     // An empty address is the ordinary console entry point, and where it lands
     // is a product decision rather than an accident of the union's order — so
     // it is asserted against the constant the shell actually passes.
     rewrite = undefined;
     await visit("/");
 
-    expect(DEFAULT_VIEW).toBe("chat");
+    expect(DEFAULT_VIEW).toBe("audits");
     expect(seen).toEqual([DEFAULT_VIEW, null]);
     expect(window.location.hash).toBe(`#/${DEFAULT_VIEW}`);
   });

@@ -97,6 +97,7 @@ export type Leaf =
 export type Names = readonly Leaf[];
 
 export const NAMED_BY: Record<View, Names> = {
+  audits: [{ pageHeader: "audits/AuditsView.tsx" }],
   /**
    * Two leaves, from `CompanyView`'s own dispatch: any segment is the org chart
    * focused on that desk, and the bare route is the roster. (`#/company/graph`
