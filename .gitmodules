@@ -1,0 +1,6 @@
+[submodule "app/vendor/openhuman"]
+	path = app/vendor/openhuman
+	url = https://github.com/tinyhumansai/openhuman.git
+[submodule "app/vendor/tinyhivemind"]
+	path = app/vendor/tinyhivemind
+	url = https://github.com/tinyhumansai/tinyhivemind.git
