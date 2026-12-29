@@ -72,7 +72,8 @@ import { cn } from "@/lib/utils";
  * so the page's name still reads first, while leaving the bar the same height
  * as the controls it carries.
  */
-const TITLE = "min-w-0 truncate text-lg font-semibold tracking-tight";
+const TITLE =
+  "min-w-0 truncate font-heading text-2xl leading-tight font-extrabold tracking-[-0.03em] [font-stretch:116%] sm:text-3xl";
 
 /**
  * The bar. `py-3` is Workflows' own padding, kept so the reference page is
@@ -271,7 +272,7 @@ export function PageHeader({
           one line, the description as its own line beneath.
         */}
         {description && (
-          <p className="mt-1 text-sm text-balance text-muted-foreground">
+          <p className="mt-1.5 max-w-[68ch] [font-family:'Source_Serif_4_Variable',Georgia,serif] text-base leading-relaxed text-pretty text-muted-foreground">
             {description}
           </p>
         )}
