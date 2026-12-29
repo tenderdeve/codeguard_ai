@@ -1558,3 +1558,70 @@
         font-family: "Source Serif 4 Variable", Georgia, serif;
     }
 }
+
+@layer base {
+    :where(a, button, summary, input, select, textarea, [tabindex]):focus-visible {
+        outline: 3px solid var(--ring);
+        outline-offset: 2px;
+    }
+}
+
+@layer components {
+.tent-mark {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 2.75rem;
+    height: 3rem;
+    clip-path: polygon(17% 0, 83% 0, 100% 100%, 0 100%);
+    background: var(--tent-fill, var(--border));
+    color: var(--tent-ink, var(--foreground));
+}
+.tent-mark svg {
+    width: 54%;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3.6;
+    stroke-linecap: square;
+}
+.tent-mark[data-tone="proven"] {
+    --tent-fill: var(--primary);
+    --tent-ink: var(--primary-foreground);
+}
+.tent-mark[data-tone="brand"] {
+    --tent-fill: var(--brand-400);
+    --tent-ink: var(--brand-700);
+}
+.tent-mark[data-tone="contested"] {
+    --tent-fill: var(--brand-400);
+    --tent-ink: var(--brand-700);
+}
+.dark .tent-mark[data-tone="contested"] {
+    --tent-fill: var(--brand-100);
+}
+.tent-mark[data-tone="unproven"] {
+    --tent-fill: var(--destructive);
+    --tent-ink: var(--destructive-foreground);
+}
+.tent-mark[data-tone="pending"] {
+    --tent-fill: var(--border);
+    --tent-ink: var(--foreground);
+}
+.tent-stamp {
+    animation: tent-stamp 0.32s cubic-bezier(0.2, 1.4, 0.5, 1);
+}
+@keyframes tent-stamp {
+    from {
+        transform: scale(1.6) rotate(-9deg);
+    }
+}
+.font-display {
+    font-family: var(--font-sans);
+    font-stretch: 114%;
+    font-weight: 740;
+    letter-spacing: -0.022em;
+}
+.font-prose {
+    font-family: "Source Serif 4 Variable", Georgia, serif;
+}
+}
