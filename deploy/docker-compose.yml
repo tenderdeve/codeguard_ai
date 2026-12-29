@@ -1,0 +1,14 @@
+name: codeguard
+services:
+  desk:
+    image: codeguard-desk:local
+    environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:?}
+      DESK_ADMIN_EMAIL: ${DESK_ADMIN_EMAIL:?}
+      DESK_ADMIN_PASSWORD: ${DESK_ADMIN_PASSWORD:-}
+      OPENCOMPANY_PUBLIC_URL: ${DESK_PUBLIC_URL:-http://localhost:8080}
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: ["desk-data:/data"]
+    restart: unless-stopped
+volumes:
+  desk-data:
