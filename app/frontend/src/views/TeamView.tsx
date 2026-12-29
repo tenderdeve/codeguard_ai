@@ -424,7 +424,7 @@ export function TeamView({
     if (!(await boot())) {
       missed.push({
         what: "the roster couldn't be read back",
-        fix: "The roster below is empty because that read failed, not because your company is — reload to see them.",
+        fix: "The roster below is empty because that read failed, not because your desk is. Reload to see them.",
       });
     }
     setAddOpen(false);
@@ -449,7 +449,7 @@ export function TeamView({
         // least one teammate. The host's own message says which teammate and
         // what to do about it, so it is shown rather than restated.
         toast.error(
-          error.message || "You can't remove your company's last agent.",
+          error.message || "You can't remove your desk's last agent.",
         );
       } else {
         toast.error(error instanceof Error ? error.message : "Couldn't remove agent.");
@@ -502,8 +502,8 @@ export function TeamView({
         rowTestId="company-header"
         description={
           <>
-            The agents that make up your company — what each does, and what
-            they're on. {fromHost ? "Defined by this company." : "Start from these and shape your own."}
+            The agents on your audit desk: what each does, and what
+            they're on. {fromHost ? "Defined by this desk." : "Start from these and shape your own."}
           </>
         }
         actions={

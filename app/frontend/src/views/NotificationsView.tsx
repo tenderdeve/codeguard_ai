@@ -172,7 +172,7 @@ export function NotificationsView({
       <PageHeader
         title="Notifications"
         width="full"
-        description="What is waiting on a decision from you, and what your company has told you since you last looked."
+        description="What is waiting on a decision from you, and what your agents have told you since you last looked."
         tabs={
           <PageTabs
             tabs={tabs}

@@ -154,7 +154,7 @@ export function ActivityTab({
             "nothing here" on an empty activity list will conclude nothing
             happened; what is actually true is that nothing is still waiting. */}
         <p className="mx-auto mt-1 max-w-prose text-sm text-muted-foreground">
-          This is what is still waiting for you, not a history — your company keeps unread
+          This is what is still waiting for you, not a history. Your desk keeps unread
           notifications only, so a row leaves this list for good once it is dismissed or
           its channel is read.
         </p>

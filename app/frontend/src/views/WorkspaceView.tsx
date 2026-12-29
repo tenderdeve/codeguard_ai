@@ -2987,7 +2987,7 @@ function EmptyNote({
         {firstRun ? (
           <>
             <div className="max-w-md space-y-2">
-              <p className="font-medium">Your company&rsquo;s shared notes</p>
+              <p className="font-medium">Your desk&rsquo;s shared notes</p>
               <p className="text-sm text-muted-foreground">
                 Everyone here reads this tree — your agents and the
                 company&rsquo;s agents alike. What you write is what they work

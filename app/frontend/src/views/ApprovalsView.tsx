@@ -1325,7 +1325,7 @@ function EmptyApprovals({
       <div className="space-y-1">
         <p className="font-medium">All clear</p>
         <p className="max-w-sm text-sm text-muted-foreground">
-          Nothing is waiting on you. Your company will park anything that needs
+          Nothing is waiting on you. Your agents will park anything that needs
           a sign-off here.
         </p>
       </div>

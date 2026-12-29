@@ -556,7 +556,7 @@ export function OrgChartView({
         }
         description={
           <>
-            How your company is organised: the desks it works from and who
+            How your agents are organised: the desks it works from and who
             staffs each one. Add a desk, move someone between desks, or change
             who leads.
           </>

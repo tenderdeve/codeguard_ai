@@ -301,7 +301,7 @@ export function MemoryView({ client, company, sub }: Props) {
         width="full"
         description={
           <>
-            What your company remembers — learnings, conversations, and documents your agents can
+            What your desk remembers: learnings, conversations, and documents your agents can
             recall.
           </>
         }

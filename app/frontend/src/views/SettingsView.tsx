@@ -201,7 +201,7 @@ export function SettingsView({ client, company, feed, onFlag, onResetCompany }: 
         <Card>
           <CardHeader>
             <CardTitle className="text-base">Product tour</CardTitle>
-            <CardDescription>Replay the guided walkthrough or set up your company again.</CardDescription>
+            <CardDescription>Replay the guided walkthrough or set up your desk again.</CardDescription>
             <CardAction>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -669,7 +669,7 @@ function MemoryStatusCard({
       <CardContent className="space-y-0 divide-y">
         <InfoRow label="Status">
           <span className="text-sm">
-            {status.on ? "on" : `off${status.reason ? ` — ${status.reason}` : ""}`}
+            {memoryStatusLabel(status)}
           </span>
         </InfoRow>
         {status.engine && (
@@ -688,6 +688,12 @@ function MemoryStatusCard({
       </CardContent>
     </Card>
   );
+}
+
+export function memoryStatusLabel(status: Pick<MemoryStatus, "on" | "reason">): string {
+  if (status.on) return "On";
+  if (!status.reason || /tinyhumans/i.test(status.reason)) return "Off in this version";
+  return `Off: ${status.reason}`;
 }
 
 function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {

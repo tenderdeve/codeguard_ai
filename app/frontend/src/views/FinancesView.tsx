@@ -81,7 +81,7 @@ export function FinancesView({ client, company }: Props) {
       width="full"
       description={
         <>
-          What your company is earning and spending this month.
+          What your desk is earning and spending this month.
         </>
       }
     />

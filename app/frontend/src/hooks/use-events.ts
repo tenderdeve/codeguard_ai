@@ -1256,7 +1256,7 @@ export function useEvents(
   const prevPending = useRef(pendingApprovals);
   useEffect(() => {
     if (pendingApprovals > prevPending.current) {
-      toast.warning("Your company needs a sign-off", {
+      toast.warning("Your agents need a sign-off", {
         description:
           pendingApprovals === 1
             ? "An action is waiting for your approval."
@@ -1436,13 +1436,13 @@ export function handleEvent(
       break;
     case "task_dispatched":
       toast("A task is on the move", {
-        description: "Your company picked up a task.",
+        description: "An agent picked up a task.",
       });
       onTaskEvent?.(event);
       break;
     case "task_steered":
       toast("A task was steered", {
-        description: `Your company ${steeredVerb(event.action)} a task.`,
+        description: `An agent ${steeredVerb(event.action)} a task.`,
       });
       onTaskEvent?.(event);
       break;

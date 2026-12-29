@@ -23,7 +23,7 @@ export function FeedbackDialog({ client, company, open, onOpenChange }: Props) {
         <DialogHeader>
           <DialogTitle>Flag something</DialogTitle>
           <DialogDescription>
-            Tell your company what was off. You&apos;ll see exactly what gets shared before it leaves
+            Tell us what was off. You&apos;ll see exactly what gets shared before it leaves
             your machine.
           </DialogDescription>
         </DialogHeader>
