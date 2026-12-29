@@ -127,7 +127,7 @@ async fn keyless_openrouter_never_sends_the_platform_credential_to_an_override()
 /// The console sends a keyless managed save as a *revert* — a managed brain
 /// with no key of its own is the platform default rather than an override —
 /// so this arm is what answers the operator immediately after they choose
-/// "Managed (TinyHumans)" and press Save. Answering `openrouter` (the
+/// "Managed" and press Save. Answering `openrouter` (the
 /// provider underneath the platform endpoint) is the second way that choice
 /// used to disappear from the card, and the one a stored-override fix alone
 /// does not reach.
@@ -158,7 +158,7 @@ async fn the_platform_default_reports_itself_as_the_managed_route() {
 ///
 /// `provider` answers "where does this resolve to", which is the right
 /// question everywhere but the read-back: `managed` and `openrouter` resolve
-/// identically, so reporting the resolved kind made "Managed (TinyHumans)"
+/// identically, so reporting the resolved kind made "Managed"
 /// impossible to hold on screen — the console seeds its provider select from
 /// the status verbatim, so a `managed` save that read back `openrouter`
 /// snapped the select (and the managed-only Connect button with it) straight
@@ -244,7 +244,7 @@ fn both_spellings_of_the_managed_route_canonicalize() {
     );
 }
 
-/// The first-run wizard's TinyHumans card writes `provider = "managed"`
+/// The first-run wizard's hosted service card writes `provider = "managed"`
 /// with no `base_url` into the manifest and the typed key into the store.
 /// That company must resolve to the platform proxy with that key — not to
 /// `openrouter.ai`, which is where the normalized kind sent it (and the

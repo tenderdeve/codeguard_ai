@@ -57,7 +57,7 @@ endpoint = "https://mcp.deepwiki.com/mcp"
 description = "AI-generated documentation and Q&A for public GitHub repositories."
 
 # Bring-Your-Own-Key inference. Uncomment to route this company's
-# agents through your own provider instead of the managed TinyHumans brain.
+# agents through your own provider instead of the managed hosted service brain.
 # Omitting the section (the default) keeps the managed brain. The credential is
 # NEVER written here — set it write-only from the console's Connections tab, or
 # name a secret-store key with `api_key_secret`. You can also switch providers

@@ -73,7 +73,7 @@ export function confirmInUseFor(reason: string | null): boolean {
 
 /** Display phrases for `UsedBy.surfaces` — never the raw wire id (in-use-guards.md §2, X7). */
 const SURFACE_PHRASES: Record<"llm" | "composio" | "search", string> = {
-  llm: "TinyHumans on the LLM page",
+  llm: "the hosted service on the LLM page",
   composio: "Composio",
   search: "Search",
 };
@@ -83,7 +83,7 @@ const SURFACE_PHRASES: Record<"llm" | "composio" | "search", string> = {
  * takes: `surfaces` only (`account_key_used_by`, `src/server/ops/
  * company_key.rs`, never populates `default` or `agents` — those describe an
  * inference *provider* row, which the account key is not). One plain
- * sentence naming every surface, e.g. "Used by TinyHumans on the LLM page and
+ * sentence naming every surface, e.g. "Used by the hosted service on the LLM page and
  * by Composio." or, with one surface, "Used by Composio." (operator pattern,
  * 2026-09-15 review). Mirrors that function's own `account_key_in_use_message`
  * wording exactly, so the text shown from the upfront status read cannot

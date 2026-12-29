@@ -3,7 +3,7 @@
  * connector red.
  *
  * The credential resolves over three tiers (a BYO Composio token, the company's
- * TinyHumans key, this instance's platform identity). The row used to read
+ * The hosted service key, this instance's platform identity). The row used to read
  * `composioTokenConfigured`, which answers only the first, so a hosted tenant
  * running on the platform identity got "Awaiting token" in the alarm colour
  * while its agents were calling `GITHUB_*` tools successfully.

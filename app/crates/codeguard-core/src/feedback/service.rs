@@ -7,7 +7,7 @@
 //!
 //! Where a report goes depends on how the instance is provisioned:
 //!
-//! * **With a TinyHumans credential** — forwarded to the hub
+//! * **With a hosted service credential** — forwarded to the hub
 //!   ([`crate::feedback::tinyhumans`]) and recorded on behalf of the credential's
 //!   owner. The hub's enrichment pipeline decides whether an issue is filed, so
 //!   this runtime does not also file one.
@@ -39,7 +39,7 @@ use crate::ports::types::CompanyId;
 pub struct FeedbackFiler {
     /// The GitHub client, or `None` to always degrade to a manual link.
     pub client: Option<Arc<dyn GitHubClient>>,
-    /// The TinyHumans hub client, set only when the instance is provisioned with
+    /// the hosted hub client, set only when the instance is provisioned with
     /// a credential. Its presence *is* the "forward instead of file" signal —
     /// the credential itself stays in the client and never reaches [`finalize`].
     pub tinyhumans: Option<Arc<dyn TinyHumansClient>>,
@@ -88,7 +88,7 @@ pub enum FeedbackDestination {
     /// Held on this machine only — a preview, a block, or a failed send.
     #[default]
     Local,
-    /// Forwarded to the TinyHumans hub, recorded as the credential's owner.
+    /// Forwarded to the hosted hub, recorded as the credential's owner.
     Tinyhumans,
     /// Filed as (or commented onto) a GitHub issue.
     Github,
@@ -187,7 +187,7 @@ impl FeedbackResponse {
 ///   caller ([`CompanyRuntime::submit_feedback`]) refuses a confirm of an item
 ///   with no previewed body, so this path is only reached for items the
 ///   operator actually previewed.
-/// * A configured TinyHumans credential → forward to the hub, recorded as the
+/// * A configured the hosted service credential → forward to the hub, recorded as the
 ///   credential's owner; no issue is filed from here.
 /// * Otherwise → a freshly-captured item sent directly (a direct send without
 ///   a separate preview step), filing through the [`FeedbackFiler`] and
@@ -320,7 +320,7 @@ pub async fn finalize(
     })
 }
 
-/// Forwards an already-scrubbed report to the TinyHumans hub.
+/// Forwards an already-scrubbed report to the hosted hub.
 ///
 /// The item is already persisted locally, so a hub that refuses or cannot be
 /// reached is a degraded success, not a failed request: the operator keeps their
@@ -369,7 +369,9 @@ async fn forward_to_hub(
                 "could not forward feedback to tinyhumans; it stays on this machine"
             );
             Ok(FeedbackResponse {
-                reason: Some("could not reach TinyHumans; your note is saved here".to_string()),
+                reason: Some(
+                    "could not reach the hosted service; your note is saved here".to_string(),
+                ),
                 ..FeedbackResponse::local(&item.id)
             })
         }

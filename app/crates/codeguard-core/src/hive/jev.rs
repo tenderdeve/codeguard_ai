@@ -1,4 +1,4 @@
-//! Jev routing over the TinyHumans System One proxy.
+//! Jev routing over the hosted System One proxy.
 //!
 //! A desk episode asks Jev — TypeSafe's System One model — who should speak
 //! next: which seats a message needs, whether a broadcast fans out, whether the
@@ -8,10 +8,10 @@
 //! [`SystemOneTransport`] that can put a [`SystemOneRequest`] on the wire and
 //! bring a [`SystemOneResponse`] back. This module is that thing.
 //!
-//! The wire goes to **TinyHumans**, not to TypeSafe directly. The
-//! `/agent-integrations/openrouter/systemone` route on the TinyHumans API is a
+//! The wire goes to **the hosted service**, not to TypeSafe directly. The
+//! `/agent-integrations/openrouter/systemone` route on the hosted API is a
 //! System One proxy: same request body, same response body, but authenticated
-//! with the TinyHumans key every hosted and desktop instance already has, so a
+//! with the hosted key every hosted and desktop instance already has, so a
 //! company needs no second credential to route. The proxy resolves the
 //! `jev-latest` alias to a concrete `typesafe/jev-*` id and reports that id in
 //! the response's `model`; the router records it and never compares it to the
@@ -19,13 +19,13 @@
 //!
 //! Three rules, each the reason for a line below:
 //!
-//! * **No key, no router.** [`jev_router`] answers `None` when no TinyHumans
+//! * **No key, no router.** [`jev_router`] answers `None` when no hosted service
 //!   credential resolves, and the caller routes by desk lead and explicit
 //!   mention instead (`docs/spec/runtime/hive.md`). A router that would fail
 //!   every call is worse than none: every episode would pay a timeout before
 //!   falling back.
 //! * **The key resolves the way every other managed call's key does** —
-//!   `CODEGUARD_INFERENCE_KEY`, then the TinyHumans token tiers (projected
+//!   `CODEGUARD_INFERENCE_KEY`, then the hosted token tiers (projected
 //!   file over static `TINYHUMANS_API_KEY`) — through the same
 //!   [`Credential`] seam the harness provider uses, so a rotated token file is
 //!   picked up per request and a 401 invalidates the cached read.
@@ -55,7 +55,7 @@ use crate::app::config::EnvSource;
 use crate::company::credentials::Credential;
 use crate::error::{CodeguardError, Result};
 
-/// The TinyHumans System One proxy every instance routes through unless
+/// the hosted System One proxy every instance routes through unless
 /// [`JEV_URL_ENV`] says otherwise.
 pub const DEFAULT_JEV_URL: &str = "http://127.0.0.1:9/agent-integrations/openrouter/systemone";
 
@@ -254,7 +254,7 @@ pub(crate) fn failure_kind(error: &Error) -> &'static str {
 /// `key` is a credential the caller already holds — a company's own key from
 /// its secret store — and outranks the environment. With `None`, the key
 /// resolves the way the harness resolves the managed-inference credential:
-/// `CODEGUARD_INFERENCE_KEY`, then the TinyHumans token file, then
+/// `CODEGUARD_INFERENCE_KEY`, then the hosted token file, then
 /// `TINYHUMANS_API_KEY`. The URL is [`JEV_URL_ENV`] or [`DEFAULT_JEV_URL`].
 ///
 /// `Ok(None)` is the ordinary offline answer and the caller logs it once and
@@ -392,7 +392,7 @@ pub fn validate_url(url: String) -> Result<String> {
     }
     if !crate::analytics::config::is_secure_endpoint(&url) {
         return Err(CodeguardError::Config(format!(
-            "{JEV_URL_ENV} is a plain http:// URL to a non-loopback host; the TinyHumans key \
+            "{JEV_URL_ENV} is a plain http:// URL to a non-loopback host; the hosted key \
              is a request header on every routing call and would cross the network in the \
              clear. Use https, or a loopback address."
         )));

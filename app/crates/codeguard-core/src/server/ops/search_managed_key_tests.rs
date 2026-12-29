@@ -1,6 +1,6 @@
 //! Route tests for the managed-search company key: `PUT
 //! …/search/providers/managed/key` writes and clears the company's own
-//! TinyHumans copy without ever creating a `managed` provider row (split out
+//! The hosted service copy without ever creating a `managed` provider row (split out
 //! of `search_tests.rs`).
 
 use super::*;

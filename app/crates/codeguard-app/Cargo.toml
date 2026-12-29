@@ -116,14 +116,14 @@ path = "src/main.rs"
 # recording so it is not re-derived. `company::composio::resolve_credential` is
 # always compiled and answers over *three* tiers, the platform identity being
 # the LAST: the BYO `composio/tinyhumans/key` override wins, else the company's own
-# TinyHumans key, else this instance's platform identity. Tier one is precisely
+# the hosted service key, else this instance's platform identity. Tier one is precisely
 # what a desktop operator can hold, and the Connections card already asks them
 # for it.
 #
 # `tinyhumans` is what makes this host able to ask the hub whose credential it
 # is holding. Without it `HttpHubIdentityExchange` and `HttpTinyHumansClient`
 # are not compiled, `hub_identity()` stays `None`, and the Account page reports
-# that this host is not part of a TinyHumans ecosystem while
+# that this host is not part of a hosted service ecosystem while
 # `credential/link/start` refuses with the same sentence. It is `["dep:reqwest"]`
 # and nothing else, and `oauth` above already pulls reqwest, so it adds no
 # package and leaves `Cargo.lock` byte-identical — which is what lets a release

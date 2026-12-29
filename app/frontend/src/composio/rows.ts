@@ -17,9 +17,9 @@ import type {
 /**
  * The managed route's name, as the operator reads it.
  *
- * **TinyHumans, not OpenHuman.** It was the latter first, on the argument that
+ * **the hosted service, not OpenHuman.** It was the latter first, on the argument that
  * this row's chain resolves to three different payers — this company's
- * TinyHumans account, the instance identity, or a pasted token — so naming the
+ * The hosted service account, the instance identity, or a pasted token — so naming the
  * whole row after one of them would be false of the other two.
  *
  * That argument is about the *sub-line*, and the sub-line still makes exactly
@@ -30,7 +30,7 @@ import type {
  * the runtime; nobody is billed by it and it appears nowhere else an operator
  * pays.
  */
-export const MANAGED_LABEL = "TinyHumans-managed";
+export const MANAGED_LABEL = "hosted";
 
 /** The own-account route's name. */
 export const BYOK_LABEL = "This company's own Composio account";
@@ -104,7 +104,7 @@ export function managedSourceOf(
  * a live connector as unconfigured.
  *
  * `company` and `attested` are deliberately **not collapsed**. One bills this
- * company's TinyHumans account and the other bills whoever runs the server, and
+ * company's hosted service account and the other bills whoever runs the server, and
  * that is the decision an operator is on this page to make — a row that says
  * only "connected" hides that the move has not happened.
  */
@@ -115,7 +115,7 @@ export function managedSubline(
     case "static":
       return "Using the Composio token saved for this company";
     case "company":
-      return "Billed to this company's TinyHumans account";
+      return "Billed to this company's hosted service account";
     case "attested":
       return "Billed to whoever runs this server";
     case "none":
@@ -123,7 +123,7 @@ export function managedSubline(
     // An older host did not say, and "not said" is not "working". This says what
     // the route is rather than claiming a tier nobody established.
     default:
-      return "Reached through the Composio account TinyHumans holds";
+      return "Reached through the Composio account the hosted service holds";
   }
 }
 
@@ -254,7 +254,7 @@ export function composioRows(
       removeKey: onManaged && managedTokenStored,
       // Not offered on this row, and not for want of a button. The host's
       // check (`POST …/composio/api-key/test`) probes the **BYOK key** against
-      // Composio; the managed route's credential is a bearer the TinyHumans
+      // Composio; the managed route's credential is a bearer the hosted
       // backend recognises, and there is no cheap call that tells a bad bearer
       // apart from a backend that is down. A Test here would report an outage
       // as a rejected credential, which is the exact misclassification the

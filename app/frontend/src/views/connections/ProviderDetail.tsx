@@ -295,7 +295,7 @@ function ComposioBody({
                 <p className="text-xs text-muted-foreground">
                   There is no credential for this company to authorize against
                   yet, so a sign-in has nothing to present. Set the
-                  company&apos;s TinyHumans credential on the Connections page
+                  company&apos;s hosted service credential on the Connections page
                   first.
                 </p>
               )}

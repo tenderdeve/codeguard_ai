@@ -17,7 +17,7 @@ use crate::{BUILD_COMMIT, VERSION, tiny::RuntimeModuleStatus};
 
 /// Runtime configuration for Codeguard.
 ///
-/// `Debug` is implemented by hand so the TinyHumans credential is redacted to
+/// `Debug` is implemented by hand so the hosted credential is redacted to
 /// `set`/`missing` and can never reach a log line or panic message.
 #[derive(Clone)]
 pub struct AppConfig {
@@ -27,9 +27,9 @@ pub struct AppConfig {
     /// reports whether one is set and nothing reads the path. `open-human`
     /// launches a checkout, and takes its own `--root`.
     pub openhuman_root: Option<PathBuf>,
-    /// TinyHumans orchestration API base URL.
+    /// The hosted service orchestration API base URL.
     pub api_url: String,
-    /// TinyHumans **site** base URL, when this deployment states one
+    /// The hosted service **site** base URL, when this deployment states one
     /// (`TINYHUMANS_WEB_URL`). Read through [`Self::hub_site`], which derives it
     /// from [`Self::api_url`] when unset — the normal case.
     pub web_url: Option<String>,
@@ -44,7 +44,7 @@ pub struct AppConfig {
     /// (`CODEGUARD_PUBLIC_URL`). When `None`,
     /// [`host_base_url`](Self::host_base_url) falls back to `http://{bind}`.
     pub public_url: Option<String>,
-    /// A **static** TinyHumans hosted-brain credential, if configured. Redacted
+    /// A **static** The hosted service hosted-brain credential, if configured. Redacted
     /// in `Debug`. This is only the static tier: a hosted tenant instead reads a
     /// platform-projected token file, so ask
     /// [`credential_available`](Self::credential_available) — not this field —
@@ -326,7 +326,7 @@ impl AppConfig {
         })
     }
 
-    /// The TinyHumans **site** this deployment belongs to: the dashboard whose
+    /// the hosted **site** this deployment belongs to: the dashboard whose
     /// API keys and balance are the ones this host's credential spends.
     ///
     /// [`web_url`](Self::web_url) when a deployment states one, else derived
@@ -354,7 +354,7 @@ impl AppConfig {
         self.brain_mode == BrainMode::Hosted && self.credential_available_in(env)
     }
 
-    /// Whether a TinyHumans credential can be obtained at all — a static one
+    /// Whether a hosted service credential can be obtained at all — a static one
     /// resolved into [`Self::tinyhumans_credential`], **or** a platform-projected
     /// token source ([`TinyhumansTokenSource::from_env`]).
     ///
@@ -574,9 +574,9 @@ pub struct AppState {
     /// Injected network seams for the credential surfaces (DNS resolver, mail
     /// sender). Empty by default so the build stays offline.
     connections: crate::server::ops::ConnectionsRuntime,
-    /// The hub exchange backing the TinyHumans key grant and billing read.
+    /// The hub exchange backing the hosted key grant and billing read.
     /// `None` (the default, and every self-hosted host) means the console
-    /// offers no "Connect TinyHumans" button at all, rather than one that leads
+    /// offers no "Connect the hosted service" button at all, rather than one that leads
     /// nowhere.
     hub_identity: Option<Arc<dyn crate::server::hub_identity::HubIdentityExchange>>,
     /// Key-grant flows started and not yet finished, keyed by the opaque
@@ -980,7 +980,7 @@ impl AppState {
         &self.connections
     }
 
-    /// Installs the hub exchange backing the TinyHumans key grant and billing read.
+    /// Installs the hub exchange backing the hosted key grant and billing read.
     ///
     /// An injected seam rather than a client built per request, so the route's
     /// refusals — rejected code, unreachable hub — are testable offline against
@@ -1244,7 +1244,7 @@ impl AppState {
         #[cfg(feature = "openhuman")]
         out.push("blocker-verdict");
         // Kept under its historical name: it once meant "hub sign-in is
-        // offered" and now means "a TinyHumans key grant can be completed",
+        // offered" and now means "a hosted service key grant can be completed",
         // which is the only thing the exchange still does. A client reading
         // it decides whether to draw the Connect button, nothing about login.
         if self.hub_identity.is_some() {
@@ -1300,7 +1300,7 @@ pub struct AppSpec {
     /// The bare fact, not the location: `/spec` is unauthenticated, so this
     /// reports a checkout the same way [`Self::storage`] reports a backend.
     pub openhuman_configured: bool,
-    /// TinyHumans orchestration API base URL.
+    /// The hosted service orchestration API base URL.
     pub api_url: String,
     /// Whether hosted cognition can run (hosted brain plus a credential this
     /// instance can obtain, from either tier). No secret bytes are surfaced.

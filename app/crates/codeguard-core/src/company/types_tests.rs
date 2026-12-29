@@ -179,7 +179,7 @@ fn a_stale_speech_section_is_refused_with_a_hint() {
     let text = "[company]\nname = \"Acme\"\n[speech]\ndisabled = true\n";
     let problem = CompanyManifest::legacy_speech_block(text).expect("refused");
     assert!(problem.contains("[speech]"), "{problem}");
-    assert!(problem.contains("codeguard"), "{problem}");
+    assert!(problem.contains("desk"), "{problem}");
     assert!(CompanyManifest::legacy_speech_block("[company]\nname = \"Acme\"\n").is_none());
 }
 

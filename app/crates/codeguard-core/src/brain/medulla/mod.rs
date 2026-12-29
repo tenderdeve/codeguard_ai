@@ -1,6 +1,6 @@
 //! The hosted Medulla brain and its `/orchestration/v1` wire contract.
 //!
-//! Medulla is TinyHumans' orchestrator-first cognitive model, consumed by
+//! Medulla is the hosted service' orchestrator-first cognitive model, consumed by
 //! Codeguard as a hosted service mounted at `/orchestration/v1/*` on
 //! `api.tinyhumans.ai`. This module holds, entirely in the default build:
 //!

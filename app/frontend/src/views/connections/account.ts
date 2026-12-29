@@ -11,7 +11,7 @@
 import type { CompanyBilling, CompanyCredentialStatus } from "@/api/credential";
 
 /** The name the one row carries, and the two letters its mark is drawn from. */
-export const ACCOUNT_LABEL = "TinyHumans";
+export const ACCOUNT_LABEL = "Hosted service";
 
 /**
  * How much the page knows about the account right now.
@@ -110,7 +110,7 @@ export function accountShape(
  * {@link accountSubline} gives, and the hub's own words are nowhere in it.
  */
 export const REJECTED_SUBLINE =
-  "This company's key is set, but TinyHumans is refusing it — replace it to reconnect.";
+  "This company's key is set, but the hosted service is refusing it — replace it to reconnect.";
 
 /**
  * The one sub-line the account row shows: which tier actually answers.
@@ -122,7 +122,7 @@ export const REJECTED_SUBLINE =
  *
  * **Identity, not a billing verdict.** These lines said "Billed to …", and
  * `source` cannot carry that: it comes from `company_key::resolve`, which
- * reports only which TinyHumans identity won. What an agent's *thinking* costs
+ * reports only which the hosted service identity won. What an agent's *thinking* costs
  * is decided by `inference/config` and `inference/key`, which are set
  * independently on the LLM page — so a company with `source: "company"` can
  * think on its own OpenRouter key and be billed nothing here, and one on the
@@ -150,7 +150,7 @@ export function accountSubline(
   if (keyVerdict(status, billing) === "rejected") return REJECTED_SUBLINE;
   switch (status.source) {
     case "company":
-      return "Acting as this company's own TinyHumans account";
+      return "Acting as this company's own hosted service account";
     case "attested":
     case "static":
       return "Acting as the account of whoever runs this server";
@@ -159,9 +159,9 @@ export function accountSubline(
       // say here, and it is **false** on a company whose LLM page holds a key
       // of its own: that one outranks this credential in the managed chain, and
       // a provider of its own never consults it — so such a company thinks
-      // perfectly well with no TinyHumans account at all. What is always true
+      // perfectly well with no hosted service account at all. What is always true
       // is the absence itself.
-      return "No TinyHumans account for this company";
+      return "No hosted service account for this company";
     default:
       // An older or newer host naming a tier this build does not know. Saying
       // what the row *is* beats claiming a state nobody established.
@@ -183,14 +183,14 @@ export function canRemoveKey(status: CompanyCredentialStatus | null): boolean {
 
 /** What the header card offers. */
 export interface HeaderActions {
-  /** "Connect to TinyHumans" — the dialog that takes an API key. */
+  /** "Connect to the hosted service" — the dialog that takes an API key. */
   key: boolean;
 }
 
 /**
- * Whether the header card shows its one option, "Connect to TinyHumans".
+ * Whether the header card shows its one option, "Connect to the hosted service".
  *
- * The API-key dialog works on every host. The "Sign in with TinyHumans" grant
+ * The API-key dialog works on every host. The "Sign in with the hosted service" grant
  * option was removed from this page at the operator's request (2026-09-14).
  *
  * Not offered once this company has a key of its own. The connected row
@@ -249,14 +249,14 @@ export const REMOVAL_CONSEQUENCE =
  * managed company was standing on, and the honest sentence is the fallback,
  * not a reassurance.
  *
- * Still conditional at the top: a TinyHumans key pasted on the LLM page
+ * Still conditional at the top: a hosted service key pasted on the LLM page
  * outranks this one and goes on working, which is the state an operator most
  * needs to be able to tell from the others.
  */
 export const REMOVAL_AND_THINKING =
-  "Thinking goes with it where this company's models are set to TinyHumans: those turns resolve " +
+  "Thinking goes with it where this company's models are set to the hosted service: those turns resolve " +
   "through this same key, so removing it falls back to the identity of whoever runs this server " +
-  "— and to nothing at all if this instance carries none. A TinyHumans key set on the LLM page " +
+  "— and to nothing at all if this instance carries none. A the hosted service key set on the LLM page " +
   "outranks this one and keeps working.";
 
 /** The balance row, once there is an account of this company's own to ask about. */
@@ -316,11 +316,11 @@ export function balanceLine(billing: CompanyBilling | null): BalanceLine | null 
 function unavailableDetail(reason: CompanyBilling["unavailableReason"]): string {
   switch (reason) {
     case "rejected":
-      return "The key is set, but TinyHumans refused it — replace it to reconnect.";
+      return "The key is set, but the hosted service refused it — replace it to reconnect.";
     case "unreachable":
-      return "The key is set; TinyHumans could not be reached just now.";
+      return "The key is set; the hosted service could not be reached just now.";
     case "noHub":
-      return "The key is set; this host is not part of a TinyHumans ecosystem.";
+      return "The key is set; this host is not part of a hosted service ecosystem.";
     default:
       return "The key is set; the balance could not be read just now.";
   }

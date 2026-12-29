@@ -6,7 +6,7 @@
 // on" while agents cannot think is exactly the dishonesty the five-state
 // cognition model exists to prevent.
 //
-// Keys rework (issue #2306, slice 2a): TinyHumans is an ordinary catalogue row
+// Keys rework (issue #2306, slice 2a): The hosted service is an ordinary catalogue row
 // now, so most of what this file tested (`offersManaged`, the special add-list
 // entry) is gone with it — see `inference-catalogue.test.ts` and
 // `inference-connect.test.ts` for the ordinary-row behaviour that replaces it.
@@ -58,7 +58,7 @@ describe("what the legacy managed row says", () => {
   });
 });
 
-describe("showsLegacyManagedRow (keys rework, decision Q3: exactly one TinyHumans row)", () => {
+describe("showsLegacyManagedRow (keys rework, decision Q3: exactly one hosted service row)", () => {
   it("shows once the chain resolves and no row exists yet", () => {
     expect(showsLegacyManagedRow(managed("company_account"))).toBe(true);
     expect(showsLegacyManagedRow(managed("instance"))).toBe(true);

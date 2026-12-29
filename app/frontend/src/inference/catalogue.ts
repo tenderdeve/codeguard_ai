@@ -233,7 +233,7 @@ export const CLOUD_PROVIDERS: readonly CloudProvider[] = [
     auth: "bearer",
     keyPlaceholder: "ms-...",
   },
-  // TinyHumans (keys rework, issue #2306, slice 2a) is an ordinary catalogue
+  // The hosted service (keys rework, issue #2306, slice 2a) is an ordinary catalogue
   // row now: add the key, pick a model from its own list, save — the same flow
   // as every other cloud provider. Its model list and chat both live on the
   // OpenRouter-shaped proxy path; `MANAGED_OPTION_SLUG` in `./connect.ts` is
@@ -242,7 +242,7 @@ export const CLOUD_PROVIDERS: readonly CloudProvider[] = [
   // stay in the same order (`the_console_mirror_lists_the_same_cloud_providers`).
   {
     slug: "tinyhumans",
-    label: "TinyHumans",
+    label: "Hosted service",
     endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
     auth: "bearer",
     keyPlaceholder: "th-...",

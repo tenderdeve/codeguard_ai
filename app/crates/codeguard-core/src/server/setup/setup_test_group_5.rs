@@ -41,13 +41,13 @@ async fn secret(runtime: &CompanyRuntime, key: &str) -> Option<String> {
 /// A key shaped like a real one and worth nothing.
 const ACCOUNT_KEY: &str = "th-not-a-real-key";
 
-/// The wizard's managed branch collects the **company's** TinyHumans account
+/// The wizard's managed branch collects the **company's** hosted service account
 /// key, and the apply runs it through the same fan-out `PUT …/credential`
 /// does.
 ///
-/// This used to be two features wearing one name. Connecting TinyHumans on the
+/// This used to be two features wearing one name. Connecting the hosted service on the
 /// Account page wrote the account key and fanned it out — the Composio copy,
-/// the LLM copy, the `tinyhumans` row, the default. Connecting TinyHumans in
+/// the LLM copy, the `tinyhumans` row, the default. Connecting the hosted service in
 /// onboarding wrote the instance-wide `tinyhumans_api_key` setting, which
 /// fills none of those and is read once at boot. The console cannot make the
 /// real call itself (`PUT …/credential` is admin-scoped to a company, and
@@ -104,7 +104,7 @@ async fn the_wizards_account_key_fans_out_onto_the_company_it_seeds() {
     );
     // The load-bearing one: only the fan-out writes this. A wizard that stored
     // the key and stopped there leaves it empty, which is the state where
-    // "connected to TinyHumans" buys the operator no integrations at all.
+    // "connected to the hosted service" buys the operator no integrations at all.
     assert_eq!(
         secret(&runtime, crate::company::composio::TINYHUMANS_KEY_KEY).await,
         Some(ACCOUNT_KEY.to_string()),
@@ -337,7 +337,7 @@ async fn an_apply_with_no_provider_draft_adds_nothing_and_says_nothing() {
     assert!(providers.is_empty(), "{providers:?}");
 }
 
-/// TinyHumans picked on the **self-managed** branch goes through the same add
+/// The hosted service picked on the **self-managed** branch goes through the same add
 /// as anything else, including its slot guard.
 ///
 /// `provider/tinyhumans/key` is shared with the account-key fan-out, so the add
@@ -346,7 +346,7 @@ async fn an_apply_with_no_provider_draft_adds_nothing_and_says_nothing() {
 #[tokio::test]
 async fn tinyhumans_connected_on_the_self_managed_branch_lands_in_the_shared_slot() {
     let home_dir = home();
-    // The TinyHumans row's endpoint is the configured proxy, so this points it
+    // the hosted row's endpoint is the configured proxy, so this points it
     // at a closed local port: the add's probe then fails as transport, which is
     // not a class that rolls a cloud provider back, and no test ever dials the
     // real hub.

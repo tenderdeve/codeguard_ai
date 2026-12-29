@@ -341,11 +341,11 @@ pub enum CodeguardError {
         message: String,
     },
 
-    /// A TinyHumans backend transport or protocol failure. `code` is a stable
+    /// A hosted service backend transport or protocol failure. `code` is a stable
     /// machine-readable token (e.g. `unreachable`, `http_502`); `message` is the
     /// human-readable detail.
     #[error("tinyhumans error ({code}): {message}")]
-    TinyHumans {
+    HostedService {
         /// A stable, machine-readable failure token.
         code: String,
         /// A human-readable description of the failure.
@@ -561,7 +561,7 @@ impl CodeguardError {
             Self::WorkflowInvalid { .. } => "workflow_invalid".to_string(),
             Self::Config(_) => "config_error".to_string(),
             Self::Orchestration { code, .. } => code.clone(),
-            Self::TinyHumans { code, .. } => format!("tinyhumans_{code}"),
+            Self::HostedService { code, .. } => format!("tinyhumans_{code}"),
             Self::Chargebee { code, .. } => format!("chargebee_{code}"),
             Self::Paypal { code, .. } => format!("paypal_{code}"),
             Self::BackgroundTask(_) => "background_task".to_string(),

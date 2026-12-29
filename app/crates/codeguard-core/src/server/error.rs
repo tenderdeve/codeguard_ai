@@ -124,22 +124,22 @@ impl ApiError {
             // The company is at its roster-proposal burst cap: each call runs
             // a real, metered model pass, so this is a rate-limit refusal too.
             CodeguardError::RosterProposalRateLimit { .. } => StatusCode::TOO_MANY_REQUESTS,
-            // The TinyHumans hub: an unreachable backend degrades to 503 so
+            // the hosted hub: an unreachable backend degrades to 503 so
             // callers retry; any other protocol failure is an upstream 502. In
             // practice feedback forwarding swallows these (the report is
             // already stored locally), so this mapping only applies if a future
             // caller propagates one.
-            CodeguardError::TinyHumans { code, .. } if code == "unreachable" => {
+            CodeguardError::HostedService { code, .. } if code == "unreachable" => {
                 StatusCode::SERVICE_UNAVAILABLE
             }
-            // The shared feedback board needs a TinyHumans account; an instance
+            // The shared feedback board needs a hosted service account; an instance
             // provisioned without one simply has no board. That is a missing
             // surface, not an upstream fault, so it is a 404 the console can
             // treat as "hide the board" without special-casing a 502.
-            CodeguardError::TinyHumans { code, .. } if code == "no_board" => {
+            CodeguardError::HostedService { code, .. } if code == "no_board" => {
                 StatusCode::NOT_FOUND
             }
-            CodeguardError::TinyHumans { .. } => StatusCode::BAD_GATEWAY,
+            CodeguardError::HostedService { .. } => StatusCode::BAD_GATEWAY,
             _ => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }

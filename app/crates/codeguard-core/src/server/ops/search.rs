@@ -141,10 +141,10 @@ pub struct SearchStatus {
     pub granted: bool,
     /// Whether this build has the agent search tools compiled in at all.
     pub in_build: bool,
-    /// Whether managed search resolves from this company's copied TinyHumans
+    /// Whether managed search resolves from this company's copied the hosted service
     /// key or the deployment fallback.
     ///
-    /// The company key bills the company's TinyHumans account. The deployment
+    /// The company key bills the company's hosted service account. The deployment
     /// fallback instead bills the account of whoever runs this server; the
     /// per-company daily cap applies to both tiers.
     ///

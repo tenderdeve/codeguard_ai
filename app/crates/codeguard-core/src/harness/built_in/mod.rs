@@ -608,7 +608,7 @@ pub struct HarnessDeps {
     /// [`search_backend_handle_from_env`](crate::harness::provider::search_backend_handle_from_env),
     /// and [`HarnessPool::ensure`] attaches the company's `search/managed/key`
     /// as the request-time first tier. Searches authenticated by that key bill
-    /// the company's TinyHumans account; the deployment fallback bills the
+    /// the company's hosted service account; the deployment fallback bills the
     /// account of whoever runs this server. It also applies the company's
     /// `[tools].search_daily_calls` cap. When `Some` **and** a company
     /// **explicitly** grants `search` (never via `*`), [`build::build_agent`]
@@ -3487,7 +3487,7 @@ impl HarnessPool {
         }
     }
 
-    /// Managed Search with the company's copied TinyHumans key as the first
+    /// Managed Search with the company's copied the hosted service key as the first
     /// tier and the deployment credential as the fallback. The backend reads
     /// the company tier again for every request, so rotations need no roster
     /// rebuild; this resolver only ensures a backend exists when a previously

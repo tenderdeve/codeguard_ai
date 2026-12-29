@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 /// Cognition tiers a company may hint per agent. The client only names a tier;
-/// the TinyHumans backend maps tier → model SKU.
+/// the hosted backend maps tier → model SKU.
 pub const TIERS: &[&str] = &[
     "orchestrator",
     "reasoning",
@@ -1081,7 +1081,7 @@ pub struct GroupChat {
     ///
     /// Every key is optional and every default is the library's, so an
     /// omitted section is a no-op the way `tools` is: a desk of two runs
-    /// rounds of up to five, routes by Jev when the host has a TinyHumans
+    /// rounds of up to five, routes by Jev when the host has a hosted service
     /// key and by its lead otherwise, and asks nobody outside the room. See
     /// [`crate::hive::routing`] and `docs/spec/runtime/hive.md`.
     ///

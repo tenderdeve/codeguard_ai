@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// TinyHumans is exactly one row, however the company got there (keys rework,
+// The hosted service is exactly one row, however the company got there (keys rework,
 // issue #2306, slice 2a, decision Q3). Round-2 review, P2-6: the pure
 // predicate behind this (`showsLegacyManagedRow`) already had coverage, but
 // nothing rendered the actual list and counted the rows it produced — which
@@ -18,7 +18,7 @@ function tinyhumansRow(over: Partial<Provider> = {}): Provider {
   return {
     id: "prv_tinyhumans",
     slug: "tinyhumans",
-    label: "TinyHumans",
+    label: "Hosted service",
     kind: "tinyhumans",
     baseUrl: "https://api.tinyhumans.ai/agent-integrations/openrouter",
     models: {},
@@ -82,7 +82,7 @@ function rowCount(testid: string): number {
   return container.querySelectorAll(`[data-testid="${testid}"]`).length;
 }
 
-describe("TinyHumans is exactly one row (decision Q3)", () => {
+describe("The hosted service is exactly one row (decision Q3)", () => {
   it("shows the legacy row alone when no tinyhumans row exists yet", () => {
     render([], managed());
     expect(rowCount("inference-provider-managed")).toBe(1);
@@ -108,7 +108,7 @@ describe("TinyHumans is exactly one row (decision Q3)", () => {
     expect(rowCount("inference-provider-acme")).toBe(1);
   });
 
-  it("shows no TinyHumans row at all when nothing resolves and none is indexed", () => {
+  it("shows no hosted service row at all when nothing resolves and none is indexed", () => {
     render([], managed({ source: "none", configured: false }));
     expect(rowCount("inference-provider-managed")).toBe(0);
     expect(rowCount("inference-provider-tinyhumans")).toBe(0);

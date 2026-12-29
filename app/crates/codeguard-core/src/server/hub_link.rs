@@ -1,7 +1,7 @@
-//! The console side of the TinyHumans key grant: the PKCE secret, and the
+//! The console side of the hosted key grant: the PKCE secret, and the
 //! flows waiting on one.
 //!
-//! An admin clicks "Connect TinyHumans"; the browser goes to the hub, signs in,
+//! An admin clicks "Connect the hosted service"; the browser goes to the hub, signs in,
 //! approves; and the console comes back holding a one-time `code`. This module
 //! owns the half of that exchange the browser never sees.
 //!
@@ -11,7 +11,7 @@
 //! it in `sessionStorage`, and send it up with the code. It does not, for one
 //! reason: whoever holds the verifier can redeem the code, and whatever redeems
 //! the code receives the **key**. Putting the verifier in the browser would mean
-//! the browser redeems, which means a TinyHumans key with `connections` on it
+//! the browser redeems, which means a hosted service key with `connections` on it
 //! passes through a tab, a `fetch` response, and whatever a devtools panel or an
 //! extension makes of both — on its way to being sent straight back down to the
 //! host that needed it.

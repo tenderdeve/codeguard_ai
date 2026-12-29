@@ -5,7 +5,7 @@
 //! implementations. Consistent with the spec non-goal "not a model host", only
 //! two production surfaces ship:
 //!
-//! * [`HostedProvider`] / [`TenantProvider`] — talk to the hosted TinyHumans /
+//! * [`HostedProvider`] / [`TenantProvider`] — talk to the hosted the hosted service /
 //!   Medulla brain (and per-tenant BYOK endpoints) over an OpenAI-compatible
 //!   chat-completions endpoint. This is the sole production inference path;
 //!   there is no local-LLM or BYO-model seam beyond the tenant's own config.
@@ -50,7 +50,7 @@ use crate::ports::SecretStore;
 use crate::ports::types::CompanyId;
 
 /// Default hosted inference endpoint when only a bare `TINYHUMANS_API_KEY` is
-/// supplied: the TinyHumans OpenRouter proxy, the same endpoint as
+/// supplied: the hosted OpenRouter proxy, the same endpoint as
 /// [`inference::PLATFORM_BASE_URL`]. Production value; fallbacks use
 /// [`inference::platform_base_url`] so a configured `TINYHUMANS_API_URL` wins.
 pub const DEFAULT_TINYHUMANS_INFERENCE_URL: &str = inference::PLATFORM_BASE_URL;
@@ -164,13 +164,13 @@ pub trait HarnessModel: ChatModel<()> {
 ///   source ([`TinyhumansTokenSource::from_env`]: a projected `TINYHUMANS_TOKEN_FILE`
 ///   ahead of a static `TINYHUMANS_API_KEY`). **Nothing configured ⇒ `None`**, and
 ///   the runtime keeps its offline echo brain.
-/// * url — `CODEGUARD_INFERENCE_URL`, else the TinyHumans proxy derived from
+/// * url — `CODEGUARD_INFERENCE_URL`, else the hosted proxy derived from
 ///   `TINYHUMANS_API_URL`, else [`DEFAULT_TINYHUMANS_INFERENCE_URL`].
 /// * model — `CODEGUARD_INFERENCE_MODEL`, else [`DEFAULT_HOSTED_MODEL`].
 ///
 /// `CODEGUARD_INFERENCE_KEY` is checked first because it is a *different*
 /// credential — a per-tenant inference key an operator supplied — not the
-/// platform's TinyHumans identity. Within the platform identity itself the
+/// platform's hosted service identity. Within the platform identity itself the
 /// documented tier order (projected file over static key) applies.
 pub fn harness_inference_from_env(
     env: &dyn EnvSource,
@@ -237,7 +237,7 @@ pub(crate) fn hosted_endpoint_from_env_at(
 }
 
 /// The managed inference endpoint this deployment talks to, credential or no
-/// credential: `CODEGUARD_INFERENCE_URL` when set, else the TinyHumans
+/// credential: `CODEGUARD_INFERENCE_URL` when set, else the hosted
 /// OpenRouter proxy on `api_url` — the host's resolved `TINYHUMANS_API_URL` /
 /// `config.toml` `api_url` — else the same proxy on the `TINYHUMANS_API_URL`
 /// variable, else production.
@@ -1593,7 +1593,7 @@ pub struct HostedProviderConfig {
     pub extra_headers: Vec<(String, String)>,
 }
 
-/// Hosted TinyHumans / Medulla inference model.
+/// Hosted the hosted service / Medulla inference model.
 ///
 /// Speaks the OpenAI-compatible chat-completions wire format over HTTPS. This is
 /// the only production inference path the harness ships — there is no local or
@@ -1633,7 +1633,7 @@ impl HostedProvider {
 
     /// Builds the short-lived direct provider used before a company exists in
     /// onboarding. It speaks the same wire format without attaching the
-    /// TinyHumans product header to a third-party or local endpoint.
+    /// The hosted service product header to a third-party or local endpoint.
     pub fn new_direct(config: HostedProviderConfig, provider: &str) -> Self {
         Self {
             config,
@@ -1715,7 +1715,7 @@ impl ChatModel<()> for HostedProvider {
         let url = format!("{base_url}/chat/completions");
         let mut http = self.client.post(&url).json(&body);
         if self.product_identity {
-            // The normal constructor is the managed TinyHumans path. The
+            // The normal constructor is the managed hosted service path. The
             // direct setup constructor deliberately skips this on local/BYOK
             // endpoints, matching `request_plan`'s privacy boundary.
             let (name, value) = crate::product::product_identity_header();
@@ -1723,9 +1723,10 @@ impl ChatModel<()> for HostedProvider {
         }
         // Resolved per request, never captured: on the hosted platform this reads
         // a token file the cluster rewrites in place every few minutes.
-        let bearer = self.config.credential.current().await.map_err(|e| {
-            InferenceError::Model(format!("resolving the TinyHumans credential: {e}"))
-        })?;
+        let bearer =
+            self.config.credential.current().await.map_err(|e| {
+                InferenceError::Model(format!("resolving the hosted credential: {e}"))
+            })?;
         if let Some(bearer) = &bearer {
             http = http.bearer_auth(bearer);
         }
@@ -1748,7 +1749,7 @@ impl ChatModel<()> for HostedProvider {
             let text = response.text().await.unwrap_or_default();
             let error = format!("hosted inference returned {status}: {text}");
             let models_url = format!("{base_url}/models");
-            // The hosted, TinyHumans-managed backend has no harness-scoped
+            // The hosted, hosted backend has no harness-scoped
             // inference config to point to — it always resolves the company's
             // default `[inference]`.
             if let Some(advice) = model_unavailable_advice(status, &error, &models_url, None, None)
@@ -1868,7 +1869,7 @@ pub async fn request_plan(
     // endpoint (OpenRouter direct on the tenant's account, a self-hosted
     // OpenAI-compatible server, a local Ollama); sending them our `x-sdk-name`
     // would leak which product a tenant is running to an operator who has no
-    // relationship with TinyHumans and gains nothing from knowing it.
+    // relationship with the hosted service and gains nothing from knowing it.
     //
     // Keyed on `is_proxied()` rather than the provider kind: after `managed`'s
     // removal the kind no longer distinguishes our endpoint from OpenRouter's,
@@ -1943,7 +1944,7 @@ pub(crate) fn is_model_unavailable_failure(error: &ProviderError) -> bool {
 /// `models_url` is the catalog endpoint for the request that actually failed —
 /// `{base_url}/models`, the same pattern [`discover_local_model`] already uses.
 /// Callers derive it from the same `base_url` that built the chat-completions
-/// URL rather than this function assuming TinyHumans' `/openai/v1/models`: for
+/// URL rather than this function assuming the hosted service' `/openai/v1/models`: for
 /// a direct OpenRouter, Ollama, or arbitrary `openai_compatible` BYOK endpoint
 /// (issue #1811 follow-up) that path 404s and points the operator at the wrong
 /// catalog.
@@ -2186,7 +2187,7 @@ async fn send_body(
         // `RequestPlan::url`'s doc and `request_plan`'s construction of it), so
         // this recovers the same `base_url` the failed request actually used —
         // OpenRouter's, Ollama's, or an arbitrary `openai_compatible` endpoint's,
-        // not a hard-coded TinyHumans path.
+        // not a hard-coded the hosted service path.
         let models_url = plan
             .url
             .strip_suffix("/chat/completions")

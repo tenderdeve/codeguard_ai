@@ -313,7 +313,7 @@ fn browser_analytics_config_accepts_only_plain_collector_urls() {
         public_browser_endpoint("https://collector.example/api/track/").as_deref(),
         Some("https://collector.example/api")
     );
-    // The TinyHumans self-hosted collector: the host posts to `…/api/track`,
+    // the hosted self-hosted collector: the host posts to `…/api/track`,
     // and the browser SDK (`openpanel-init.js`) must get the `…/api` base.
     assert_eq!(
         public_browser_endpoint("https://panel.tinyhumans.ai/api/track").as_deref(),
@@ -455,7 +455,7 @@ async fn console_config_route_returns_uncached_javascript() {
 ///
 /// `std::env::var` maps a non-Unicode value to the same `Err` as an unset
 /// one, so reading through it treated an operator's mistyped
-/// `CODEGUARD_ANALYTICS_ENDPOINT` as absent and published the TinyHumans
+/// `CODEGUARD_ANALYTICS_ENDPOINT` as absent and published the hosted
 /// collector to the browser anyway — the same failure
 /// `analytics::config::resolve` avoids for the host tracker by reading
 /// through `get_os` and reporting `Silence::UnusableEndpoint` instead.

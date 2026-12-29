@@ -65,7 +65,7 @@ export interface InferenceActions {
   /**
    * @deprecated keys-rework #2306, decision X6: the console no longer calls
    * `PUT …/inference/managed/key` to add or replace a key — every provider,
-   * TinyHumans included, goes through `add`/`edit` instead. Kept only for
+   * The hosted service included, goes through `add`/`edit` instead. Kept only for
    * clearing a **pre-row** legacy credential (`ProviderList`'s deprecated
    * "Remove key" on the legacy Managed row), which has no indexed row to
    * `edit` yet. Removable once item 10 drops the fallback chains.

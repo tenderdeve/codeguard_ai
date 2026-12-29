@@ -598,7 +598,7 @@ pub(crate) async fn add_provider_inner(
     // hold the legacy Managed row's key with no index record behind it (set
     // through `PUT …/inference/managed/key`, or the account-key fan-out).
     // Every rollback below clears that slot (`roll_back_add` →
-    // `store::delete_provider`, `clear_orphaned_key`), so a failed TinyHumans
+    // `store::delete_provider`, `clear_orphaned_key`), so a failed the hosted service
     // add would silently delete a key nothing here wrote. Read the old value
     // now and put it back after any rollback.
     let previous_key = if plan.slug == crate::company::inference::MANAGED_SLUG {
@@ -1029,7 +1029,7 @@ struct AddPlan {
 /// normalised and scheme-checked here; a CLI login supplies neither and skips
 /// the probe because there is nothing to present.
 ///
-/// `api_url` is this instance's configured TinyHumans platform
+/// `api_url` is this instance's configured the hosted service platform
 /// (`AppConfig::api_url`, from `TINYHUMANS_API_URL`): the `tinyhumans` row's
 /// endpoint is derived from it rather than read off the catalogue, so a
 /// staging or local platform gets a row that points at itself — see
@@ -1045,7 +1045,7 @@ fn plan_add(
     let invalid = |msg: String| ApiError(CodeguardError::InvalidRequest(msg));
 
     if let Some(cloud) = catalogue::cloud_provider(kind) {
-        // Keys rework (#2306), slice 2a: TinyHumans is an ordinary cloud row,
+        // Keys rework (#2306), slice 2a: The hosted service is an ordinary cloud row,
         // but unlike every other cloud kind it has no fallback identity to
         // probe with (D-set forbids reusing `tinyhumans/key` or the instance
         // token on an indexed row — `catalog_shape_for`'s doc explains why an
@@ -1053,7 +1053,7 @@ fn plan_add(
         // with nothing to authenticate its probe, silently landing on
         // `unchecked` health forever.
         if cloud.slug == crate::company::inference::MANAGED_SLUG && !has_key {
-            return Err(invalid("TinyHumans needs an API key.".to_string()));
+            return Err(invalid("The hosted service needs an API key.".to_string()));
         }
         let base_url = if cloud.slug == crate::company::inference::MANAGED_SLUG {
             catalogue::tinyhumans_proxy_url(api_url)
@@ -1219,7 +1219,7 @@ async fn clear_orphaned_key(runtime: &CompanyRuntime, slug: &str) {
 /// Puts back a key that an add replaced and then rolled back (keys rework,
 /// issue #2306, slice 2a). `None` does nothing.
 ///
-/// `provider/<slug>/key` is one slot; a TinyHumans add overwrites it before it
+/// `provider/<slug>/key` is one slot; a hosted service add overwrites it before it
 /// knows whether the add will stick (`add_provider` writes the key before the
 /// record, so the probe can read it by slug). A rollback then clears that same
 /// slot (`roll_back_add` → `store::delete_provider`; `clear_orphaned_key`),
@@ -2035,7 +2035,7 @@ async fn require_provider(
 /// quietly demoted, and managed gets that treatment too.
 ///
 /// DEPRECATED(keys-rework #2306): decision D-managed-toggle (X3, 2026-09-15)
-/// — TinyHumans has no special switch any more. A `tinyhumans` row's on/off
+/// — the hosted service has no special switch any more. A `tinyhumans` row's on/off
 /// is the ordinary per-row `set_enabled` above, in-use-guarded like any
 /// other provider. This route (and `inference/managed/enabled`) stays only
 /// for the **legacy** Managed chain — the fallback that resolves with no

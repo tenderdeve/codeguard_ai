@@ -282,7 +282,7 @@ export function ProvidersTab({
         // **Ask before writing, not after refusing.** A model is always
         // required (D-model), and the only honest moment to ask is with that
         // endpoint's own catalogue in hand. This runs for every kind now —
-        // TinyHumans included (decision X6: the console no longer calls the
+        // The hosted service included (decision X6: the console no longer calls the
         // deprecated `PUT …/inference/managed/key`; it goes through this same
         // add flow like everything else) — never conditionally on whether the
         // endpoint "needs" one.
@@ -558,7 +558,7 @@ export function ProvidersTab({
               })
             }
             onManagedTest={() => runTest(MANAGED_SLUG, actions.testManagedChain)}
-            // Decision X6: opens the ordinary TinyHumans catalogue add/edit
+            // Decision X6: opens the ordinary the hosted service catalogue add/edit
             // flow, never the deprecated `PUT …/inference/managed/key` route
             // directly.
             onManagedReplaceKey={() => openConnect({ connecting: MANAGED_OPTION_SLUG, editing: null })}

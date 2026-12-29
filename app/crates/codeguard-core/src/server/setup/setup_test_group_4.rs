@@ -79,7 +79,7 @@ async fn secret(runtime: &crate::company::runtime::CompanyRuntime, key: &str) ->
         .map(|crate::ports::types::SecretValue(value)| value)
 }
 
-/// The wizard's managed branch collects the company's TinyHumans account key
+/// The wizard's managed branch collects the company's hosted service account key
 /// and runs it through the same fan-out `PUT …/credential` does, so the
 /// Composio and LLM copies are filled rather than left empty.
 #[tokio::test]

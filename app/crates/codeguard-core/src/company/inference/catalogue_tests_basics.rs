@@ -213,7 +213,7 @@ fn the_proxy_url_follows_api_url_and_defaults_to_the_catalogue_endpoint() {
 fn tinyhumans_owns_its_slug_and_is_a_catalogue_row() {
     // `provider/tinyhumans/key` is where the managed credential lives, and
     // `managed` is the word the route grammar uses. A custom provider named
-    // "TinyHumans" slugified straight into the first: adding it stored a
+    // "The hosted service" slugified straight into the first: adding it stored a
     // vendor key where managed reads it, a managed test presented that key
     // to the platform endpoint, and removing the custom row took managed's
     // credential with it.

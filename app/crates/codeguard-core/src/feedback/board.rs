@@ -2,7 +2,7 @@
 //!
 //! The local feedback loop ([`super::service`]) is private by construction — an
 //! operator's report is captured on their machine and, at most, forwarded to
-//! the TinyHumans hub. The *board* is the other half: the public, cross-product
+//! the hosted hub. The *board* is the other half: the public, cross-product
 //! list of what everyone else asked for, the same one OpenHuman's console reads
 //! (`GET /feedback`), with votes, comments and a triage status.
 //!
@@ -216,7 +216,7 @@ impl TryFrom<i8> for VoteValue {
 /// One item on the board, as the console renders it.
 ///
 /// `my_vote` is resolved by the hub for the calling credential, which on this
-/// runtime is the instance's own TinyHumans account: everyone using this
+/// runtime is the instance's own hosted service account: everyone using this
 /// console votes as that account, so a vote is the *instance's* vote, not a
 /// per-operator one. That is the same identity the local loop already files
 /// under (see [`super::tinyhumans`]).

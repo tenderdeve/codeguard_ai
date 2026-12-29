@@ -124,11 +124,11 @@ const INACTIVE_TOKEN_NOTE: &str = "Composio token saved for the managed route. T
 /// visible from the company's own account, so the grid will look empty until
 /// they are connected again there.
 const BYOK_NOTE: &str = "This company now reaches Composio through its own account. Agents pick \
-     that up on their next turn. Providers connected through TinyHumans-managed Composio stay in \
+     that up on their next turn. Providers connected through hosted Composio stay in \
      that account — connect them again here, or clear the key to switch back.";
 
 /// The reminder attached to giving the managed route back.
-const MANAGED_NOTE: &str = "Composio API key cleared. This company is back on TinyHumans-managed \
+const MANAGED_NOTE: &str = "Composio API key cleared. This company is back on hosted \
      Composio from the agents' next turn, with the providers it had connected there.";
 
 /// The toolkits the console should offer for a company, whether that answer
@@ -196,7 +196,7 @@ async fn open_mode_toolkits(runtime: &CompanyRuntime) -> OpenModeToolkits {
 /// Drop this company's cached catalog.
 ///
 /// Exposed because the catalog is a property of the **credential**, not of the
-/// Composio token alone: changing the company's TinyHumans key
+/// Composio token alone: changing the company's hosted service key
 /// ([`ops::company_key`](super::company_key)) can change which account the
 /// backend resolves and therefore which catalog it serves. Both writes evict
 /// through here rather than each reaching into the cache with its own key
@@ -321,7 +321,7 @@ struct ComposioStatusDto {
     /// A tier name, never a credential and never a path.
     credential_source: CredentialSource,
     /// Which tier the **managed** chain resolves to, whatever [`Self::mode`]
-    /// says — the company's own backend token, then its TinyHumans key, then
+    /// says — the company's own backend token, then its hosted service key, then
     /// this instance's platform identity, then nothing.
     ///
     /// Under `managed` this is [`Self::credential_source`] by construction:
@@ -722,7 +722,7 @@ fn composio_used_by(
 /// template here reads self-referentially: "Composio's key is used by
 /// Composio." That is not a mistake. The `surfaces` vocabulary
 /// (`llm`/`composio`/`search`) exists to name *other* product areas that
-/// share one credential — e.g. the TinyHumans account key also brokering
+/// share one credential — e.g. the hosted account key also brokering
 /// Composio — and Composio clearing its *own* token or key has exactly one
 /// surface that can depend on it: Composio itself, via the toolkit
 /// connections pinned under it. There is no better noun in the shared
@@ -813,7 +813,7 @@ async fn set_token(
     Ok(Json(MutationResponse {
         status,
         note,
-        // Not probed. This route sets a bearer the *TinyHumans backend*
+        // Not probed. This route sets a bearer the *the hosted service backend*
         // recognises, and there is no cheap call here that distinguishes a bad
         // bearer from a backend that is down — which is the distinction the
         // whole classifier exists to make. Checking it badly would be worse
@@ -1113,7 +1113,7 @@ async fn test_api_key(company: AdminScopedCompany) -> Result<Json<ApiKeyTestDto>
     // distinction.
     let Some(api_key) = api_key else {
         return Err(ApiError(crate::error::CodeguardError::NotConfigured(
-            "this company is on TinyHumans-managed Composio, so there is no API key to test — \
+            "this company is on hosted Composio, so there is no API key to test — \
              paste one to bring its own Composio account"
                 .to_string(),
         )));
@@ -1182,7 +1182,7 @@ pub(crate) struct ApiKeyTestDto {
 }
 
 /// `POST …/composio/tinyhumans/key/from-account` — copy this company's
-/// TinyHumans account key (`company_key::KEY_KEY`, set on the Account page)
+/// The hosted service account key (`company_key::KEY_KEY`, set on the Account page)
 /// into `composio/tinyhumans/key`, for the reuse banner offered once Composio's
 /// own copy is gone but the account key still exists
 /// (`docs/key-reworks/phase-4c-reuse-banner.md`, keys rework #2306).
@@ -1361,16 +1361,16 @@ pub(crate) async fn resolve_tenant(
     if !access.credential.configured() {
         // The two routes fail for different reasons and are recoverable in
         // different places, so they say different things. A BYOK company told
-        // to "set its TinyHumans credential" would be sent to a control that
+        // to "set its hosted service credential" would be sent to a control that
         // has no effect on the route it chose.
         return Err(ApiError(crate::error::CodeguardError::NotConfigured(
             match access.mode {
                 ComposioMode::Byok => "this company uses its own Composio account but no Composio \
-                     API key is stored — paste one, or clear it to go back to TinyHumans-managed \
+                     API key is stored — paste one, or clear it to go back to hosted \
                      Composio"
                     .to_string(),
                 ComposioMode::Managed => "no Composio credential is available for this company — \
-                     set the company's TinyHumans credential, or paste its own Composio token"
+                     set the company's hosted service credential, or paste its own Composio token"
                     .to_string(),
             },
         )));
@@ -1391,7 +1391,7 @@ async fn authorize_impl(
     let connect_url = crate::harness::composio::authorize_connect_url(&config, &toolkit)
         .await
         .map_err(|err| {
-            ApiError(crate::error::CodeguardError::TinyHumans {
+            ApiError(crate::error::CodeguardError::HostedService {
                 code: "composio_authorize".to_string(),
                 message: err.to_string(),
             })
@@ -1405,7 +1405,7 @@ async fn connections_impl(runtime: &CompanyRuntime) -> Result<Json<Vec<Connectio
     let rows = crate::harness::composio::list_connections_detailed(&config)
         .await
         .map_err(|err| {
-            ApiError(crate::error::CodeguardError::TinyHumans {
+            ApiError(crate::error::CodeguardError::HostedService {
                 code: "composio_connections".to_string(),
                 message: err.to_string(),
             })
@@ -1566,10 +1566,12 @@ async fn disconnect_impl(
             DisconnectError::NotFound(message) => {
                 ApiError(crate::error::CodeguardError::NotFound(message))
             }
-            DisconnectError::Upstream(err) => ApiError(crate::error::CodeguardError::TinyHumans {
-                code: "composio_disconnect".to_string(),
-                message: err.to_string(),
-            }),
+            DisconnectError::Upstream(err) => {
+                ApiError(crate::error::CodeguardError::HostedService {
+                    code: "composio_disconnect".to_string(),
+                    message: err.to_string(),
+                })
+            }
         })?;
     // A pin naming the account just revoked would be sent on the next execute
     // and refused — so disconnecting the account a company *did not* choose
@@ -1691,7 +1693,7 @@ async fn set_default_impl(
         DisconnectError::NotFound(message) => {
             ApiError(crate::error::CodeguardError::NotFound(message))
         }
-        DisconnectError::Upstream(err) => ApiError(crate::error::CodeguardError::TinyHumans {
+        DisconnectError::Upstream(err) => ApiError(crate::error::CodeguardError::HostedService {
             code: "composio_set_default".to_string(),
             message: err.to_string(),
         }),

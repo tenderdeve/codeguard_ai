@@ -76,7 +76,7 @@ interface Props {
 }
 
 /**
- * "Connect to TinyHumans" — the Account page's API-key option.
+ * "Connect to the hosted service" — the Account page's API-key option.
  *
  * The same ask the setup wizard makes for Managed — a key field and, for the
  * operator who has none, a link to where one is created — plus what the
@@ -92,7 +92,7 @@ interface Props {
  * fails — plus, since the keys rework (issue #2306), one conditional line
  * naming the LLM/Composio/Search slots this save would fill (Q9) and, when the host
  * answers `needsModel`, a second step asking for the model to finish setting
- * up TinyHumans for LLM. Still no other explanatory paragraph.
+ * up the hosted service for LLM. Still no other explanatory paragraph.
  *
  * ## What it writes
  *
@@ -172,7 +172,7 @@ export function AccountKeyDialog({
                   models={modelStep.models}
                   catalogError={
                     modelStep.models.length === 0
-                      ? "TinyHumans did not list its models, so type an id."
+                      ? "The hosted service did not list its models, so type an id."
                       : undefined
                   }
                 />
@@ -212,7 +212,7 @@ export function AccountKeyDialog({
         ) : (
           <>
             <DialogHeader>
-              <DialogTitle>{replacing ? "Replace your API key" : "Connect to TinyHumans"}</DialogTitle>
+              <DialogTitle>{replacing ? "Replace your API key" : "Connect to the hosted service"}</DialogTitle>
             </DialogHeader>
 
             <form
@@ -240,10 +240,10 @@ export function AccountKeyDialog({
                     ) : (
                       <Sparkles className="size-4" />
                     )}
-                    {replacing ? "Reconnect with TinyHumans" : "Connect with TinyHumans"}
+                    {replacing ? "Reconnect with the hosted service" : "Connect with the hosted service"}
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    Sign in to TinyHumans and this company gets its key automatically — nothing
+                    Sign in to the hosted service and this company gets its key automatically — nothing
                     to copy.
                   </p>
                   <p className="text-2xs font-medium uppercase tracking-wide text-muted-foreground">

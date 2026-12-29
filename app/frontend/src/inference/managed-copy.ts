@@ -5,7 +5,7 @@
 // **legacy, pre-row** state — a company whose managed chain resolves through
 // its account or the instance identity with no `tinyhumans` row yet (see
 // `showsLegacyManagedRow` in `ProviderList.tsx`). Once such a company adds
-// TinyHumans (the ordinary catalogue row, slice 2a) none of this renders for
+// The hosted service (the ordinary catalogue row, slice 2a) none of this renders for
 // it again. Removable once item 10 (dropping the fallback chains) makes the
 // legacy row unreachable — see `docs/key-reworks/not-handled.md`.
 
@@ -43,7 +43,7 @@ export const MANAGED_TARGET_LABEL = "Managed";
  *
  * @deprecated keys-rework #2306: see the module doc. Unlike the routing-era
  * version, there is no "Managed is the floor" special case here any more —
- * TinyHumans is an ordinary provider once it has a row, and this only speaks
+ * The hosted service is an ordinary provider once it has a row, and this only speaks
  * to the pre-row legacy chain.
  */
 export function nothingCanAnswer(providers: readonly Provider[], managedConfigured?: boolean): boolean {

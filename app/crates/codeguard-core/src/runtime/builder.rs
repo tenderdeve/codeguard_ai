@@ -654,7 +654,7 @@ pub struct RuntimeBuilder {
     media_backend: Option<crate::harness::toolbelt::MediaBackend>,
     /// Issue #238: the MANAGED web-search deployment fallback (env-resolved
     /// platform credential + URL). The harness prepends the company's copied
-    /// TinyHumans key at request time. With neither credential, `web_search`
+    /// The hosted service key at request time. With neither credential, `web_search`
     /// fails closed. Only consumed when a company explicitly grants `search`.
     #[cfg(feature = "openhuman")]
     search_backend: Option<crate::harness::search::SearchBackend>,
@@ -794,14 +794,14 @@ impl RuntimeBuilder {
         self
     }
 
-    /// Provides the TinyHumans hosted-brain credential. Without it, hosted mode
+    /// Provides the hosted hosted-brain credential. Without it, hosted mode
     /// degrades to [`EchoBrain`]. Never logged.
     pub fn with_credential(mut self, credential: SecretValue) -> Self {
         self.credential = Some(credential);
         self
     }
 
-    /// Sets the TinyHumans platform API base URL this runtime is on — the
+    /// Sets the hosted platform API base URL this runtime is on — the
     /// host's resolved `api_url`. It builds the networked transport under the
     /// `medulla` feature, and it is what the managed inference endpoint is
     /// derived from when no explicit default was attached
@@ -813,7 +813,7 @@ impl RuntimeBuilder {
 
     /// The managed default every resolver on this runtime shares: the attached
     /// harness inference (endpoint + instance credential) when there is one,
-    /// else the TinyHumans proxy on [`with_api_url`](Self::with_api_url)'s
+    /// else the hosted proxy on [`with_api_url`](Self::with_api_url)'s
     /// platform (production when none was given) with no credential.
     ///
     /// Never `None`. The endpoint is a fact about the deployment; whether a
@@ -1278,10 +1278,10 @@ impl RuntimeBuilder {
         self
     }
 
-    /// Wires the TinyHumans hub for feedback forwarding (default: none → file
+    /// Wires the hosted hub for feedback forwarding (default: none → file
     /// to GitHub instead).
     ///
-    /// Set this only on a provisioned instance — one with a TinyHumans
+    /// Set this only on a provisioned instance — one with a hosted service
     /// credential. Its presence redirects feedback to the hub, where it is
     /// recorded on behalf of the credential's owner.
     pub fn with_tinyhumans_feedback(mut self, client: Arc<dyn TinyHumansClient>) -> Self {

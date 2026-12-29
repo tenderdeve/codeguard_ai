@@ -13,7 +13,7 @@ import {
 /**
  * The feedback board's rules, away from its pixels.
  *
- * The board is a proxy of the TinyHumans hub, so the console cannot be trusted
+ * The board is a proxy of the hosted hub, so the console cannot be trusted
  * to "just re-fetch and see": between the click and the answer it renders an
  * optimistic row, and every bug that matters lives in that gap — a vote counted
  * twice, a retraction that adds instead of removes, a row that survives a

@@ -14,7 +14,7 @@
 //! the [`EnvSource`] seam, which tests satisfy with an in-memory map (no
 //! `std::env::set_var` races).
 //!
-//! `api_url` defaults to the production TinyHumans hub, which is the right
+//! `api_url` defaults to the production the hosted service hub, which is the right
 //! built-in for a deployment an operator owns (self-hosted, desktop) — there
 //! is nothing else it could mean. A [`Deployment::HostedTenant`] container
 //! instead receives every setting from the platform that provisions it, so the
@@ -33,10 +33,10 @@ use crate::app::deployment::Deployment;
 use crate::error::{CodeguardError, Result};
 use crate::ports::types::SecretValue;
 
-/// Default TinyHumans orchestration API base URL.
+/// Default the hosted service orchestration API base URL.
 pub const DEFAULT_API_URL: &str = "http://127.0.0.1:9";
 
-/// The variable that names the TinyHumans **site** — the dashboard an operator
+/// The variable that names the hosted **site** — the dashboard an operator
 /// is sent to for the two things the console deliberately cannot do: revoke a
 /// key, and top the account up.
 ///
@@ -296,11 +296,11 @@ impl EnvSource for MapEnv {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct ConfigFile {
-    /// TinyHumans API credential (the hosted-brain bearer token).
+    /// The hosted service API credential (the hosted-brain bearer token).
     pub tinyhumans_api_key: Option<String>,
-    /// TinyHumans orchestration API base URL.
+    /// The hosted service orchestration API base URL.
     pub api_url: Option<String>,
-    /// TinyHumans site base URL, when the deployment's front end is not the one
+    /// The hosted service site base URL, when the deployment's front end is not the one
     /// [`WEB_URL_ENV`] describes deriving. Unset — the normal case — derives it
     /// from `api_url`.
     pub web_url: Option<String>,
@@ -637,9 +637,9 @@ pub struct RuntimeConfig {
     pub bind: String,
     /// Data directory holding company bundles and `config.toml`.
     pub data_dir: PathBuf,
-    /// TinyHumans orchestration API base URL.
+    /// The hosted service orchestration API base URL.
     pub api_url: String,
-    /// TinyHumans site base URL, when one is stated. `None` derives it from
+    /// The hosted service site base URL, when one is stated. `None` derives it from
     /// [`Self::api_url`] — see [`WEB_URL_ENV`].
     pub web_url: Option<String>,
     /// Which brain the runtime drives.
@@ -653,9 +653,9 @@ pub struct RuntimeConfig {
     pub public_url: Option<String>,
     /// GitHub token, if configured. Redacted in `Debug`.
     pub github_token: Option<SecretValue>,
-    /// TinyHumans hosted-brain credential, if configured. Redacted in `Debug`.
+    /// The hosted service hosted-brain credential, if configured. Redacted in `Debug`.
     pub tinyhumans_credential: Option<SecretValue>,
-    /// Path to the platform-projected TinyHumans token file
+    /// Path to the platform-projected hosted service token file
     /// ([`TOKEN_FILE_ENV`](crate::company::credentials::TOKEN_FILE_ENV)), when the
     /// platform hands this instance a rotating, audience-bound identity instead of
     /// a static key. A path, not a secret — safe to print.
@@ -675,7 +675,7 @@ impl RuntimeConfig {
         self.brain_mode == BrainMode::Hosted && self.credential_available()
     }
 
-    /// Whether a TinyHumans credential can be obtained at all.
+    /// Whether a hosted service credential can be obtained at all.
     ///
     /// The question is "can I get a token?", not "do I hold a secret?": a hosted
     /// tenant holds nothing and reads a projected file that rotates in place, so

@@ -315,7 +315,7 @@ export interface SetupInput {
    */
   admin_password?: string | null;
   /**
-   * The TinyHumans account key the managed branch collected, stored against
+   * the hosted account key the managed branch collected, stored against
    * the company this call seeds and fanned out from there.
    *
    * The **company's** credential — what `setCompanyCredential` writes from the
@@ -331,7 +331,7 @@ export interface SetupInput {
    */
   tinyhumans_key?: string | null;
   /**
-   * The model to finish the TinyHumans row with — the one the setup probe
+   * The model to finish the hosted row with — the one the setup probe
    * actually reached.
    *
    * Omitted when the probe named none, which the fan-out reports back through
@@ -360,7 +360,7 @@ export interface SetupInput {
    *
    * One field for two routes, because the Connections dialog is one form for
    * both: a company's own Composio API key (which also selects BYOK), or a
-   * token for the TinyHumans-managed route. The values are the same two
+   * token for the hosted route. The values are the same two
    * `ComposioForm.credential` carries, so the form's own answer travels
    * unchanged.
    */

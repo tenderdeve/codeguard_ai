@@ -155,7 +155,7 @@ export function ProviderConnectDialog({
   noDefaultYet?: boolean;
   /**
    * Whether connecting this option replaces a key already saved for the legacy
-   * Managed row (keys rework, issue #2306, slice 2a) — TinyHumans and the
+   * Managed row (keys rework, issue #2306, slice 2a) — the hosted service and the
    * legacy chain share one slot, `provider/tinyhumans/key`.
    */
   replacesKey?: boolean;
@@ -402,7 +402,7 @@ export function ProviderConnectDialog({
                     className="text-xs text-muted-foreground"
                     data-testid="inference-connect-replaces-key"
                   >
-                    A key is already saved for Managed. Connecting TinyHumans replaces it with
+                    A key is already saved for Managed. Connecting the hosted service replaces it with
                     this one.
                   </p>
                 )}
@@ -410,7 +410,7 @@ export function ProviderConnectDialog({
             )}
 
             {/* Managed has two ways in, and only one of them is a key. The other
-                writes the company's TinyHumans **account**, which is a different
+                writes the company's hosted service **account**, which is a different
                 credential with a different lifecycle — it is rotated, and it moves
                 every brokered surface at once, not just this one. It already has a
                 home on Connections → API Keys → Account (round-2 review, P3-1:
@@ -421,7 +421,7 @@ export function ProviderConnectDialog({
                 rather than duplicating it. */}
             {managed && (
               <div className="grid gap-1.5 rounded-md border border-border px-3 py-2">
-                <p className="text-sm font-medium">Or connect your TinyHumans account</p>
+                <p className="text-sm font-medium">Or connect your hosted service account</p>
                 <p className="text-xs text-muted-foreground">
                   One account key pays for thinking and for app connections, and rotating it
                   reaches both. Set it up on Connections → API Keys → Account.

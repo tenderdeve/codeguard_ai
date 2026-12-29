@@ -6,7 +6,7 @@ use serde_json::json;
 
 /// The hosted shape, driven through the env seam (no process mutation): a
 /// company that pasted nothing reads `attested` from the instance identity,
-/// its own TinyHumans key outranks that, its own Composio token outranks
+/// its own hosted service key outranks that, its own Composio token outranks
 /// both, and with none of the three the answer is `none`.
 ///
 /// Drives the **real** resolver through a real secret store rather than a
@@ -74,7 +74,7 @@ async fn credential_source_matrix_follows_the_resolver_precedence() {
         CredentialSource::Static
     );
 
-    // The company's own TinyHumans key outranks the instance identity — a
+    // The company's own hosted service key outranks the instance identity — a
     // company with a key set connects providers as *itself*, not as the pod
     // it happens to run in (issue #586)…
     company_key::store_key(&id, secrets.as_ref(), "th_company")

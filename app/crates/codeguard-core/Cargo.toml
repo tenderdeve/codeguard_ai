@@ -21,7 +21,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Company operating system scaffold built on OpenHuman and TinyHumans Rust modules."
+description = "Company operating system scaffold built on OpenHuman and the hosted service Rust modules."
 readme = "../../README.md"
 build = "build.rs"
 keywords = ["company", "agents", "openhuman", "tinyagents", "axum"]
@@ -239,7 +239,7 @@ openhuman_core = { package = "openhuman", path = "../../vendor/openhuman/crates/
 # for `AgentSpec::mcp`, which is how a company agent reaches this host's own
 # tools (Phase 3 serves them over MCP).
 openhuman-embed = { path = "../../vendor/openhuman/crates/openhuman-embed", optional = true, default-features = false, features = ["mcp", "skills"] }
-# The TinyHumans backend transport for the same core. At the 1ecf1b0 pin
+# the hosted backend transport for the same core. At the 1ecf1b0 pin
 # `openhuman-embed` alone installs NO backend transport: every hosted-backend
 # surface (`/agent-integrations/*` — managed search, Composio, media) answers
 # `BACKEND_UNAVAILABLE` until a host installs one. This crate carries the
@@ -482,7 +482,7 @@ mongodb = { version = "3", optional = true }
 # resolves one copy.
 tinymemory-integrations = { path = "../../vendor/openhuman/vendor/tinymemory/crates/tinymemory-integrations", optional = true, default-features = false, features = ["sources-network"] }
 
-# The TinyHumans backend's own SDK, for the hub calls this host makes directly
+# the hosted backend's own SDK, for the hub calls this host makes directly
 # (feedback forwarding, the key exchange). Same byte-identical path openhuman's
 # `openhuman-tinyhumans` uses, without the Socket.IO default.
 tinyhumans-sdk = { path = "../../vendor/openhuman/vendor/tinyhumans-sdk", optional = true, default-features = false }
@@ -639,7 +639,7 @@ composio = ["openhuman"]
 # mock + the whole filing flow compile without this; only `HttpGitHubClient` is
 # gated behind it.
 github = ["dep:reqwest"]
-# Real HTTP forwarding of feedback to the TinyHumans hub, so a provisioned
+# Real HTTP forwarding of feedback to the hosted hub, so a provisioned
 # instance records reports against its credential's owner. The
 # `TinyHumansClient` trait + offline mock + the whole routing decision compile
 # without this; only `HttpTinyHumansClient` is gated behind it.
@@ -781,7 +781,7 @@ tinymemory-api = { path = "../../vendor/openhuman/vendor/tinymemory/crates/tinym
 # into normal builds, so the shipped binary is unchanged.
 tokio = { version = "1", features = ["test-util"] }
 # The Jev transport's tests (`src/hive/jev_tests.rs`) stand up a fake
-# TinyHumans System One proxy and assert the bearer, the URL, the one retry
+# the hosted service System One proxy and assert the bearer, the URL, the one retry
 # and the timeout against real HTTP rather than a scripted `SystemOneTransport`
 # — the transport IS the thing under test. Dev-only; the shipped binary keeps
 # `reqwest` alone.

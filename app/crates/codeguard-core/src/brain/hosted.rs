@@ -73,7 +73,7 @@ impl HostedMedullaBrain {
     /// Builds a hosted brain for `company` addressed as `codeguard:<slug>`.
     ///
     /// `slug` is the company's manifest-derived slug (typically the same string
-    /// as the [`CompanyId`]); `credential` is the TinyHumans bearer token and is
+    /// as the [`CompanyId`]); `credential` is the hosted bearer token and is
     /// never logged. `tool_catalog` is the device-tool manifest registered with
     /// Medulla on the first cycle.
     pub fn new(

@@ -394,7 +394,7 @@ fn runtime_override_advice_names_the_override_not_the_shadowed_manifest() {
 
 /// Issue #1811 follow-up (Codex review on #1824): a direct OpenRouter,
 /// Ollama, or arbitrary `openai_compatible` BYOK endpoint must get *its own*
-/// catalog URL in the advice, not the TinyHumans-managed `/openai/v1/models`
+/// catalog URL in the advice, not the hosted `/openai/v1/models`
 /// path. Before the fix this string was hard-coded regardless of
 /// `models_url`, so this assertion fails on the pre-fix code even though the
 /// raw provider error here (OpenRouter's own wording) never mentions
@@ -416,7 +416,7 @@ fn byok_provider_advice_points_at_its_own_catalog() {
     );
     assert!(
         !advice.contains("openai/v1/models"),
-        "the TinyHumans-managed path must not leak into a direct-provider hint: {advice}"
+        "the hosted path must not leak into a direct-provider hint: {advice}"
     );
 }
 

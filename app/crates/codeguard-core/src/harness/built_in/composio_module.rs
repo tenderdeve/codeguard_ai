@@ -144,7 +144,7 @@ impl Route {
                 "route": "proxy",
                 "base_url": base_url,
                 // The module's proxy route sends this as `Authorization:
-                // Bearer`. The backend recognises a TinyHumans API key there by
+                // Bearer`. The backend recognises a hosted service API key there by
                 // its `tiny_` prefix, so no scheme flag is needed.
                 "auth_token": auth_token,
                 "timezone": "UTC",

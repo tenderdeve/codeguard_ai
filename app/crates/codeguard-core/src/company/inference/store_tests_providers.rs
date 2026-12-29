@@ -98,7 +98,7 @@ async fn the_legacy_managed_alias_resolves_rather_than_failing() {
     let providers = list_providers(&company(), &secrets).await.unwrap();
     // The **kind** normalizes onto OpenRouter — that is the shape of API it
     // speaks. The **slug** does not: it says whose account this is, and a
-    // managed config is the TinyHumans account. Keyed on the kind, the
+    // managed config is the hosted account. Keyed on the kind, the
     // managed credential would sit in the slot a real OpenRouter account
     // belongs in, and a company holding both would have one.
     assert_eq!(providers[0].kind, "openrouter");

@@ -1,4 +1,4 @@
-//! The TinyHumans proxy's paged model catalog:
+//! the hosted proxy's paged model catalog:
 //! `{"success":true,"data":{"object":"list","data":[…],"total":N,"limit":L,"offset":O}}`.
 //! Pure; no I/O. Readers: [`super::probe::probe_models`],
 //! [`crate::server::inference_models::discover_models`].
@@ -171,7 +171,7 @@ impl Collector {
 /// by name the moment a catalog's alphabetically-first 500 entries were not
 /// its whole content — reachable ever since [`super::probe::probe_models`]
 /// started following `total` across pages instead of reading one page and
-/// calling it the catalog (KR-L1-01): OpenRouter's ~600 ids and TinyHumans'
+/// calling it the catalog (KR-L1-01): OpenRouter's ~600 ids and the hosted service'
 /// paged envelope (up to [`MAX_PAGES`] × [`PAGE_LIMIT`] = 10,000) both read in
 /// full, then had everything from roughly `x-ai/…` onward silently missing
 /// from the add dialog's model step while `modelCount` still reported the

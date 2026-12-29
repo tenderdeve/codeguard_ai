@@ -566,8 +566,8 @@ async fn entry_zero(company: &CompanyId, secrets: &dyn SecretStore) -> Result<Op
 /// without a store, and so the slug rule has one home.
 fn provider_from_runtime(config: &RuntimeInference) -> Provider {
     let kind = normalize_provider(&config.provider).to_string();
-    // The **slug** is not always the kind. A managed/TinyHumans config has the
-    // OpenRouter-shaped kind and the TinyHumans account, and those are two
+    // The **slug** is not always the kind. A managed/the hosted service config has the
+    // OpenRouter-shaped kind and the hosted account, and those are two
     // different questions: the kind says what shape of API this is, the slug
     // says whose account it is. Keyed on the kind, a managed credential would
     // sit in the slot a real OpenRouter account belongs in — and a company with
@@ -632,7 +632,7 @@ pub async fn list_providers(
 /// to — and a company whose original provider is a vendor account has its *BYOK*
 /// key in there. The managed write path has always gated on this; the read paths
 /// did not, so an upgraded BYOK company's vendor key was offered to the platform
-/// URL as though it were a TinyHumans one.
+/// URL as though it were a hosted service one.
 ///
 /// `true` when there is no entry zero at all: the slot is then nobody else's,
 /// and a company that predates the list and has only ever used managed is the

@@ -358,7 +358,7 @@ fn a_401_is_reported_as_a_rejected_credential_rather_than_a_missing_header() {
 ///
 /// This is the defect in one assertion. The route used to call
 /// `openrouter_models()` with no reference to the company at all, so a
-/// company pointed at a TinyHumans base URL was shown OpenRouter's 421
+/// company pointed at a hosted service base URL was shown OpenRouter's 421
 /// models — `anthropic/claude-sonnet-5` among them — and the endpoint then
 /// answered `Model 'anthropic/claude-sonnet-5' is not available`.
 #[tokio::test]

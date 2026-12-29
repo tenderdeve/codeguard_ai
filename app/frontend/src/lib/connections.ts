@@ -294,7 +294,7 @@ export interface ComposioReach {
    *
    * Deliberately a boolean rather than the tier itself. Which credential the
    * host reaches Composio with is the host's business, and the set of tiers
-   * grows — #586 adds `company` (the company's own TinyHumans key) alongside
+   * grows — #586 adds `company` (the company's own hosted service key) alongside
    * `attested` and `static`. Routing on "is there one at all" means a new tier
    * is additive here by construction: a tenant that can only reach Composio
    * through its company key gets the same working Connect as an attested pod,

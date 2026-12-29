@@ -211,7 +211,7 @@ pub async fn start_with_library(
     // has touched the keyring yet; registering says it outright.
     //
     // The identity tags every request the embedded core makes to the
-    // TinyHumans backend as codeguard's rather than the vendored runtime's
+    // The hosted service backend as codeguard's rather than the vendored runtime's
     // own `openhuman` default (issue #376). Core reads it into a client's
     // default headers AT CONSTRUCTION, so a later call would not re-tag a
     // client that already exists.
@@ -236,7 +236,7 @@ pub async fn start_with_library(
     // Bound HERE, before the config exists, so the config can name the port the
     // OS actually chose. It used to be bound after, with `bind` left reading
     // the literal `127.0.0.1:0` it was asked for — and everything that derives
-    // an address from `config().bind` then said port `0`: a TinyHumans key
+    // an address from `config().bind` then said port `0`: a hosted service key
     // grant sent the browser back to `http://127.0.0.1:0/…`, which Chrome
     // refuses outright (`ERR_UNSAFE_PORT`), and an MCP OAuth redirect URI was
     // registered the same way. `bind` is what `host_base_url()` reads, so it

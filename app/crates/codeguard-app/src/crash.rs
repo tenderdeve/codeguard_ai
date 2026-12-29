@@ -19,7 +19,7 @@ use std::ffi::OsString;
 use codeguard::app::config::EnvSource;
 use codeguard::observability::config::DSN_ENV;
 
-/// The TinyHumans desktop (`codeguard-tauri`) project's DSN.
+/// the hosted desktop (`codeguard-tauri`) project's DSN.
 pub const DESKTOP_DSN: &str = "";
 
 /// No crash reports leave this app unless `CODEGUARD_SENTRY_DSN` is set.

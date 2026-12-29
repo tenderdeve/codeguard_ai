@@ -158,7 +158,7 @@ async fn the_root_config_names_the_hub_this_host_talks_to() {
 /// The account surfaces stop disowning the host.
 ///
 /// Unwired, `hub_identity()` is `None` and every surface that asks the hub
-/// about this host's key answers that the host belongs to no TinyHumans
+/// about this host's key answers that the host belongs to no hosted service
 /// ecosystem — the Account page reports the balance unknown, and
 /// `credential/link/start` refuses before it builds a URL. The exchange is
 /// wired at boot now, and `/spec` advertises it.

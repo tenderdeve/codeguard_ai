@@ -40,7 +40,7 @@ export interface SearchStatus {
   /** Whether the running host has the search tools compiled in. */
   inBuild: boolean;
   /**
-   * Whether managed search resolves from this company's TinyHumans key or the
+   * Whether managed search resolves from this company's hosted service key or the
    * deployment fallback.
    *
    * The Managed row is rendered from this rather than from a permanent

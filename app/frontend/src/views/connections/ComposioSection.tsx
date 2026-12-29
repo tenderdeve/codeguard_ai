@@ -107,7 +107,7 @@ interface Props {
  *
  * - `attested` (hosted) — the instance holds a platform identity, so there is
  *   nothing to paste and nothing stored.
- * - `company` (issue #586) — this company's own TinyHumans credential, set by
+ * - `company` (issue #586) — this company's own hosted service credential, set by
  *   its admin, brokering Composio.
  * - `static` — a Composio token this company pasted, or a static instance key.
  * - `none` — no credential can be obtained, so agents get no Composio tools.
@@ -190,7 +190,7 @@ export function ComposioSection({
 
   // ── Reuse-the-account-key banner (keys rework, issue #2306, slice 4c) ──
   //
-  // Whether this company has a TinyHumans account key at all
+  // Whether this company has a hosted service account key at all
   // (`GET …/credential`'s existing `configured`) — read alongside the
   // Composio status in `refresh` below, best-effort: a failure here must not
   // affect the section's own load state, only hide the banner.
@@ -438,7 +438,7 @@ export function ComposioSection({
     void runGuarded(
       (confirmInUse) =>
         setComposioApiKey(client, company, "", false, confirmInUse),
-      "Could not move this company to the TinyHumans-managed route.",
+      "Could not move this company to the hosted route.",
       giveBackManagedPrompt !== null && giveBackManagedPrompt !== undefined ? true : composioUsesThisKey,
       setGiveBackManagedPrompt,
     );
@@ -524,7 +524,7 @@ export function ComposioSection({
    * time.
    *
    * Gated on a confirmation because the consequence — the providers connected
-   * through the TinyHumans-managed Composio account are in *that* account and
+   * through the hosted Composio account are in *that* account and
    * vanish from the grid until they are connected again here — is not readable
    * off a row. Rotating a key already in use, and switching back, are not
    * gated: neither strands anything the operator cannot immediately undo.
@@ -616,7 +616,7 @@ export function ComposioSection({
           {showsReuseBanner && (
             <ReuseAccountKeyBanner
               testId="composio-reuse-account-key-banner"
-              text="Your TinyHumans account is connected. Use the same key for Composio?"
+              text="Your hosted service account is connected. Use the same key for Composio?"
               busy={reuseBusy}
               onYes={() => void reuseAccountKey()}
               onNotNow={dismissReuseBanner}
@@ -815,7 +815,7 @@ export function ComposioSection({
               <AlertDialogContent data-testid="composio-use-managed-dialog">
                 <AlertDialogHeader>
                   <AlertDialogTitle>
-                    Switch Composio to the TinyHumans-managed route?
+                    Switch Composio to the hosted route?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     {giveBackManagedPrompt ??
@@ -834,7 +834,7 @@ export function ComposioSection({
                       confirmGiveBackManaged();
                     }}
                   >
-                    Use TinyHumans-managed Composio
+                    Use hosted Composio
                   </AlertDialogAction>
                 </AlertDialogFooter>
               </AlertDialogContent>

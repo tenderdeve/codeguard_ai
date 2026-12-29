@@ -83,7 +83,7 @@ const SECRET_PREFIXES: &[&str] = &[
     // AWS long-lived and session access key ids.
     "AKIA",
     "ASIA",
-    // TinyHumans — this crate's own hosted credential
+    // The hosted service — this crate's own hosted credential
     // (`company::credentials::API_KEY_ENV`).
     "th_",
     // Shopify, npm, DigitalOcean, SendGrid.

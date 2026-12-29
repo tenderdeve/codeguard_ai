@@ -146,7 +146,7 @@ impl Default for HarnessScope {
     }
 }
 
-/// The platform's OpenAI-compatible endpoint — the TinyHumans OpenRouter proxy
+/// The platform's OpenAI-compatible endpoint — the hosted OpenRouter proxy
 /// that the legacy managed chain and an `openrouter` company with **no** key of
 /// its own resolve against. The production value; see [`platform_base_url`] for
 /// the one this instance actually uses.
@@ -162,7 +162,7 @@ impl Default for HarnessScope {
 /// and [`OPENROUTER_BASE_URL`] serve the same catalogue; only who pays differs.
 pub const PLATFORM_BASE_URL: &str = "http://127.0.0.1:9/agent-integrations/openrouter";
 
-/// The production TinyHumans OpenRouter proxy base used only when a resolver
+/// The production the hosted service OpenRouter proxy base used only when a resolver
 /// has no per-runtime managed default. AppState carries its own `api_url` into
 /// every attached runtime as that default, so separate AppStates cannot affect
 /// one another's inference endpoint.
@@ -189,7 +189,7 @@ pub fn normalize_provider(provider: &str) -> &str {
     }
 }
 
-/// The setup wizard's "TinyHumans" (managed) card, before [`normalize_provider`]
+/// The setup wizard's "The hosted service" (managed) card, before [`normalize_provider`]
 /// folds it into `openrouter`.
 ///
 /// The managed choice must resolve to the platform endpoint and the injected
@@ -209,10 +209,10 @@ pub fn is_managed_choice(provider: &str) -> bool {
 /// [`normalize_provider`] answers "where does this config resolve to", which is
 /// the right question on every request path and the wrong one for the console:
 /// the managed route and a plain `openrouter` route resolve identically, so
-/// normalizing on the way *out* made "Managed (TinyHumans)" unselectable —
+/// normalizing on the way *out* made "Managed" unselectable —
 /// saving it stored `managed`, reading it back reported `openrouter`, and the
 /// card's provider select (seeded from that answer verbatim) snapped straight
-/// back to OpenRouter along with the Connect-TinyHumans button that only the
+/// back to OpenRouter along with the Connect-the hosted service button that only the
 /// managed route offers. This is the read-back half of that pair: the operator's
 /// own word for the route, canonicalized to [`LEGACY_MANAGED`] so the console has
 /// exactly one spelling to render, and never used to decide an endpoint.
@@ -223,13 +223,13 @@ pub fn selected_kind(provider: &str) -> &str {
     normalize_provider(provider)
 }
 
-/// The slug the managed/TinyHumans provider's credential is keyed on.
+/// The slug the managed/the hosted service provider's credential is keyed on.
 ///
 /// `tinyhumans`, not `openrouter`, even though [`normalize_provider`] folds the
 /// managed kind onto `openrouter` for endpoint resolution. The two answer
 /// different questions: the kind says *what shape of API this is*, the slug says
 /// *whose account this is*. Keying the managed credential on `openrouter` would
-/// put a TinyHumans key in the slot a real OpenRouter account belongs in, and a
+/// put a hosted service key in the slot a real OpenRouter account belongs in, and a
 /// company that had both would have one.
 ///
 /// Not to be confused with [`company_key::KEY_KEY`](crate::company::company_key)
@@ -859,7 +859,7 @@ pub enum ManagedSource {
     /// A key pasted for inference — `provider/tinyhumans/key`, or the legacy
     /// `inference/key`. These are two addresses for one meaning.
     ProviderKey,
-    /// The company's own TinyHumans account.
+    /// The company's own hosted service account.
     CompanyAccount,
     /// This instance's identity — so the server's account pays.
     Instance,
@@ -938,7 +938,7 @@ async fn managed_identity(
     }
     Ok(
         match crate::company::company_key::load(company, secrets).await? {
-            // The company's own TinyHumans account. Setting it used to move only
+            // The company's own hosted service account. Setting it used to move only
             // the app connections and leave every agent turn on whoever runs the
             // server — the expensive half, with nothing on screen saying so.
             company_key @ Credential::Company(_) => company_key,
@@ -1130,7 +1130,7 @@ pub async fn resolve_effective_scoped(
         // re-derivation: `managed_decl` always returns a decl (the platform
         // endpoint exists regardless), and what separates a company that can
         // think from one that cannot is whether a credential reached it through
-        // `managed_identity` — the pasted key, the company's TinyHumans account,
+        // `managed_identity` — the pasted key, the company's hosted service account,
         // or the instance identity. `Credential::None` means the operator picked
         // managed and put nothing behind it, and that company belongs on the
         // echo brain exactly as before.
@@ -1303,11 +1303,11 @@ async fn resolve_legacy_scoped(
         // type an arbitrary gateway can receive.  Once this runtime row names
         // its own endpoint it resolves as a direct OpenRouter-compatible
         // provider, so it must not read the managed slot: account-key fan-out
-        // deliberately places the write-only TinyHumans account key there.
+        // deliberately places the write-only the hosted service account key there.
         // There is no runtime field for a gateway credential; operators that
         // need one select the actual gateway provider, whose distinct slot the
         // provider route writes.  Failing closed here prevents a `managed` +
-        // `base_url` row from disclosing a TinyHumans key to that endpoint.
+        // `base_url` row from disclosing a hosted service key to that endpoint.
         let key = if runtime_base_url.is_some() && is_managed_choice(&runtime.provider) {
             String::new()
         } else {
@@ -1337,7 +1337,7 @@ async fn resolve_legacy_scoped(
         // in: `normalize_provider` folds `managed` onto `openrouter`, and
         // resolving through the normalized value skipped both managed
         // branches — so a company that declared `managed` and stored a key
-        // had its requests sent to `openrouter.ai` carrying a TinyHumans
+        // had its requests sent to `openrouter.ai` carrying a hosted service
         // token. `resolve_endpoint` consults `is_managed_choice` first and
         // needs the word the operator chose.
         let endpoint_kind = if runtime_base_url.is_some() {
@@ -1385,7 +1385,7 @@ async fn resolve_legacy_scoped(
             .map(str::trim)
             .filter(|url| !url.is_empty());
         // An explicit endpoint is a direct provider.  In particular, the
-        // `managed` spelling must not make its TinyHumans account key travel
+        // `managed` spelling must not make its hosted service account key travel
         // to an operator-selected gateway.
         let key = if manifest_base_url.is_some()
             && is_managed_choice(raw)
@@ -1419,8 +1419,8 @@ async fn resolve_legacy_scoped(
         // identity). Without a `base_url` the **raw** word must go in, exactly
         // as the runtime branch above does: the normalized `openrouter` skips
         // the managed branch, and a manifest `managed` with a stored key — the
-        // first-run wizard's TinyHumans card writes precisely that — resolved to
-        // `openrouter.ai` carrying the TinyHumans key. The e2e symptom was a
+        // first-run wizard's hosted service card writes precisely that — resolved to
+        // `openrouter.ai` carrying the hosted key. The e2e symptom was a
         // wizard-built company answering every turn with a 401 from OpenRouter.
         let endpoint_kind = if manifest_base_url.is_some() {
             provider.as_str()
@@ -1498,7 +1498,7 @@ async fn resolve_legacy_scoped(
             provider: DEFAULT_PROVIDER.to_string(),
             // Nothing is declared and the platform's own endpoint is answering:
             // that *is* the managed route, and it is what the console's
-            // "Managed (TinyHumans)" means. Saying `openrouter` here is the
+            // "Managed" means. Saying `openrouter` here is the
             // second way the managed choice used to vanish — the console sends a
             // keyless managed save as a revert (a managed brain with no key of
             // its own is the platform default, not an override), so the operator
@@ -1872,7 +1872,7 @@ pub async fn resolve_effective_for_tier(
 /// The declaration a route naming `managed` resolves to.
 ///
 /// The platform endpoint and the managed credential chain — the company's own
-/// TinyHumans key when it has one, else the instance identity — reached through
+/// The hosted service key when it has one, else the instance identity — reached through
 /// the same [`resolve_endpoint`] and [`managed_identity`] every other managed
 /// path uses, rather than by assembling the endpoint here.
 async fn managed_decl(

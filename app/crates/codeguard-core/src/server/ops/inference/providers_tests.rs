@@ -166,7 +166,7 @@ fn a_tinyhumans_add_points_at_the_configured_platform() {
         local.base_url,
         "http://localhost:5005/agent-integrations/openrouter"
     );
-    // Only TinyHumans follows `api_url`; every other cloud row keeps its own host.
+    // Only the hosted service follows `api_url`; every other cloud row keeps its own host.
     let other = plan_add("openrouter", None, None, true, "http://localhost:5005").expect("planned");
     assert_eq!(other.base_url, "https://openrouter.ai/api/v1");
 }

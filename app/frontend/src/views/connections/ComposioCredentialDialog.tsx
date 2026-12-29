@@ -208,7 +208,7 @@ export function ComposioCredentialDialog({
 
               Only on the own-account row. The managed route's token
               does not come from app.composio.dev at all — it is a
-              bearer the TinyHumans backend issues — so offering the
+              bearer the hosted backend issues — so offering the
               same errand there would send an operator to the wrong
               vendor for the credential they were asked for. */}
           {form.row === "byok" && (
@@ -274,7 +274,7 @@ export function ComposioCredentialDialog({
             >
               They live in the Composio account this company reached
               before, not in this one, so the grid will look empty until
-              you connect them again here. Choosing TinyHumans-managed
+              you connect them again here. Choosing hosted
               again puts this company back where it is now.
             </p>
             <div className="flex flex-wrap gap-2">

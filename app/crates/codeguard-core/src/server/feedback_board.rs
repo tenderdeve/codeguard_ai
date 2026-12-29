@@ -7,14 +7,14 @@
 //! * `POST .../feedback/board/{item}/vote` — `{ "value": 1 | -1 | 0 }`
 //! * `POST .../feedback/board/{item}/comments` — `{ "body": "…" }`
 //!
-//! None of it is stored here. The board lives on the TinyHumans hub and these
+//! None of it is stored here. The board lives on the hosted hub and these
 //! handlers proxy it with the instance credential
 //! ([`crate::feedback::board`]), which is the whole point: a console in a
 //! browser gets a live board — votes, comments, statuses — without ever holding
 //! a credential that could reach the hub directly, and without a cross-origin
 //! call to a host it cannot authenticate to.
 //!
-//! An instance with no TinyHumans credential has no board: every route answers
+//! An instance with no hosted service credential has no board: every route answers
 //! `404 tinyhumans_no_board`, which the console reads as "hide the board" (see
 //! [`CompanyRuntime::feedback_board`](crate::company::runtime::CompanyRuntime::feedback_board)).
 

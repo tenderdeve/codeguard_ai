@@ -1,6 +1,6 @@
-//! Forwarding feedback to the TinyHumans hub behind a mockable client.
+//! Forwarding feedback to the hosted hub behind a mockable client.
 //!
-//! A provisioned instance — one configured with a TinyHumans credential — sends
+//! A provisioned instance — one configured with a hosted service credential — sends
 //! its feedback to the backend enrichment hub instead of filing a GitHub issue
 //! itself, so the report is recorded on behalf of the credential's owner and
 //! the hub decides whether an issue is ultimately filed.
@@ -100,7 +100,7 @@ pub enum IngestOutcome {
     },
 }
 
-/// The TinyHumans backend, scoped to feedback: ingestion plus the shared board.
+/// the hosted backend, scoped to feedback: ingestion plus the shared board.
 ///
 /// The board half is a straight proxy — this runtime holds no board state, it
 /// only lends the console its credential (see [`crate::feedback::board`]).
@@ -197,7 +197,7 @@ impl MockTinyHumansClient {
     fn failure_error(&self) -> Option<crate::error::CodeguardError> {
         self.failure
             .as_ref()
-            .map(|message| crate::error::CodeguardError::TinyHumans {
+            .map(|message| crate::error::CodeguardError::HostedService {
                 code: "unreachable".to_string(),
                 message: message.clone(),
             })
@@ -211,7 +211,7 @@ impl MockTinyHumansClient {
             .iter()
             .find(|item| item.id == id)
             .cloned()
-            .ok_or_else(|| crate::error::CodeguardError::TinyHumans {
+            .ok_or_else(|| crate::error::CodeguardError::HostedService {
                 code: "http_404".to_string(),
                 message: format!("no board item {id}"),
             })
@@ -341,7 +341,7 @@ impl TinyHumansClient for MockTinyHumansClient {
     }
 }
 
-/// The real HTTP TinyHumans client, compiled only under the `tinyhumans` feature.
+/// The real HTTP the hosted service client, compiled only under the `tinyhumans` feature.
 #[cfg(feature = "tinyhumans")]
 pub use http::HttpTinyHumansClient;
 
@@ -387,15 +387,15 @@ mod http {
         /// Maps an SDK failure onto the crate error with the hub's own message.
         fn err(error: tinyhumans_sdk::Error) -> CodeguardError {
             match error {
-                tinyhumans_sdk::Error::Status { status, body } => CodeguardError::TinyHumans {
+                tinyhumans_sdk::Error::Status { status, body } => CodeguardError::HostedService {
                     code: format!("http_{status}"),
                     message: wire_error(&body).unwrap_or_else(|| format!("HTTP {status}")),
                 },
-                tinyhumans_sdk::Error::Http(e) => CodeguardError::TinyHumans {
+                tinyhumans_sdk::Error::Http(e) => CodeguardError::HostedService {
                     code: "unreachable".to_string(),
                     message: e.to_string(),
                 },
-                other => CodeguardError::TinyHumans {
+                other => CodeguardError::HostedService {
                     code: "decode".to_string(),
                     message: other.to_string(),
                 },
@@ -472,7 +472,7 @@ mod http {
     /// The same error shape [`HttpTinyHumansClient::err`] builds, for the free
     /// parse functions above.
     fn decode_err(message: impl std::fmt::Display) -> CodeguardError {
-        CodeguardError::TinyHumans {
+        CodeguardError::HostedService {
             code: "decode".to_string(),
             message: message.to_string(),
         }

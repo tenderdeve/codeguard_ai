@@ -1,4 +1,4 @@
-//! How this instance obtains its TinyHumans credential.
+//! How this instance obtains its hosted service credential.
 //!
 //! A hosted tenant holds **no** static secret. The platform gives its pod a
 //! short-lived, audience-bound token in a file that the kubelet rewrites **in
@@ -65,7 +65,7 @@ use crate::error::CodeguardError;
 /// never by an operator, and never present in `docker compose`.
 pub const TOKEN_FILE_ENV: &str = "TINYHUMANS_TOKEN_FILE";
 
-/// Environment variable holding a long-lived static TinyHumans API key. The
+/// Environment variable holding a long-lived static the hosted service API key. The
 /// docker-development credential, and the unsupported self-host escape hatch.
 pub const API_KEY_ENV: &str = "TINYHUMANS_API_KEY";
 
@@ -120,7 +120,7 @@ pub enum CredentialSource {
     /// The pod presents a platform-minted, audience-bound identity. Nothing is
     /// stored on this instance.
     Attested,
-    /// The **company's own** TinyHumans credential — the one key its admin set
+    /// The **company's own** hosted service credential — the one key its admin set
     /// on this tenant (issue #586). Distinct from [`Self::Static`]: this is the
     /// company's platform identity, so every surface the backend brokers rides
     /// it, and rotating it reaches all of them at once.
@@ -167,7 +167,7 @@ enum Tier {
     Static { token: String },
 }
 
-/// How this instance obtains its TinyHumans credential — see the module docs.
+/// How this instance obtains its hosted service credential — see the module docs.
 ///
 /// Construct once and share behind an `Arc`: the projected-file tier keeps a
 /// small cache, so cloning the source would clone the cache and defeat it.
@@ -349,14 +349,14 @@ impl TinyhumansTokenSource {
 
         let raw = tokio::fs::read_to_string(path).await.map_err(|e| {
             CodeguardError::Config(format!(
-                "could not read the projected TinyHumans token file {}: {e}",
+                "could not read the projected hosted service token file {}: {e}",
                 path.display()
             ))
         })?;
         let token = raw.trim().to_string();
         if token.is_empty() {
             return Err(CodeguardError::Config(format!(
-                "the projected TinyHumans token file {} is empty",
+                "the projected hosted service token file {} is empty",
                 path.display()
             )));
         }
@@ -387,7 +387,7 @@ pub enum Credential {
     /// A value held in memory: a per-provider token an operator pasted into the
     /// secret store, or a BYOK key. A changed value is a changed identity.
     Value(String),
-    /// The **company's own** TinyHumans credential, read from its secret store
+    /// The **company's own** hosted service credential, read from its secret store
     /// (issue #586). Behaves like [`Self::Value`] on the request path — it is a
     /// held string, and a changed value is a changed identity — but reports
     /// itself as [`CredentialSource::Company`] so the console can say *whose*
@@ -409,7 +409,7 @@ impl Credential {
         }
     }
 
-    /// The company's own TinyHumans credential, treating blank as "not
+    /// The company's own hosted service credential, treating blank as "not
     /// configured". The seam a brokered surface resolves its company identity
     /// through — see [`company_key`](crate::company::company_key).
     pub fn from_company_key(value: impl Into<String>) -> Self {

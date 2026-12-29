@@ -33,10 +33,10 @@
 //!    [`TINYHUMANS_KEY_KEY`] by the console. A company that brings its own Composio
 //!    identity keeps it, always. This is the self-hosting escape hatch, not a
 //!    deployment mode.
-//! 2. **The company's own TinyHumans credential** —
+//! 2. **The company's own hosted service credential** —
 //!    [`company_key`](crate::company::company_key), the one key its admin set on
 //!    this tenant. The backend derives the Composio entity from whatever bearer
-//!    it is handed, and a TinyHumans key is a bearer it recognises, so no
+//!    it is handed, and a hosted service key is a bearer it recognises, so no
 //!    separate Composio token and no per-tenant provider app is needed to
 //!    connect a provider (issue #586).
 //! 3. **This instance's platform identity** — the
@@ -157,7 +157,7 @@ pub struct TenantComposio {
     /// authorize and execute still go straight to the company's own account.
     ///
     /// [`Credential::None`] when no managed tier resolves (a standalone host
-    /// with no TinyHumans identity at all), in which case the catalog falls back
+    /// with no hosted service identity at all), in which case the catalog falls back
     /// to the company's own Composio directory — see
     /// [`LiveClient::list_toolkits`].
     catalog: Credential,
@@ -220,7 +220,7 @@ impl TenantComposio {
     ///
     /// Because a builder would make the dangerous thing representable. Under
     /// BYOK the credential is a **Composio** API key; under managed it is a
-    /// bearer the **TinyHumans backend** recognises. A call site that resolved
+    /// bearer the **the hosted service backend** recognises. A call site that resolved
     /// the first and then forgot to say so would build a managed config around
     /// it, and [`live_call`] would send that company's `ak_…` to
     /// `api.tinyhumans.ai` as a bearer — a credential delivered to a host that
@@ -299,7 +299,7 @@ impl TenantComposio {
     /// — a company that pasted one keeps it even on the hosted platform. Failing
     /// that, the shared brokered-credential seam
     /// [`company_key::resolve`](crate::company::company_key::resolve) answers:
-    /// the company's own TinyHumans key, else this instance's platform identity.
+    /// the company's own hosted service key, else this instance's platform identity.
     /// A company that pasted nothing borrows no one else's identity — it presents
     /// its own key if it has one, otherwise the identity of the instance it runs
     /// in, which the backend resolves to that instance's owner.
@@ -411,7 +411,7 @@ impl TenantComposio {
     /// The credential contributes its **identity**, not its bytes: a projected
     /// platform token rotates every few minutes, and hashing the value would
     /// rebuild the whole roster on that schedule. A pasted per-company token —
-    /// and the company's own TinyHumans key — does contribute its value, since
+    /// and the company's own hosted service key — does contribute its value, since
     /// an admin changing either is a real identity change and must reach the
     /// agents on the next cycle.
     ///
@@ -440,7 +440,7 @@ impl TenantComposio {
                 // managed-chain bearer `list_toolkits` fetches OpenHuman's
                 // curated catalog with, captured at resolve time and re-read
                 // per call through `catalog_token`. Missing it here means
-                // rotating the company's TinyHumans key while BYOK is active
+                // rotating the company's hosted service key while BYOK is active
                 // moves neither `mode` nor `credential`, so the roster keeps
                 // presenting the stale bearer: the curated fetch then fails on
                 // it and `LiveClient::list_toolkits` silently widens the
@@ -738,7 +738,7 @@ mod live {
             /// catalogue.
             direct: DirectComposio,
             /// OpenHuman's curated toolkit list, when a managed tier resolved to
-            /// fetch it with. `None` on a host with no TinyHumans identity at
+            /// fetch it with. `None` on a host with no hosted service identity at
             /// all, where the company's own directory is the only list there is.
             catalog: Option<ManagedComposio>,
         },

@@ -1,4 +1,4 @@
-//! Route tests for the company's TinyHumans credential (issue #586).
+//! Route tests for the company's hosted service credential (issue #586).
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -73,7 +73,7 @@ async fn state_with_manifest(
     state.registry().insert(id, std::sync::Arc::new(runtime));
     crate::server::test_support::seed_fixed_admin(&state, company).await;
     // Keys rework (#2306), slice 4a: `PUT …/credential` fans the account key
-    // out to the LLM TinyHumans slot and probes it before any row or default
+    // out to the LLM hosted service slot and probes it before any row or default
     // write (Q6). Forcing this here — rather than per test — is what keeps
     // every test in this file from dialing `api.tinyhumans.ai`; a test that
     // wants a different answer (a rejection, an endpoint failure) overrides
@@ -190,10 +190,10 @@ async fn the_key_round_trips_write_only_and_reports_the_company_tier() {
     // the next invoice — and stated *conditionally*, because it is conditional
     // twice. This same notice comes back from the paste route and the grant
     // route, and they do different amounts: a paste fans the key out to
-    // Composio and the LLM TinyHumans slot and stops there, while `finish_link`
+    // Composio and the LLM hosted service slot and stops there, while `finish_link`
     // runs the same fan-out and declares no provider of its own (Q10). And the
     // managed chain has two rungs above the copy this fan-out makes (a key
-    // pasted for TinyHumans on the LLM page directly, then the legacy
+    // pasted for the hosted service on the LLM page directly, then the legacy
     // `inference/key`), either of which goes on answering after this one is
     // set — #2266. A flat "this moves every agent turn onto the account" would
     // be false on both counts.

@@ -3,8 +3,8 @@ use super::*;
 #[test]
 fn no_model_for_provider_names_the_provider() {
     assert_eq!(
-        no_model_for_provider("TinyHumans"),
-        "Choose a model for TinyHumans before saving."
+        no_model_for_provider("Hosted service"),
+        "Choose a model for Hosted service before saving."
     );
 }
 

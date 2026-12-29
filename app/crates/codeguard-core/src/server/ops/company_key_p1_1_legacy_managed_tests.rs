@@ -1,4 +1,4 @@
-//! Route tests for the company's TinyHumans credential (issue #586).
+//! Route tests for the company's hosted service credential (issue #586).
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -73,7 +73,7 @@ async fn state_with_manifest(
     state.registry().insert(id, std::sync::Arc::new(runtime));
     crate::server::test_support::seed_fixed_admin(&state, company).await;
     // Keys rework (#2306), slice 4a: `PUT …/credential` fans the account key
-    // out to the LLM TinyHumans slot and probes it before any row or default
+    // out to the LLM hosted service slot and probes it before any row or default
     // write (Q6). Forcing this here — rather than per test — is what keeps
     // every test in this file from dialing `api.tinyhumans.ai`; a test that
     // wants a different answer (a rejection, an endpoint failure) overrides

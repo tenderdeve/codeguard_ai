@@ -93,7 +93,7 @@ describe("exactly one credential surface, in either direction of the switch", ()
 
   it("puts each row's form on the route that row actually writes", () => {
     // The two credentials authenticate different hosts — `composio/tinyhumans/key`
-    // is a bearer the TinyHumans backend recognises, `composio/byok/key` is a key
+    // is a bearer the hosted backend recognises, `composio/byok/key` is a key
     // Composio itself recognises — so a form pointed at the wrong one would
     // store a live secret where nothing can use it.
     expect(

@@ -203,7 +203,7 @@ async fn lists_filters_votes_and_comments() {
     assert_eq!(status, StatusCode::BAD_GATEWAY);
 }
 
-// Without a TinyHumans credential there is no board at all — a 404 the
+// Without a hosted service credential there is no board at all — a 404 the
 // console reads as "hide the surface", never an empty-looking board.
 #[tokio::test]
 async fn an_unprovisioned_instance_has_no_board() {

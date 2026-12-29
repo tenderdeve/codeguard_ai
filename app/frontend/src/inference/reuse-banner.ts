@@ -37,7 +37,7 @@ import type { ComposioMode } from "@/api/composio";
  *   (`GET …/credential`'s existing `configured` field). Nothing to reuse
  *   otherwise.
  * - `mode === "managed"` — the banner only ever offers to fill the *managed*
- *   TinyHumans slot; a BYOK company's own Composio account has nothing to do
+ *   The hosted service slot; a BYOK company's own Composio account has nothing to do
  *   with the account key, and offering this there would read as though it
  *   could switch the route, which it cannot ({@link copyAccountKeyToComposio}
  *   is a single-slot copy, never a mode switch).

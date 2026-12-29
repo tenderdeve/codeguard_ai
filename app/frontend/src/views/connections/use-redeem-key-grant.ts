@@ -7,7 +7,7 @@ import { ApiError } from "@/api/types";
 import { takeKeyLink, takeKeyLinkRefusal } from "@/lib/pending-key-link";
 
 /**
- * Redeems a returning TinyHumans key grant (`POST …/credential/link/finish`).
+ * Redeems a returning the hosted service key grant (`POST …/credential/link/finish`).
  *
  * Non-visual on purpose. The grant comes back as a top-level navigation: `App`
  * takes the code off the URL before the first render, strips the address bar
@@ -78,7 +78,7 @@ export function useRedeemKeyGrant(
       ) {
         return;
       }
-      toast.success("Connected to TinyHumans.", { description: result.note });
+      toast.success("Connected to the hosted service.", { description: result.note });
       latest.current.onConnected?.(result);
     } catch (err) {
       // Same guard as the success path: an unmounted or rescoped view must
@@ -94,7 +94,7 @@ export function useRedeemKeyGrant(
       // expired" tells an operator to click again, which a generic failure
       // does not.
       toast.error(
-        err instanceof ApiError ? err.message : "Couldn't finish connecting to TinyHumans.",
+        err instanceof ApiError ? err.message : "Couldn't finish connecting to the hosted service.",
       );
     } finally {
       setBusy(false);
@@ -108,7 +108,7 @@ export function useRedeemKeyGrant(
       // Cancelling on the hub's consent screen lands here too, which is why this
       // is not worded as an error. Nothing was created either way.
       toast.info("No key was created.", {
-        description: "The TinyHumans connection was cancelled or refused.",
+        description: "the hosted connection was cancelled or refused.",
       });
       return;
     }

@@ -1,4 +1,4 @@
-//! Where a person goes to look after the TinyHumans account behind a company's
+//! Where a person goes to look after the hosted account behind a company's
 //! key: the page that mints and revokes keys, and the one that tops up the
 //! balance those keys spend.
 //!
@@ -74,7 +74,7 @@ pub fn site_for_api(api_url: &str) -> Option<String> {
 ///
 /// The API's `GET /auth/key` defaults to `provider=google` and redirects
 /// there immediately, which is the right default for a machine and the wrong
-/// one for a person: an operator who pressed "Connect TinyHumans" in their own
+/// one for a person: an operator who pressed "Connect the hosted service" in their own
 /// console arrived at a Google account picker, with nothing on the page saying
 /// who had asked or how to sign in with the account they actually use. The
 /// site page says both, and then sends them to the same endpoint with a

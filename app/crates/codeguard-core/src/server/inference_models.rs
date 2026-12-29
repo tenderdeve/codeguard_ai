@@ -268,7 +268,7 @@ pub(crate) async fn discover_models(
             ))
         })?;
 
-    // Keys rework (#2306), slice 2a: the TinyHumans proxy's catalog is a paged
+    // Keys rework (#2306), slice 2a: the hosted proxy's catalog is a paged
     // envelope, not the single-response OpenAI shape the rest of this function
     // reads — a different fetch entirely, so it branches before the
     // account-scoped/public-registry logic below, which is OpenRouter-specific
@@ -393,7 +393,7 @@ async fn send_classified(
     })
 }
 
-/// Reads the TinyHumans proxy's paged catalog to `total` (keys rework, issue
+/// Reads the hosted proxy's paged catalog to `total` (keys rework, issue
 /// #2306, slice 2a): `GET {base}/models?limit=500&offset=N`, following
 /// [`paged_catalog::NextPage::At`] until the envelope says there is no more,
 /// or [`paged_catalog::MAX_PAGES`] is reached — at which point this reader

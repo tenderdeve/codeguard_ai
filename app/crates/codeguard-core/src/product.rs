@@ -1,7 +1,7 @@
 //! This crate's product identity on the wire — the `x-sdk-name` header every
-//! request this process makes to the TinyHumans backend must carry.
+//! request this process makes to the hosted backend must carry.
 //!
-//! OpenHuman, Codeguard and Medulla share a single TinyHumans login, so the
+//! OpenHuman, Codeguard and Medulla share a single the hosted service login, so the
 //! backend cannot tell which product is calling from credentials alone; it
 //! attributes traffic by reading this header (see
 //! `openhuman_tinyhumans::backend::product`, whose doc comment names the backend-side
@@ -39,7 +39,7 @@
 /// else in the crate should spell out `"codeguard"` as a literal.
 pub const PRODUCT_IDENTITY: &str = "codeguard";
 
-/// The header name the TinyHumans backend reads to attribute a request to a
+/// The header name the hosted backend reads to attribute a request to a
 /// product. Mirrors `openhuman_tinyhumans::backend::PRODUCT_IDENTITY_HEADER` exactly —
 /// see the drift-guard test in this module's `tests`, which fails the build
 /// the moment the two crates' header names would otherwise disagree.

@@ -201,7 +201,7 @@ export function SelfManagedConnectStep({
    *
    * Only the own-account key can be checked: the host's probe asks Composio
    * whether it recognises an API key, and the managed route's token is a bearer
-   * the TinyHumans backend issues, which no cheap call can tell apart from a
+   * the hosted backend issues, which no cheap call can tell apart from a
    * backend that is down. The rows already say that — the managed row offers no
    * Test — so a token is staged as typed.
    *
@@ -353,7 +353,7 @@ export function SelfManagedConnectStep({
         </h2>
         <p className="text-xs leading-snug text-muted-foreground">
           Gmail, Slack and the rest are reached through a Composio account. Bring your own,
-          or paste a token for the TinyHumans-managed route.
+          or paste a token for the hosted route.
         </p>
 
         <div className="mt-3 space-y-2">
@@ -365,7 +365,7 @@ export function SelfManagedConnectStep({
               <span className="min-w-0 text-sm">
                 {composio.credential === "composio-api-key"
                   ? "This company's own Composio account"
-                  : "A token for the TinyHumans-managed route"}
+                  : "A token for the hosted route"}
               </span>
               <Button
                 type="button"

@@ -20,7 +20,7 @@
 //!
 //! Setting the key on the `managed` provider is an ordinary case, not a BYOK
 //! edge (issue #585): it keeps the platform endpoint and swaps only the
-//! credential, so the company pays for its own agents on the TinyHumans brain.
+//! credential, so the company pays for its own agents on the hosted brain.
 //! `resolve_endpoint` has always preferred a stored key over the env default
 //! here; what was missing was anywhere for an admin to type one.
 
@@ -96,7 +96,7 @@ pub fn router() -> Router<AppState> {
 ///
 /// The route used to answer with a bare array, and that array was always
 /// OpenRouter's public registry — whatever endpoint the company had been pointed
-/// at. An operator on a TinyHumans base URL was shown 421 OpenRouter models,
+/// at. An operator on a hosted service base URL was shown 421 OpenRouter models,
 /// picked `anthropic/claude-sonnet-5` from them because the console offered it,
 /// and got `Model 'anthropic/claude-sonnet-5' is not available` from a provider
 /// that publishes `chat-v1` and `agentic-v1` instead.
@@ -227,11 +227,11 @@ pub(crate) struct InferenceStatusDto {
     /// **as the operator selected it**, not as it resolves.
     ///
     /// The two differ only for the managed route, and reporting the resolved
-    /// kind here is what made "Managed (TinyHumans)" impossible to select: the
+    /// kind here is what made "Managed" impossible to select: the
     /// card seeds its provider select from this field verbatim (deliberately —
     /// it is what keeps the select and the header beside it from ever naming
     /// different providers), so a `managed` save that read back as `openrouter`
-    /// snapped the select to OpenRouter and took the Connect-TinyHumans button,
+    /// snapped the select to OpenRouter and took the Connect-the hosted service button,
     /// which only the managed route offers, with it. The save had landed; there
     /// was simply no way to see it. See
     /// [`selected_kind`](inference::selected_kind).
@@ -463,7 +463,7 @@ struct ManagedDto {
     /// Whether the console renders this separate legacy Managed row (keys
     /// rework, issue #2306, slice 2a). `false` once `providers` already lists
     /// a `tinyhumans` row — an added row, or entry zero on a managed config —
-    /// because that row is then the one TinyHumans row this page ever shows
+    /// because that row is then the one hosted service row this page ever shows
     /// (decision Q3). Computed in `effective_status_with`, which has the
     /// provider list this function does not.
     legacy_row: bool,
@@ -1033,12 +1033,12 @@ async fn effective_status_with(
     let providers = provider_list(runtime, &default).await?;
     let routes = routing_table(runtime).await?;
     let mut managed = managed_state(runtime, platform).await?;
-    // Keys rework (#2306), slice 2a: exactly one TinyHumans row is ever shown
+    // Keys rework (#2306), slice 2a: exactly one hosted service row is ever shown
     // (Q3). The legacy row renders only while its chain resolves AND no row
     // in the list already carries the `tinyhumans` slug — a `tinyhumans` row
     // means either an operator added one, or entry zero is already `managed`
     // (`store::provider_from_runtime` gives it slug `tinyhumans` too), and
-    // either way that row is now the one TinyHumans row this page shows.
+    // either way that row is now the one hosted service row this page shows.
     managed.legacy_row =
         managed.configured && !providers.iter().any(|p| p.slug == inference::MANAGED_SLUG);
     // D-key-without-row (X5): moot once the legacy row itself is hidden.

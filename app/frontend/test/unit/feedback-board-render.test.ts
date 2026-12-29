@@ -13,7 +13,7 @@ import { FeedbackBoard } from "@/views/feedback/FeedbackBoard";
  *
  * This file earns the unit runner's render exception the same way
  * `workflow-run-board` does: the two facts under test are only true on screen.
- * A host with no TinyHumans credential must render **nothing** — not an empty
+ * A host with no hosted service credential must render **nothing** — not an empty
  * board, which reads as "nobody has ever asked for anything" — and a vote must
  * fill its arrow before the round trip answers, which is the whole reason the
  * optimistic path exists. `feedback-board.test.ts` covers the arithmetic those

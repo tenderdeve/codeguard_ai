@@ -20,8 +20,8 @@ use crate::company::credentials::{Credential, TinyhumansTokenSource};
 use crate::ports::SecretStore;
 use crate::ports::types::{CompanyId, SecretValue};
 
-/// The TinyHumans bearer this company's **managed** Composio calls present — a
-/// credential the *TinyHumans backend* recognises. Written by
+/// the hosted bearer this company's **managed** Composio calls present — a
+/// credential the *the hosted service backend* recognises. Written by
 /// `PUT …/composio/token` through [`store_token`]; read through
 /// [`load_tinyhumans_key`]. Write-only over the API, never echoed.
 pub const TINYHUMANS_KEY_KEY: &str = "composio/tinyhumans/key";
@@ -113,7 +113,7 @@ async fn write_both(
     Ok(())
 }
 
-/// The stored managed-Composio TinyHumans bearer: [`TINYHUMANS_KEY_KEY`], else
+/// The stored managed-Composio hosted service bearer: [`TINYHUMANS_KEY_KEY`], else
 /// [`LEGACY_TOKEN_KEY`]. `None` when both are absent or blank. Never reads
 /// [`BYOK_KEY_KEY`] or [`LEGACY_API_KEY_KEY`].
 pub async fn load_tinyhumans_key(
@@ -133,7 +133,7 @@ pub async fn load_byok_key(
     read_with_legacy(company, secrets, BYOK_KEY_KEY, LEGACY_API_KEY_KEY).await
 }
 
-/// The tenant's shared TinyHumans API base URL (the same backend inference and
+/// The tenant's shared the hosted service API base URL (the same backend inference and
 /// the rest of the app already use). Used as the Composio backend fallback when
 /// `api_url` is unset, so a staging tenant's Composio calls go to staging
 /// instead of the hardcoded prod default.
@@ -189,7 +189,7 @@ pub async fn store_token(
 ///
 /// Precedence: the company's own Composio token ([`TINYHUMANS_KEY_KEY`], the BYO
 /// escape hatch) wins; otherwise the shared brokered-credential seam
-/// [`company_key::resolve`] answers — the company's own TinyHumans key, else this
+/// [`company_key::resolve`] answers — the company's own hosted service key, else this
 /// instance's platform identity, else nothing.
 ///
 /// A store read error **propagates** rather than degrading to the next tier —
@@ -222,7 +222,7 @@ pub async fn resolve_credential(
 /// It answers exactly one question about exactly one secret slot: did somebody
 /// paste a token into the company's own [`TINYHUMANS_KEY_KEY`]. That is the *first* tier
 /// of three. [`resolve_credential`] falls through it to the company's own
-/// TinyHumans key and then to this instance's platform identity, and on a hosted
+/// The hosted service key and then to this instance's platform identity, and on a hosted
 /// tenant it is the third tier that answers — nobody pastes a BYO token there.
 /// So `false` from here is routinely true of a company whose Composio tools are
 /// wired and working, which is precisely what #886 was filed about: the
@@ -244,7 +244,7 @@ pub async fn token_configured(company: &CompanyId, secrets: &dyn SecretStore) ->
 // ── Routing mode: OpenHuman-managed, or the company's own Composio account ──
 //
 // Everything above this line is the **managed** route: calls go to the
-// OpenHuman/TinyHumans backend (`/agent-integrations/composio/*`), which owns
+// OpenHuman/the hosted service backend (`/agent-integrations/composio/*`), which owns
 // the Composio API key, the billing margin and the server-enforced toolkit
 // allowlist, and derives the Composio entity from the bearer it is handed.
 //
@@ -484,7 +484,7 @@ impl ComposioAccess {
 /// The route and credential this company's Composio calls use.
 ///
 /// **Managed** defers wholly to [`resolve_credential`] — the BYO backend token,
-/// then the company's TinyHumans key, then the instance identity — so nothing
+/// then the company's hosted service key, then the instance identity — so nothing
 /// about the default path changes by adding this.
 ///
 /// **BYOK** reads [`BYOK_KEY_KEY`] (falling back to [`LEGACY_API_KEY_KEY`]) and

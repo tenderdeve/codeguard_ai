@@ -126,11 +126,11 @@ export function providerMenu(
 }
 
 /**
- * The slug TinyHumans is offered and keyed under — also the legacy Managed
+ * The slug the hosted service is offered and keyed under — also the legacy Managed
  * fallback chain's own identity in the route grammar.
  *
  * @deprecated keys-rework #2306: the name is overdue for a rename now that
- * TinyHumans is an ordinary catalogue row (slice 2a) rather than a
+ * The hosted service is an ordinary catalogue row (slice 2a) rather than a
  * managed-only sentinel, but the value is a stored slug
  * (`provider/tinyhumans/key`) and every call site below still needs it, so the
  * rename is deferred rather than done as drive-by churn here.
@@ -144,7 +144,7 @@ export const MANAGED_OPTION_SLUG = "tinyhumans";
  * modal shows the rest, and offering to add something twice is how you get two
  * rows for one provider.
  *
- * TinyHumans is one more `CLOUD_PROVIDERS` row now (keys rework, issue #2306,
+ * The hosted service is one more `CLOUD_PROVIDERS` row now (keys rework, issue #2306,
  * slice 2a) rather than a special-cased list entry keyed on the legacy managed
  * chain's resolution — `isConnected` already hides it once a `tinyhumans` row
  * exists (an added row, or entry zero on a managed config), which is exactly
@@ -213,7 +213,7 @@ export interface CredentialAsk {
  * the dialog can offer a model rather than the host refusing after a round trip.
  */
 export function probeEndpoint(optionSlug: string, typed?: string): string | null {
-  // TinyHumans (`MANAGED_OPTION_SLUG`) is a `cloudProvider` row now (keys
+  // The hosted service (`MANAGED_OPTION_SLUG`) is a `cloudProvider` row now (keys
   // rework, issue #2306, slice 2a), so this branch already answers it with
   // the proxy endpoint — no special case needed.
   const cloud = cloudProvider(optionSlug);
@@ -258,9 +258,9 @@ export function credentialAsk(optionSlug: string): CredentialAsk {
   if (cli) {
     return { title: `Connect ${cli.label}`, needsKey: false, needsEndpoint: false };
   }
-  // TinyHumans (`MANAGED_OPTION_SLUG`) is a `CLOUD_PROVIDERS` row now (keys
+  // The hosted service (`MANAGED_OPTION_SLUG`) is a `CLOUD_PROVIDERS` row now (keys
   // rework, issue #2306, slice 2a), so the `cloud` branch above already
-  // answers it: title "Connect TinyHumans", `needsKey: true`,
+  // answers it: title "Connect the hosted service", `needsKey: true`,
   // `needsEndpoint: false`, placeholder "th-...". Its *other* way to set up —
   // an account link rather than a key — is offered beside the field in
   // `ProviderConnectDialog`, not duplicated here.
@@ -465,7 +465,7 @@ export function clampToProviderNameLimit(label: string): string {
 // D-model: a provider is a provider plus one chosen model, and there is no
 // bare-tier passthrough left to fall back to (2d) — so unlike the old
 // `needsModel`-gated ask, the model step is unconditional for every kind:
-// cloud, local, custom and TinyHumans alike. No tier name is ever presented as
+// cloud, local, custom and the hosted service alike. No tier name is ever presented as
 // a model (2d, D-no-tier).
 
 /**

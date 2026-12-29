@@ -1,4 +1,4 @@
-//! Route tests for the company's TinyHumans credential (issue #586).
+//! Route tests for the company's hosted service credential (issue #586).
 
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
@@ -75,7 +75,7 @@ async fn state_with_manifest(
     state.registry().insert(id, std::sync::Arc::new(runtime));
     crate::server::test_support::seed_fixed_admin(&state, company).await;
     // Keys rework (#2306), slice 4a: `PUT …/credential` fans the account key
-    // out to the LLM TinyHumans slot and probes it before any row or default
+    // out to the LLM hosted service slot and probes it before any row or default
     // write (Q6). Forcing this here — rather than per test — is what keeps
     // every test in this file from dialing `api.tinyhumans.ai`; a test that
     // wants a different answer (a rejection, an endpoint failure) overrides
@@ -324,7 +324,7 @@ async fn a_company_with_no_key_offers_no_reason_to_judge_one_by() {
 fn only_a_401_is_a_refused_key() {
     use crate::error::CodeguardError;
 
-    let tinyhumans = |code: &str| CodeguardError::TinyHumans {
+    let tinyhumans = |code: &str| CodeguardError::HostedService {
         code: code.to_string(),
         message: "{\"success\":false,\"error\":\"Invalid API key\"}".to_string(),
     };

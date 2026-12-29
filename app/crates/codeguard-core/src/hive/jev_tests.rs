@@ -1,4 +1,4 @@
-//! Tests for the TinyHumans System One transport: the wire it puts a request
+//! Tests for the hosted System One transport: the wire it puts a request
 //! on, the one retry it allows, and the configuration it refuses.
 
 use std::collections::BTreeMap;
@@ -391,6 +391,6 @@ fn routing_takes_its_own_key_over_the_inference_ladder() {
     assert_eq!(
         router.transport().url(),
         "https://api.typesafe.ai/v1/systemone",
-        "on the URL it was pointed at, not the TinyHumans proxy"
+        "on the URL it was pointed at, not the hosted proxy"
     );
 }

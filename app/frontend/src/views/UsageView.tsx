@@ -423,7 +423,7 @@ function ComposioStatusRow({ caps }: { caps: CapabilityStatusDto }) {
  * The Composio row's five states, in order (issue #886).
  *
  * The credential is resolved over three tiers — a BYO Composio token, the
- * company's TinyHumans key, this instance's platform identity — so "is a token
+ * company's hosted service key, this instance's platform identity — so "is a token
  * stored" is the wrong question to render. This reads `composioCredentialSource`,
  * the tier the host says the toolbelt actually resolves.
  *

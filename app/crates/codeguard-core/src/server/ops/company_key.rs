@@ -1,4 +1,4 @@
-//! The company's own TinyHumans credential, over HTTP (issue #586): read whether
+//! The company's own hosted service credential, over HTTP (issue #586): read whether
 //! one is set and which identity brokered calls currently present, and set /
 //! rotate / clear it.
 //!
@@ -66,22 +66,22 @@ use crate::server::users::token::OsTokens;
 /// states it conditionally, because it is conditional twice over. This notice
 /// is returned by [`set_key`] *and* [`finish_link`] *and* [`get_status`], and
 /// the two write paths do different amounts: a paste fans the key out to
-/// Composio, LLM TinyHumans, and managed Search slots
+/// Composio, LLM hosted service, and managed Search slots
 /// ([`company_key::fan_out`](crate::company::company_key::fan_out), keys
 /// rework #2306, slice 4a) and stops there, while the grant runs the same
 /// fan-out and declares no provider of its own (Q10). And the managed chain
 /// has two rungs above the copy this fan-out makes — a key pasted for
-/// TinyHumans on the LLM page directly, and the legacy `inference/key` —
+/// The hosted service on the LLM page directly, and the legacy `inference/key` —
 /// either of which goes on answering after this one is set (#2266). A flat
 /// "setting this moves every agent turn onto this account" would be false on
 /// both counts, which is the same shape of overclaim the rest of this change
 /// removes, pointing the other way.
-const CONSEQUENCE: &str = "This is the company's TinyHumans account key — the identity the platform presents when it \
+const CONSEQUENCE: &str = "This is the company's hosted service account key — the identity the platform presents when it \
      connects providers like Gmail or Slack on your behalf. Every member's agents act and spend \
      through it, and a provider connected with it belongs to the company rather than to the \
      person who connected it. Spend arrives as one account, so it cannot be attributed per \
-     member. Saving it also copies it to TinyHumans on the LLM, Composio, and Search pages \
-     wherever those hold no key of their own, and makes TinyHumans the default only when no default is \
+     member. Saving it also copies it to the hosted service on the LLM, Composio, and Search pages \
+     wherever those hold no key of their own, and makes the hosted service the default only when no default is \
      set. It is not a model provider's own key: an OpenRouter key, or your own endpoint's, \
      belongs on the LLM page and will not serve as an identity here.";
 
@@ -96,8 +96,8 @@ const CONSEQUENCE: &str = "This is the company's TinyHumans account key — the 
 /// fix something that is not broken.
 const DEGRADED: &str = "No credential is set for this company and this instance carries no \
      platform identity, so nothing the platform brokers on its behalf works: no provider can be \
-     connected, and there is no TinyHumans account to bill thinking to. Set the company's \
-     TinyHumans account key. A model provider's own key from the LLM page is a different \
+     connected, and there is no hosted service account to bill thinking to. Set the company's \
+     the hosted service account key. A model provider's own key from the LLM page is a different \
      credential and will not do for this — though a company that has set one there can still \
      think while this is unset.";
 
@@ -115,7 +115,7 @@ pub fn router() -> Router<AppState> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CredentialStatusDto {
-    /// Whether this company has its **own** TinyHumans key stored. False does
+    /// Whether this company has its **own** hosted service key stored. False does
     /// not mean no credential — see `source`.
     configured: bool,
     /// Which identity a brokered call presents right now: `company` (this
@@ -143,7 +143,7 @@ struct CredentialStatusDto {
     /// console renders exactly what it renders today rather than a button that
     /// would 404.
     hub_link: bool,
-    /// The LLM TinyHumans key slot holds a key that is not the account key.
+    /// The LLM hosted service key slot holds a key that is not the account key.
     /// Saving leaves it alone (Q7). Never the key — see
     /// [`company_key::SlotFacts`] (keys rework #2306, slice 4b).
     inference_has_own_key: bool,
@@ -311,7 +311,7 @@ pub(crate) mod prober_override;
 
 /// Resolves the credential status DTO for a company.
 ///
-/// `source` is the company's **TinyHumans identity**, straight from
+/// `source` is the company's **the hosted service identity**, straight from
 /// [`company_key::resolve`](crate::company::company_key::resolve): its own key,
 /// else this instance's platform identity, else nothing.
 ///
@@ -519,7 +519,7 @@ async fn get_status(
 }
 
 /// `PUT …/credential` — set / rotate / clear the company's write-only
-/// TinyHumans credential, and fan it out to Composio and the LLM TinyHumans
+/// The hosted service credential, and fan it out to Composio and the LLM hosted service
 /// slots (`company_key::fan_out`, keys rework #2306, slice 4a). **Admin-only**
 /// — see the module docs.
 ///
@@ -589,7 +589,7 @@ async fn set_key(
     }))
 }
 
-/// `PUT …/credential/model` body: the model that finishes setting up TinyHumans
+/// `PUT …/credential/model` body: the model that finishes setting up the hosted service
 /// for LLM with the account key **already stored** — write-only, so the console
 /// cannot resend it. The key-grant flow is the case: `finish_link` stores a key
 /// the console never saw and answers `needsModel`, and until this route existed
@@ -632,7 +632,7 @@ async fn set_model(
         .is_some_and(|crate::ports::types::SecretValue(v)| !v.trim().is_empty());
     if !has_key {
         return Err(ApiError(CodeguardError::InvalidRequest(
-            "No TinyHumans account key is stored for this company; add one first.".to_string(),
+            "No hosted service account key is stored for this company; add one first.".to_string(),
         )));
     }
 
@@ -664,7 +664,7 @@ async fn set_model(
     }))
 }
 
-/// The name the minted key carries in the person's TinyHumans account.
+/// The name the minted key carries in the person's hosted service account.
 ///
 /// Names the company, so someone looking at a list of keys can tell which
 /// instance each belongs to and revoke one without guessing.
@@ -705,7 +705,7 @@ async fn start_link(
     // sends an admin through Google to fail on return.
     if state.hub_identity().is_none() {
         return Err(ApiError(CodeguardError::NotFound(
-            "this host is not part of a TinyHumans ecosystem".to_string(),
+            "this host is not part of a hosted service ecosystem".to_string(),
         )));
     }
 
@@ -833,7 +833,7 @@ fn is_loopback_origin(origin: &str) -> bool {
 ///
 /// The key lands in **one** place: `tinyhumans/key`, the company's identity for
 /// everything the platform brokers — the fan-out's own copies (Composio, the
-/// LLM TinyHumans slot) are derived from it, never a second source of truth.
+/// LLM hosted service slot) are derived from it, never a second source of truth.
 /// It declares **no provider of its own** (Q10): a managed turn already
 /// resolves through this key by *resolution* rather than by a copy, because
 /// [`resolve_effective`](crate::company::inference::resolve_effective) reads
@@ -881,7 +881,7 @@ pub(crate) async fn redeem_link(
 ) -> Result<MutationResponse, ApiError> {
     let Some(exchange) = state.hub_identity().cloned() else {
         return Err(ApiError(CodeguardError::NotFound(
-            "this host is not part of a TinyHumans ecosystem".to_string(),
+            "this host is not part of a hosted service ecosystem".to_string(),
         )));
     };
 
@@ -1076,7 +1076,7 @@ async fn get_billing(
         return Ok(Json(BillingDto {
             configured: true,
             summary: None,
-            unavailable: Some("This host is not part of a TinyHumans ecosystem.".to_string()),
+            unavailable: Some("This host is not part of a hosted service ecosystem.".to_string()),
             unavailable_reason: Some("noHub"),
             unavailable_code: None,
         }));
@@ -1129,7 +1129,7 @@ async fn get_billing(
 /// `unknown` rather than the nearest guess: the reasons differ in what they
 /// tell a person to *do*, so guessing between them is worse than declining to.
 fn billing_unavailable(error: &CodeguardError) -> (&'static str, String, Option<String>) {
-    let CodeguardError::TinyHumans { code, .. } = error else {
+    let CodeguardError::HostedService { code, .. } = error else {
         return ("unknown", BILLING_UNKNOWN.to_string(), None);
     };
     let reason = match code.as_str() {
@@ -1139,8 +1139,8 @@ fn billing_unavailable(error: &CodeguardError) -> (&'static str, String, Option<
         _ => "unknown",
     };
     let sentence = match reason {
-        "rejected" => "TinyHumans refused this company's key.",
-        "unreachable" => "TinyHumans could not be reached just now.",
+        "rejected" => "The hosted service refused this company's key.",
+        "unreachable" => "The hosted service could not be reached just now.",
         _ => BILLING_UNKNOWN,
     };
     (reason, sentence.to_string(), Some(code.clone()))

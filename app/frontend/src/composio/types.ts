@@ -39,7 +39,7 @@ export type ComposioRowTone = "muted" | "warning";
  * Which word a row uses for the credential it holds.
  *
  * The two rows hold two different credentials and the console must never let
- * them read as one: the managed row holds a **token** the *TinyHumans backend*
+ * them read as one: the managed row holds a **token** the *the hosted service backend*
  * recognises, and the own-account row holds an API **key** *Composio* itself
  * recognises. They authenticate different hosts and they are stored through
  * different routes — see `setComposioToken` vs `setComposioApiKey`, which say

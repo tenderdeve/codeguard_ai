@@ -6997,13 +6997,12 @@ impl CompanyRuntime {
 
     /// The hub client, or the refusal an unprovisioned instance owes the caller.
     fn hub(&self) -> Result<&dyn TinyHumansClient> {
-        self.filer
-            .tinyhumans
-            .as_deref()
-            .ok_or_else(|| crate::error::CodeguardError::TinyHumans {
+        self.filer.tinyhumans.as_deref().ok_or_else(|| {
+            crate::error::CodeguardError::HostedService {
                 code: "no_board".to_string(),
-                message: "this instance is not connected to a TinyHumans account".to_string(),
-            })
+                message: "this instance is not connected to a hosted service account".to_string(),
+            }
+        })
     }
 
     /// The company's display name — what the manifest calls it, falling back to

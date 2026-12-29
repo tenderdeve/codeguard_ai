@@ -1,7 +1,7 @@
 //! The account-key fan-out (keys rework, issue #2306, slice 4a): one
 //! `PUT …/credential` copies [`super::KEY_KEY`] into the Composio, LLM, and
 //! managed Search
-//! TinyHumans slots (Q7), adds the `tinyhumans` provider row when a model is
+//! The hosted service slots (Q7), adds the `tinyhumans` provider row when a model is
 //! known, sets the company default only when none is set, and checks health —
 //! all under a per-company lock so two concurrent saves cannot leave one slot
 //! rotated and another still on the old value.
@@ -219,7 +219,7 @@ pub async fn account_key_used_by(
 }
 
 /// One plain sentence naming every surface a clear would strand, e.g. "Used
-/// by TinyHumans on the LLM page and by Composio." or, with one surface,
+/// by the hosted service on the LLM page and by Composio." or, with one surface,
 /// "Used by Composio." Matches the operator's pattern (2026-09-15 review) —
 /// the upfront copy in `CredentialStatusDto.used_by` and the 409 this fills in
 /// are built from the same phrases so they can never disagree.
@@ -227,7 +227,7 @@ fn account_key_in_use_message(surfaces: &[UsedBySurface]) -> String {
     let phrases: Vec<&str> = surfaces
         .iter()
         .map(|s| match s {
-            UsedBySurface::Llm => "TinyHumans on the LLM page",
+            UsedBySurface::Llm => "the hosted service on the LLM page",
             UsedBySurface::Composio => "Composio",
             UsedBySurface::Search => "Search",
         })
@@ -257,7 +257,7 @@ pub trait InferenceProber: Send + Sync {
 }
 
 /// The real probe: the same read [`inference::store`]'s 2a provider-add path
-/// uses for a `tinyhumans` row — one GET, paged, against the TinyHumans
+/// uses for a `tinyhumans` row — one GET, paged, against the hosted
 /// OpenRouter proxy.
 pub struct LiveProber;
 
@@ -302,7 +302,7 @@ fn now_rfc3339() -> String {
     crate::ports::iso8601(crate::ports::now_millis())
 }
 
-/// Writes the Composio TinyHumans slot for the fan-out specifically: the new
+/// Writes the Composio hosted service slot for the fan-out specifically: the new
 /// address gets `value`, and the pre-rename legacy address
 /// (`composio::LEGACY_TOKEN_KEY`) is always zeroed rather than mirrored.
 ///
@@ -366,7 +366,7 @@ fn provider_gate_reason(outcome: &SlotOutcome) -> SkipReason {
 /// values are equal is revealed here, never either value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct SlotFacts {
-    /// The LLM TinyHumans key slot holds a key that is not the account key.
+    /// The LLM hosted service key slot holds a key that is not the account key.
     /// Saving leaves it alone (Q7). Never the key.
     pub inference_has_own_key: bool,
     /// The same for `composio/tinyhumans/key` (with 1a's legacy read).
@@ -548,7 +548,7 @@ pub async fn fan_out(
 ) -> Result<FanOutReport> {
     let _guard = slot_guard(company).await;
 
-    // The proxy base every TinyHumans write below carries. From the caller's
+    // The proxy base every hosted service write below carries. From the caller's
     // configured platform when it says so; the catalogue's production endpoint
     // otherwise.
     let proxy_base_url = request
@@ -881,7 +881,7 @@ pub async fn fan_out(
         // stale row to this value anyway; probing it first is what makes the
         // probe (and the row it corrects) agree, instead of health-checking
         // an endpoint the save is already in the middle of migrating away
-        // from (Codex review: "migrate existing TinyHumans rows to the
+        // from (Codex review: "migrate existing hosted service rows to the
         // configured platform").
         let base = proxy_base_url.clone();
         match prober.probe(&base, &new).await {
@@ -949,7 +949,7 @@ pub async fn fan_out(
                 company = %company,
                 slot = "inference",
                 error = %err,
-                "keys rework: could not restore the LLM TinyHumans key after an auth rollback",
+                "keys rework: could not restore the LLM hosted service key after an auth rollback",
             );
         }
         if legacy_raw_is_live {
@@ -1292,28 +1292,29 @@ pub fn fan_out_note(clearing: bool, report: &FanOutReport, model: Option<&str>) 
         sentences.push("Composio's copy was removed too.".to_string());
     }
     if matches!(inference, Some(SlotOutcome::Kept(SkipReason::CustomKey))) {
-        sentences.push("LLM keeps the TinyHumans key set on its own page.".to_string());
+        sentences.push("LLM keeps the hosted key set on its own page.".to_string());
     }
     if matches!(search, Some(SlotOutcome::Kept(SkipReason::CustomKey))) {
-        sentences.push("Search keeps the TinyHumans key set on its own page.".to_string());
+        sentences.push("Search keeps the hosted key set on its own page.".to_string());
     }
     if matches!(search, Some(SlotOutcome::Cleared)) {
         sentences.push("Search's copy was removed too.".to_string());
     }
     if let (Some(SlotOutcome::Filled), Some(m)) = (provider, model) {
-        sentences.push(format!("TinyHumans is set up for LLM with {m}."));
+        sentences.push(format!("The hosted service is set up for LLM with {m}."));
     }
     if matches!(default, Some(SlotOutcome::Filled)) {
         sentences.push("It is now the default for new work.".to_string());
     }
     if report.needs_model {
-        sentences.push("Choose a model to finish setting up TinyHumans for LLM.".to_string());
+        sentences
+            .push("Choose a model to finish setting up the hosted service for LLM.".to_string());
     }
     if matches!(
         provider,
         Some(SlotOutcome::Skipped(SkipReason::LegacyManagedConfig))
     ) {
-        sentences.push("LLM keeps this company's existing TinyHumans setup.".to_string());
+        sentences.push("LLM keeps this company's existing hosted service setup.".to_string());
     }
     if let Some(SlotOutcome::HealthFailed(class)) = health {
         if class == probe::ProbeClass::Auth {
@@ -1328,24 +1329,24 @@ pub fn fan_out_note(clearing: bool, report: &FanOutReport, model: Option<&str>) 
                     // generic "was not kept" sentence would undersell what
                     // actually happened.
                     sentences.push(
-                        "TinyHumans on the LLM page still uses your previous key, because the \
+                        "The hosted service on the LLM page still uses your previous key, because the \
                          new key was rejected for LLM use."
                             .to_string(),
                     );
                 } else {
                     sentences.push(
-                        "TinyHumans rejected this key for LLM, so the LLM copy was not kept."
+                        "The hosted service rejected this key for LLM, so the LLM copy was not kept."
                             .to_string(),
                     );
                 }
             }
         } else {
-            sentences.push(probe::describe(class, "TinyHumans"));
+            sentences.push(probe::describe(class, "The hosted service"));
         }
     }
     if matches!(inference, Some(SlotOutcome::Cleared)) {
         sentences.push(
-            "LLM's copy was removed too; TinyHumans stays on the LLM page without a key."
+            "LLM's copy was removed too; the hosted service stays on the LLM page without a key."
                 .to_string(),
         );
     }
@@ -1394,7 +1395,7 @@ pub fn fan_out_note(clearing: bool, report: &FanOutReport, model: Option<&str>) 
 /// Refuses (`CodeguardError::InvalidRequest`, 400, before any write) when
 /// there is no account key to copy, or when the Composio slot already holds a
 /// different, non-empty key of its own. Never reads or writes `composio/mode`
-/// or `composio/byok/key` — this touches the managed TinyHumans slot only.
+/// or `composio/byok/key` — this touches the managed hosted service slot only.
 pub async fn copy_account_key_to_composio(
     company: &CompanyId,
     secrets: &dyn SecretStore,
@@ -1455,7 +1456,7 @@ pub async fn copy_account_key_to_composio(
         }
         CopyDecision::Keep(SkipReason::CustomKey) => {
             return Err(CodeguardError::InvalidRequest(
-                "TinyHumans already has its own key here. Remove it first to reuse the account key."
+                "The hosted service already has its own key here. Remove it first to reuse the account key."
                     .to_string(),
             ));
         }

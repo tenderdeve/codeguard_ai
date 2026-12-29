@@ -1,4 +1,4 @@
-// The company's own TinyHumans credential (issue #586): the one key its admin
+// The company's own hosted service credential (issue #586): the one key its admin
 // sets on this tenant, and the identity every surface the platform brokers
 // presents on the company's behalf.
 //
@@ -15,7 +15,7 @@
 // NOT the same thing as the inference key in `api/inference.ts`. That one holds
 // whatever the company's *declared provider* wants — an OpenRouter key, a raw
 // BYOK token — so it is provider-scoped, not an identity, and handing it to the
-// TinyHumans backend would present one vendor's credential to another.
+// The hosted service backend would present one vendor's credential to another.
 
 import type { CodeguardClient } from "./client";
 import type { UsedBy } from "./types";
@@ -27,7 +27,7 @@ import type { UsedBy } from "./types";
  * - `attested` / `static` — no company key set, so calls fall back to the
  *   instance's platform identity.
  * - `none` — neither, so nothing the platform brokers for this company works:
- *   no provider can be connected, and there is no TinyHumans account to bill
+ *   no provider can be connected, and there is no hosted service account to bill
  *   thinking to. The honest degraded state, and the one the picker must not
  *   paper over — but it is **not** "nothing works". A company whose LLM page
  *   holds a key of its own thinks perfectly well with this unset: that key
@@ -76,7 +76,7 @@ export interface CompanyCredentialStatus {
    */
   account?: HubAccountLinks;
   /**
-   * The LLM TinyHumans key slot holds a key that is not the account key.
+   * The LLM hosted service key slot holds a key that is not the account key.
    * Saving leaves it alone (Q7). Never the key itself — only whether the two
    * stored values are equal. Optional: an older host omits it, which the
    * account-key dialog reads as "the host did not say" rather than `false`
@@ -192,7 +192,7 @@ export function getCompanyCredential(
 }
 
 /**
- * Set / rotate / clear the company's TinyHumans credential. A non-empty value
+ * Set / rotate / clear the company's hosted service credential. A non-empty value
  * sets or rotates it; an empty string clears it, falling back to the instance's
  * platform identity where there is one. Admin-only — a member gets a 403.
  *
@@ -227,7 +227,7 @@ export function setCompanyCredential(
 }
 
 /**
- * Finish setting up TinyHumans for LLM with the account key the host already
+ * Finish setting up the hosted service for LLM with the account key the host already
  * holds — `PUT …/credential/model`. For a key the console cannot resend: a
  * key-grant (`finishCredentialLink`) stores one the page never saw and can
  * answer `needsModel`, and step two must then complete the row off the stored
@@ -249,7 +249,7 @@ export interface CredentialLinkStart {
 }
 
 /**
- * Begin a one-click TinyHumans connection. Admin-only; 404 on a host with no hub.
+ * Begin a one-click hosted service connection. Admin-only; 404 on a host with no hub.
  *
  * The returned URL is for the person's **browser**: the hub signs them in
  * through their provider and shows a consent screen, both on the hub's own

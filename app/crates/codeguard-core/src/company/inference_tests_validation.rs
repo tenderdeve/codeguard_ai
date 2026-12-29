@@ -425,7 +425,7 @@ async fn managed_probe_ignores_stale_base_url_and_uses_managed_endpoint() {
     assert_eq!(bearer(&decl).await.as_deref(), Some("platform-key"));
 }
 
-/// A managed probe where the operator supplied their own TinyHumans key still
+/// A managed probe where the operator supplied their own hosted service key still
 /// reaches the managed endpoint — not `openrouter.ai` — carrying that key.
 #[tokio::test]
 async fn managed_probe_with_own_key_keeps_the_managed_endpoint() {

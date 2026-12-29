@@ -43,7 +43,7 @@ async fn state_with_company(home: &std::path::Path, github: Arc<MockGitHubClient
     state_with_clients(home, github, None).await
 }
 
-/// As [`state_with_company`], but optionally provisioned with a TinyHumans
+/// As [`state_with_company`], but optionally provisioned with a hosted service
 /// hub — the "instance has a credential" case.
 async fn state_with_clients(
     home: &std::path::Path,

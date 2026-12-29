@@ -12,7 +12,7 @@ const POLL_MS = 2_000;
 const POLL_FOR_MS = 15 * 60 * 1_000;
 
 /**
- * Starts a one-click TinyHumans key grant (`POST …/credential/link/start`)
+ * Starts a one-click hosted service key grant (`POST …/credential/link/start`)
  * and gets the person to the hub, wherever the console is running.
  *
  * Two return legs, decided by where the console is:
@@ -69,7 +69,7 @@ export function useStartKeyGrant(
       }
     } catch (err) {
       toast.error(
-        err instanceof ApiError ? err.message : "Couldn't start the TinyHumans connection.",
+        err instanceof ApiError ? err.message : "Couldn't start the hosted connection.",
       );
       setStarting(false);
       return;
@@ -86,7 +86,7 @@ export function useStartKeyGrant(
         const after = `${status.configured}:${status.source}`;
         if (status.configured && after !== before) {
           setStarting(false);
-          toast.success("Connected to TinyHumans.");
+          toast.success("Connected to the hosted service.");
           done();
           return;
         }

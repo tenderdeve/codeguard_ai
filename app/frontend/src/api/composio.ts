@@ -20,7 +20,7 @@ import type { UsedBy } from "./types";
  * Where this company's Composio credential comes from.
  *
  * - `attested` — the instance's own platform identity; nothing is stored here.
- * - `company` — this company's **own** TinyHumans credential, set by its admin
+ * - `company` — this company's **own** hosted service credential, set by its admin
  *   (issue #586). The backend derives the Composio entity from it, so a company
  *   with a key set connects providers as itself with no Composio token and no
  *   per-tenant provider app. Rotating that one key moves every brokered surface
@@ -426,7 +426,7 @@ export function setComposioToken(
  * gets a 403.
  *
  * **Not** interchangeable with {@link setComposioToken}. That one stores a bearer
- * the *TinyHumans backend* recognises and leaves the route managed; this one
+ * the *the hosted service backend* recognises and leaves the route managed; this one
  * stores a key *Composio* recognises and changes the route. They authenticate
  * different hosts.
  *
@@ -598,7 +598,7 @@ export function clearComposioDefaultAccount(
 }
 
 /**
- * Copy this company's TinyHumans account key (set on the Account page) into
+ * Copy this company's hosted service account key (set on the Account page) into
  * `composio/tinyhumans/key` — the reuse banner's "Yes" (keys rework, issue
  * #2306, slice 4c; `docs/key-reworks/phase-4c-reuse-banner.md`).
  *

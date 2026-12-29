@@ -130,7 +130,7 @@ async fn the_credential_probe_walks_every_tier() {
     // credential-less.
     assert!(!composio_credential_configured(&company, &secrets, None).await);
 
-    // The company's own TinyHumans key answers with no instance identity at all.
+    // The company's own hosted service key answers with no instance identity at all.
     crate::company::company_key::store_key(&company, &secrets, "th_company")
         .await
         .unwrap();

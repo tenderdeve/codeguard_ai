@@ -73,7 +73,7 @@ interface Props {
  * as the thing that makes Gmail connectable; on Inference it appeared as one
  * option in a provider picker. Both are true and both are consequences. What
  * neither page could say, because neither is about it, is the plain thing: this
- * key is the company's account with TinyHumans, every teammate's thinking and
+ * key is the company's account with the hosted service, every teammate's thinking and
  * every connected app is billed to it, and when it runs out the company stops
  * working.
  *
@@ -89,7 +89,7 @@ interface Props {
  * it" not a thing that can happen here.
  *
  * No checkout, either. Topping up and changing a plan move money and belong to
- * a person signed in to their own TinyHumans account — so those are links out,
+ * a person signed in to their own hosted service account — so those are links out,
  * to whichever hub this host is pointed at.
  *
  * ## The shape, and why it is the LLM page's
@@ -261,7 +261,7 @@ export function ApiKeyView({ client, company }: Props) {
     }
   }, []);
   useRedeemKeyGrant(client, company, onGrantConnected);
-  // The other end of the same flow: the dialog's "Connect with TinyHumans".
+  // The other end of the same flow: the dialog's "Connect with the hosted service".
   // In a browser it navigates away and the hook above redeems on return; in
   // the desktop the host redeems on its own route and this resolves when the
   // key lands, re-reading the page and closing the dialog.
@@ -556,7 +556,7 @@ export function ApiKeyView({ client, company }: Props) {
       <PageHeader
         title="Account"
         width="full"
-        description="The TinyHumans account this company acts and spends through."
+        description="the hosted account this company acts and spends through."
       />
 
       <div className="min-h-0 w-full flex-1 space-y-6 overflow-y-auto px-4 py-6">
@@ -588,7 +588,7 @@ export function ApiKeyView({ client, company }: Props) {
               </p>
             </div>
             {/* One way to connect: the API-key dialog. The "Sign in with
-                TinyHumans" option was removed at the operator's request
+                the hosted service" option was removed at the operator's request
                 (2026-09-14). Not shown once this company has a key of its own —
                 the row below carries Replace and Remove. Decided in
                 `headerActions`. A returning grant is still redeemed by the
@@ -597,7 +597,7 @@ export function ApiKeyView({ client, company }: Props) {
               {actions.key && (
                 <Button type="button" onClick={openKeyDialog} data-testid="account-add-key">
                   <KeyRound className="size-4" />
-                  Connect to TinyHumans
+                  Connect to the hosted service
                 </Button>
               )}
             </div>
@@ -646,7 +646,7 @@ export function ApiKeyView({ client, company }: Props) {
                 <p className="text-sm">
                   <span className="font-medium">No account connected yet.</span>{" "}
                   <span className="text-muted-foreground">
-                    Apps cannot be connected, and there is no TinyHumans balance to think
+                    Apps cannot be connected, and there is no hosted service balance to think
                     against — though a provider key set on the LLM page still works.
                   </span>
                 </p>
@@ -813,7 +813,7 @@ export function ApiKeyView({ client, company }: Props) {
 
             `removeReason`, above them, is KR-L3-01's fix: the one sentence
             naming who actually depends on the key right now — Composio, the
-            LLM page's TinyHumans row, or both — from `status.usedBy` at open
+            LLM page's hosted service row, or both — from `status.usedBy` at open
             time, or from the host's own `409 in_use` message if a stale
             attempt gets refused. Nothing before this dispatch ever told the
             operator that; the dialog only ever showed the two generic
@@ -830,7 +830,7 @@ export function ApiKeyView({ client, company }: Props) {
               <AlertDialogDescription>{REMOVAL_CONSEQUENCE}</AlertDialogDescription>
               <AlertDialogDescription>{REMOVAL_AND_THINKING}</AlertDialogDescription>
               <AlertDialogDescription>
-                The key itself cannot be recovered from here — TinyHumans shows a key&apos;s value
+                The key itself cannot be recovered from here — the hosted service shows a key&apos;s value
                 once, when it is created. You would have to connect again or paste a new one.
               </AlertDialogDescription>
             </AlertDialogHeader>

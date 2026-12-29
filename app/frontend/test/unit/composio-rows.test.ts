@@ -120,7 +120,7 @@ describe("managedSubline", () => {
       "Using the Composio token saved for this company",
     );
     expect(managedSubline("company")).toBe(
-      "Billed to this company's TinyHumans account",
+      "Billed to this company's hosted service account",
     );
     expect(managedSubline("attested")).toBe(
       "Billed to whoever runs this server",
@@ -350,10 +350,10 @@ describe("composioRows — the #886 trap", () => {
     expect(managed.subline).not.toContain("No credential");
   });
 
-  it("does the same for a company brokered through its own TinyHumans key", () => {
+  it("does the same for a company brokered through its own hosted service key", () => {
     const managed = managedOf({ mode: "managed", credentialSource: "company" });
     expect(managed.tone).toBe("muted");
-    expect(managed.subline).toBe("Billed to this company's TinyHumans account");
+    expect(managed.subline).toBe("Billed to this company's hosted service account");
   });
 });
 
@@ -417,7 +417,7 @@ describe("composioRows — the own-account row", () => {
 describe("composioRows — controls that cannot act are not offered", () => {
   it("never offers Test on the managed row", () => {
     // `POST …/composio/api-key/test` probes the BYOK key against Composio. The
-    // managed route's credential is a bearer the TinyHumans backend
+    // managed route's credential is a bearer the hosted backend
     // recognises, and there is no cheap call that tells a bad bearer apart from
     // a backend that is down — so a Test here could only report an outage as a
     // rejected credential, which is the misclassification the whole probe

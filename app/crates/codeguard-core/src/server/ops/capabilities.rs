@@ -100,7 +100,7 @@ struct CapabilityStatusDto {
     composio_token_configured: bool,
     /// Which tier this company's Composio credential actually resolves from
     /// (issue #886) — `attested` (the instance's platform identity), `company`
-    /// (the company's own TinyHumans key), `static` (a pasted BYO token or a
+    /// (the company's own hosted service key), `static` (a pasted BYO token or a
     /// static instance key), or `none` (nothing resolves, so no tools are
     /// wired).
     ///
@@ -129,7 +129,7 @@ struct CapabilityStatusDto {
     /// tests it rather than a real-money surface shipping untested.
     search_in_build: bool,
     /// Whether a MANAGED search credential resolves for this company, either
-    /// from its copied TinyHumans key or the deployment fallback. Omitted when
+    /// from its copied the hosted service key or the deployment fallback. Omitted when
     /// the company tier cannot be read and no deployment fallback establishes
     /// a definitive `true` verdict.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -366,7 +366,7 @@ fn unconfigured(flags: OptInFlags) -> CapabilityStatusDto {
 /// Asks
 /// [`resolve_access`](crate::company::composio::resolve_access) rather
 /// than restating its precedence. The three-tier managed resolution — BYO
-/// `composio/tinyhumans/key`, then the company's own TinyHumans key, then this instance's
+/// `composio/tinyhumans/key`, then the company's own hosted service key, then this instance's
 /// platform identity — and the BYOK route that bypasses all three, are the
 /// *same* answer
 /// [`TenantComposio::resolve`](crate::harness::composio::TenantComposio::resolve)
@@ -426,7 +426,7 @@ fn search_deployment_credential_configured() -> bool {
 }
 
 /// Whether MANAGED search can resolve for this company through the same two
-/// tiers as the request path: its copied TinyHumans key first, then the
+/// tiers as the request path: its copied the hosted service key first, then the
 /// deployment credential. Off the harness feature there is no search tool.
 async fn search_credential_source(runtime: &CompanyRuntime) -> Option<CredentialSource> {
     #[cfg(feature = "openhuman")]

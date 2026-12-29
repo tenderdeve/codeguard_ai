@@ -61,7 +61,7 @@ interface Props {
  * The shared feedback board: what everyone has asked for, what it is worth to
  * them, and where it stands.
  *
- * The rows are not this host's — they live on the TinyHumans hub, and the host
+ * The rows are not this host's — they live on the hosted hub, and the host
  * proxies them (`GET .../feedback/board`). This is the same board OpenHuman's
  * console renders, which is the point: an operator here sees, votes on and
  * replies to the same asks as everyone else on the product, instead of filing

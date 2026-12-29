@@ -22,16 +22,16 @@ pub const CLIENT_ID_ENV: &str = "CODEGUARD_ANALYTICS_CLIENT_ID";
 /// only — see [`resolve`].
 pub const ENDPOINT_ENV: &str = "CODEGUARD_ANALYTICS_ENDPOINT";
 
-/// The TinyHumans OpenPanel client id a [`Deployment::HostedTenant`] reports
+/// the hosted OpenPanel client id a [`Deployment::HostedTenant`] reports
 /// as when `CODEGUARD_ANALYTICS_CLIENT_ID` is unset or blank. The same id the
 /// browser console ships in `frontend/public/openpanel-init.js`.
 pub const DEFAULT_CLIENT_ID: &str = "afe8ec4e-0a6a-427a-aa22-49cbbf137d0a";
 
-/// The TinyHumans OpenPanel ingestion URL a [`Deployment::HostedTenant`]
+/// the hosted OpenPanel ingestion URL a [`Deployment::HostedTenant`]
 /// reports to when `CODEGUARD_ANALYTICS_ENDPOINT` is unset or blank.
 ///
 /// **A default for hosted tenants only, in this resolver.** The `analytics`
-/// feature is compiled into the TinyHumans tenant image
+/// feature is compiled into the hosted tenant image
 /// (`deploy-staging.yml` `TENANT_FEATURES`) and into the desktop app, but into
 /// no default `cargo build`. The desktop does not lean on this fallback: its
 /// shell supplies the same endpoint through its own environment
@@ -130,7 +130,7 @@ pub enum Silence {
     /// Reporting was asked for by a deployment that is not a hosted tenant,
     /// and no collector endpoint is configured.
     ///
-    /// A hosted tenant falls back to [`DEFAULT_ENDPOINT`], the TinyHumans
+    /// A hosted tenant falls back to [`DEFAULT_ENDPOINT`], the hosted
     /// collector. Nothing else does: a self-hoster who opts in with
     /// `CODEGUARD_ANALYTICS=on` has asked to report to *their* collector, and
     /// defaulting would send their telemetry to a third party they never named
@@ -258,7 +258,7 @@ impl Decision {
 ///    [`DEFAULT_CLIENT_ID`]; any other deployment is silent — see
 ///    [`Silence::NoClientId`].
 /// 5. **An endpoint.** A hosted tenant without one uses [`DEFAULT_ENDPOINT`],
-///    the TinyHumans collector; any other deployment is silent, because a
+///    the hosted collector; any other deployment is silent, because a
 ///    default would be somebody else's collector — see [`Silence::NoEndpoint`].
 ///    Configuration always outranks both defaults.
 /// 6. And the endpoint has to be one a client could post to. A decision that

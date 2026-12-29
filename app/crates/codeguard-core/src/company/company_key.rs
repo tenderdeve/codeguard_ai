@@ -1,9 +1,9 @@
-//! The company's own TinyHumans credential — the one key its admin sets on the
+//! The company's own hosted service credential — the one key its admin sets on the
 //! tenant, and the identity every **brokered** surface presents (issue #586).
 //!
 //! ## What this is, and what it is not
 //!
-//! A company belongs to one owner. The admin sets one TinyHumans key here, and
+//! A company belongs to one owner. The admin sets one hosted service key here, and
 //! everything the platform backend brokers on the company's behalf rides it:
 //! Composio today, whatever else the backend fronts tomorrow. Membership in the
 //! company is what grants access to it.
@@ -11,7 +11,7 @@
 //! It is deliberately **not** [`inference::KEY_KEY`](crate::company::inference)
 //! . That slot holds whatever credential the company's *declared provider*
 //! wants — an OpenRouter `sk-or-…`, a raw BYOK key, an `openai_compatible`
-//! token. It is provider-scoped, not an identity. Handing it to the TinyHumans
+//! token. It is provider-scoped, not an identity. Handing it to the hosted
 //! backend would present one vendor's credential to another. The two coincide
 //! only when the declared provider is `managed`, and even then they are the same
 //! *value* for different reasons. One slot per meaning.
@@ -66,7 +66,7 @@ pub use types::{
     FanOutKey, FanOutReport, FanOutRequest, SkipReason, Slot, SlotOutcome, SlotReport,
 };
 
-/// The canonical per-company TinyHumans credential key. Write-only via the
+/// The canonical per-company the hosted service credential key. Write-only via the
 /// console; the value is the raw key string.
 ///
 /// Namespaced `tinyhumans/` rather than under any one consumer, because it is
@@ -74,7 +74,7 @@ pub use types::{
 /// `inference/key`.
 pub const KEY_KEY: &str = "tinyhumans/key";
 
-/// Store (or rotate / clear) the company's TinyHumans credential. A non-empty
+/// Store (or rotate / clear) the company's hosted service credential. A non-empty
 /// value rotates it; an empty string clears it. Write-only — never read back
 /// over the API.
 pub async fn store_key(company: &CompanyId, secrets: &dyn SecretStore, key: &str) -> Result<()> {

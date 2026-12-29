@@ -17,7 +17,7 @@
 //! What the runtime is booted with comes from [`RuntimeBoot`], read once from
 //! the environment the `serve` boot already prepared: `OPENHUMAN_WORKSPACE`
 //! (exported to `<data-dir>/openhuman` by `app::journal`, issue #446) names the
-//! durable root, and the TinyHumans key (`CODEGUARD_INFERENCE_KEY` outranks
+//! durable root, and the hosted key (`CODEGUARD_INFERENCE_KEY` outranks
 //! `TINYHUMANS_API_KEY`, then the token file — the same ladder
 //! `app::types` resolves) is installed as the runtime's managed-inference
 //! credential. No workspace in the environment means an ephemeral one, which
@@ -43,11 +43,11 @@ pub struct RuntimeBoot {
     /// ephemeral workspace, which is the right answer for a test binary and
     /// the wrong one for a tenant — so `serve` always sets it.
     pub workspace_dir: Option<PathBuf>,
-    /// The TinyHumans API key, when one is configured. Installed into the
+    /// the hosted API key, when one is configured. Installed into the
     /// runtime's credential store so managed inference and backend calls can
     /// authenticate; an agent with its own BYOK route never touches it.
     pub api_key: Option<String>,
-    /// The TinyHumans backend base URL (`TINYHUMANS_API_URL`), when set.
+    /// the hosted backend base URL (`TINYHUMANS_API_URL`), when set.
     pub backend_url: Option<String>,
 }
 
@@ -249,7 +249,7 @@ async fn build(boot: RuntimeBoot) -> crate::Result<Arc<Runtime>> {
     if let Some(url) = boot.backend_url.as_deref() {
         builder = builder.backend_url(url);
     }
-    // A unit-test binary has no TinyHumans credential, so the configured
+    // A unit-test binary has no hosted service credential, so the configured
     // engine is off; TinyMemory's in-memory reference engine stands in, so
     // memory paths run for real. Companies stay apart by root, as in
     // production.

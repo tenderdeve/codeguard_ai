@@ -105,7 +105,7 @@ describe("accountFillLine", () => {
   it("names both slots without claiming LLM is connected", () => {
     const line = accountFillLine({ llm: true, composio: true, search: false, llmHasModel: false });
     expect(line).toBe(
-      "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — and connects it for Composio.",
+      "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — and connects it for Composio.",
     );
     expect(line?.toLowerCase()).not.toContain("connects tinyhumans for llm");
     expect(line?.toLowerCase()).not.toContain("llm is connected");
@@ -114,14 +114,14 @@ describe("accountFillLine", () => {
   it("names only the LLM slot, and says a model is still needed", () => {
     const line = accountFillLine({ llm: true, composio: false, search: false, llmHasModel: false });
     expect(line).toBe(
-      "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next.",
+      "Saving also adds this key to the hosted service on the LLM page, with the model you choose next.",
     );
     expect(line?.toLowerCase()).not.toContain("connects");
   });
 
   it("names only the Composio slot — unaffected by the LLM wording override", () => {
     expect(accountFillLine({ llm: false, composio: true, search: false, llmHasModel: false })).toBe(
-      "Saving also connects TinyHumans for Composio.",
+      "Saving also connects the hosted service for Composio.",
     );
   });
 
@@ -146,7 +146,7 @@ describe("accountFillLine", () => {
 
   it("keeps only the Composio clause when LLM already has a model but Composio would still be filled", () => {
     expect(accountFillLine({ llm: true, composio: true, search: false, llmHasModel: true })).toBe(
-      "Saving also connects TinyHumans for Composio.",
+      "Saving also connects the hosted service for Composio.",
     );
   });
 
@@ -159,26 +159,26 @@ describe("accountFillLine", () => {
   it("names all three slots when a save would fill all three", () => {
     const line = accountFillLine({ llm: true, composio: true, search: true, llmHasModel: false });
     expect(line).toBe(
-      "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — connects it for Composio, and uses it as this company's managed Search credential.",
+      "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — connects it for Composio, and uses it as this company's managed Search credential.",
     );
     expect(line?.toLowerCase()).not.toContain("connects tinyhumans for llm");
   });
 
   it("names LLM and Search when only Composio holds its own key", () => {
     expect(accountFillLine({ llm: true, composio: false, search: true, llmHasModel: false })).toBe(
-      "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — and uses it as this company's managed Search credential.",
+      "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — and uses it as this company's managed Search credential.",
     );
   });
 
   it("names Composio and Search when only LLM holds its own key", () => {
     expect(accountFillLine({ llm: false, composio: true, search: true, llmHasModel: false })).toBe(
-      "Saving also connects TinyHumans for Composio and uses this key as the company's managed Search credential.",
+      "Saving also connects the hosted service for Composio and uses this key as the company's managed Search credential.",
     );
   });
 
   it("drops the LLM clause from the three-slot line once the row already has a model", () => {
     expect(accountFillLine({ llm: true, composio: true, search: true, llmHasModel: true })).toBe(
-      "Saving also connects TinyHumans for Composio and uses this key as the company's managed Search credential.",
+      "Saving also connects the hosted service for Composio and uses this key as the company's managed Search credential.",
     );
   });
 });
@@ -188,8 +188,8 @@ describe("modelStepTitle", () => {
     expect(modelStepTitle(true)).toBe("Choose the model new work uses");
   });
 
-  it("names TinyHumans plainly otherwise", () => {
-    expect(modelStepTitle(false)).toBe("Choose the model TinyHumans uses");
+  it("names the hosted service plainly otherwise", () => {
+    expect(modelStepTitle(false)).toBe("Choose the model the hosted service uses");
   });
 });
 

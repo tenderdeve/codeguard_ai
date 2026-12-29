@@ -23,7 +23,7 @@
 //! Without the `openhuman` feature there is no runtime to hold memory:
 //! [`CompanyMemory::status`] reports off and every other call is
 //! [`NotInBuild`](crate::error::CodeguardError::NotInBuild). With it but no engine bound (no
-//! TinyHumans credential, no CortexDB key) memory is off and calls are
+//! The hosted service credential, no CortexDB key) memory is off and calls are
 //! [`NotConfigured`](crate::error::CodeguardError::NotConfigured).
 
 mod context_op;

@@ -173,7 +173,7 @@ pub(super) async fn seed_row(secrets: &dyn SecretStore, company: &CompanyId, mod
         secrets,
         inference_store::ProviderDraft {
             slug: inference::MANAGED_SLUG.to_string(),
-            label: "TinyHumans".to_string(),
+            label: "Hosted service".to_string(),
             kind: inference::MANAGED_SLUG.to_string(),
             base_url: catalogue::cloud_provider(inference::MANAGED_SLUG)
                 .unwrap()

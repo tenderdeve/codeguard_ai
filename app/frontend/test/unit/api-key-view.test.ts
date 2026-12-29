@@ -312,18 +312,18 @@ async function typeInto(selector: string, value: string) {
 
 describe("ApiKeyView offers one way to connect", () => {
   // The sign-in option was removed at the operator's request (2026-09-14):
-  // even on a host with a hub, the header card offers Connect to TinyHumans
+  // even on a host with a hub, the header card offers Connect to the hosted service
   // alone.
-  it("shows Connect to TinyHumans and no sign-in option where the host has a hub", async () => {
+  it("shows Connect to the hosted service and no sign-in option where the host has a hub", async () => {
     await mount(
       adminClient(async () => credential({ configured: false, source: "none", hubLink: true })),
     );
 
     expect(container.querySelector('[data-testid="account-add-key"]')?.textContent).toContain(
-      "Connect to TinyHumans",
+      "Connect to the hosted service",
     );
     expect(container.querySelector('[data-testid="connect-tinyhumans"]')).toBeNull();
-    expect(container.textContent ?? "").not.toContain("Sign in with TinyHumans");
+    expect(container.textContent ?? "").not.toContain("Sign in with the hosted service");
   });
 
   it("shows the same single option where there is no hub", async () => {
@@ -346,7 +346,7 @@ describe("ApiKeyView offers one way to connect", () => {
   });
 });
 
-describe("ApiKeyView's Connect to TinyHumans dialog", () => {
+describe("ApiKeyView's Connect to the hosted service dialog", () => {
   function recordingClient(
     writes: { path: string; body: unknown }[],
     put?: () => Promise<unknown>,
@@ -421,7 +421,7 @@ describe("ApiKeyView's Connect to TinyHumans dialog", () => {
       await press('[data-testid="account-add-key"]');
 
       const connect = document.querySelector('[data-testid="connect-tinyhumans"]');
-      expect(connect?.textContent).toContain("Connect with TinyHumans");
+      expect(connect?.textContent).toContain("Connect with the hosted service");
       // Still there for the person who would rather paste.
       expect(document.querySelector('[data-testid="account-key-input"]')).not.toBeNull();
 
@@ -572,7 +572,7 @@ describe("ApiKeyView's Remove-key dialog names dependents (KR-L3-01)", () => {
     await press('[data-testid="account-row-menu"]');
     await press('[data-testid="account-remove-key"]');
     expect(document.querySelector('[data-testid="account-remove-key-reason"]')?.textContent).toBe(
-      "Used by TinyHumans on the LLM page and by Composio.",
+      "Used by the hosted service on the LLM page and by Composio.",
     );
 
     await press('[data-testid="account-remove-key-confirm"]');
@@ -822,7 +822,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
     await press('[data-testid="account-add-key"]');
 
     expect(document.querySelector('[data-testid="account-key-fill-line"]')?.textContent).toContain(
-      "Saving also connects TinyHumans for Composio.",
+      "Saving also connects the hosted service for Composio.",
     );
     expect(document.querySelector('[data-testid="account-key-llm-link"]')).toBeNull();
     expect(document.querySelector('[data-testid="account-key-composio-link"]')).not.toBeNull();
@@ -855,14 +855,14 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
       queuedClient(writes, [
         {
           status: credential({ source: "none" }),
-          note: "Key saved. Choose a model to finish setting up TinyHumans for LLM.",
+          note: "Key saved. Choose a model to finish setting up the hosted service for LLM.",
           needsModel: true,
           setsDefault: true,
           models: ["acme/test-model"],
         },
         {
           status: credential({ source: "company" }),
-          note: "Key saved. TinyHumans is set up for LLM with acme/test-model. It is now the default for new work.",
+          note: "Key saved. The hosted service is set up for LLM with acme/test-model. It is now the default for new work.",
         },
       ]),
     );
@@ -873,7 +873,7 @@ describe("ApiKeyView's account-key dialog two-step flow (keys rework #2306, slic
     expect(document.querySelector('[data-testid="account-key-model-step"]')).not.toBeNull();
     expect(document.body.textContent ?? "").toContain("Choose the model new work uses");
     expect(document.querySelector('[data-testid="account-key-note"]')?.textContent).toBe(
-      "Key saved. Choose a model to finish setting up TinyHumans for LLM.",
+      "Key saved. Choose a model to finish setting up the hosted service for LLM.",
     );
 
     // Switch the model field to free text rather than driving the catalog
@@ -1122,7 +1122,7 @@ describe("ApiKeyView does not claim a key works because it is stored", () => {
     await mount(
       page(async () => ({
         configured: true,
-        unavailable: "TinyHumans refused this company's key.",
+        unavailable: "The hosted service refused this company's key.",
         unavailableReason: "rejected",
         unavailableCode: "http_401",
       })),
@@ -1140,7 +1140,7 @@ describe("ApiKeyView does not claim a key works because it is stored", () => {
     await mount(
       page(async () => ({
         configured: true,
-        unavailable: "TinyHumans refused this company's key.",
+        unavailable: "The hosted service refused this company's key.",
         unavailableReason: "rejected",
       })),
     );
@@ -1154,7 +1154,7 @@ describe("ApiKeyView does not claim a key works because it is stored", () => {
     await mount(
       page(async () => ({
         configured: true,
-        unavailable: "TinyHumans could not be reached just now.",
+        unavailable: "The hosted service could not be reached just now.",
         unavailableReason: "unreachable",
       })),
     );

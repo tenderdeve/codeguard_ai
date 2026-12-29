@@ -104,7 +104,7 @@ export function nextVote(current: BoardVote, direction: 1 | -1): BoardVote {
  * Whether this failure means "this host has no board" rather than "the board
  * failed to load".
  *
- * The host answers `404 tinyhumans_no_board` when it holds no TinyHumans
+ * The host answers `404 tinyhumans_no_board` when it holds no hosted service
  * credential. That is not an error to show an operator — there is simply
  * nothing to show — so the view hides the whole section instead of parking a
  * red banner on a surface that will never work on this instance.

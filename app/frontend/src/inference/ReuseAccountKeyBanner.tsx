@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 
 /**
  * "Use the same key for LLM/Composio?" — offered when the company's
- * TinyHumans account key exists but a page's own managed slot has nothing of
+ * The hosted service account key exists but a page's own managed slot has nothing of
  * its own (keys rework, issue #2306, slice 4c;
  * `docs/key-reworks/phase-4c-reuse-banner.md` §4 step 10).
  *

@@ -1,4 +1,4 @@
-//! The host's own return leg for a TinyHumans key grant.
+//! The host's own return leg for a hosted service key grant.
 //!
 //! `GET /auth/key/callback?company=…&state=…&code=…` is where the hub sends the
 //! browser back when nothing better serves the console at this host's origin.
@@ -74,7 +74,7 @@ async fn callback(State(state): State<AppState>, Query(query): Query<CallbackQue
         return failure_page(
             StatusCode::BAD_REQUEST,
             "Connection declined",
-            &format!("TinyHumans did not issue a key: {detail}"),
+            &format!("The hosted service did not issue a key: {detail}"),
         );
     }
 
@@ -86,7 +86,7 @@ async fn callback(State(state): State<AppState>, Query(query): Query<CallbackQue
         return failure_page(
             StatusCode::BAD_REQUEST,
             "Invalid return",
-            "The return from TinyHumans was missing its company, state or code. Start again from the app.",
+            "The return from the hosted service was missing its company, state or code. Start again from the app.",
         );
     };
 

@@ -20,10 +20,10 @@ import type { DefaultChoice, Provider, ProviderHealth } from "./types";
 
 /**
  * Whether the separate legacy Managed row renders (keys rework, issue #2306,
- * slice 2a, decision Q3: exactly one TinyHumans row is ever shown).
+ * slice 2a, decision Q3: exactly one hosted service row is ever shown).
  *
  * `false` once `providers` already lists a `tinyhumans` row — an added row, or
- * entry zero on a managed config — because that row is then the one TinyHumans
+ * entry zero on a managed config — because that row is then the one hosted service
  * row this page shows. `legacyRow` absent (an older host) reads as
  * `configured`, which is what every host did before this rework.
  *
@@ -60,7 +60,7 @@ export function managedRow(source: ManagedState["source"] | undefined): string {
     case "provider_key":
       return "Using the key saved for inference";
     case "company_account":
-      return "Billed to this company's TinyHumans account";
+      return "Billed to this company's hosted service account";
     case "instance":
       return "Billed to whoever runs this server";
     case "none":
@@ -68,7 +68,7 @@ export function managedRow(source: ManagedState["source"] | undefined): string {
     // An older host did not say, and "unknown" is not "working" — so this says
     // what managed is rather than claiming a state nobody established.
     default:
-      return "TinyHumans chooses a model for each task";
+      return "The hosted service chooses a model for each task";
   }
 }
 
@@ -114,7 +114,7 @@ export const NO_CREDENTIAL_RESOLVES = "No credential resolves — agents cannot 
  * The legacy row's name.
  *
  * @deprecated keys-rework #2306: "Managed" is the legacy pre-row identity —
- * deliberately distinct from "TinyHumans", the ordinary catalogue row this
+ * deliberately distinct from "The hosted service", the ordinary catalogue row this
  * row's own credential moves into the moment one exists
  * ({@link showsLegacyManagedRow}). Not a stray leftover string to rename.
  */
@@ -300,7 +300,7 @@ export function ProviderList({
       {/* Present only for the transitional case: the legacy chain actually
           resolves (company account or instance identity) and no `tinyhumans`
           row exists yet (`showsLegacyManagedRow` — keys rework, issue #2306,
-          decision Q3: exactly one TinyHumans row is ever shown). Once a row
+          decision Q3: exactly one hosted service row is ever shown). Once a row
           exists it appears below like any other provider and this one is
           gone. @deprecated keys-rework #2306: see `showsLegacyManagedRow`. */}
       {managed && showsLegacyManagedRow(managed) && (
@@ -325,7 +325,7 @@ export function ProviderList({
           {!legacyManagedShowsSwitch(managed) ? (
             // No live switch while there is no model to serve a turn with
             // (round-2 review, P1-3) — the same "Needs a model" affordance an
-            // ordinary row shows, opening the ordinary TinyHumans add flow
+            // ordinary row shows, opening the ordinary the hosted service add flow
             // rather than the deprecated key route directly (X6).
             canManage ? (
               <Button
@@ -381,7 +381,7 @@ export function ProviderList({
               {/* No Test here. One affordance per action — the icon button on
                   the row is discoverable and its answer lands where it belongs.
                   Decision X6: "Add a key"/"Replace key" here open the ordinary
-                  TinyHumans add flow (`onManagedReplaceKey` → the same catalogue
+                  the hosted service add flow (`onManagedReplaceKey` → the same catalogue
                   row every other provider connects through), never the deprecated
                   `PUT …/inference/managed/key` route directly — the console no
                   longer calls it to add or replace a key. */}

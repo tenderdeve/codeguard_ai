@@ -34,7 +34,7 @@ function answered(): CompanyBilling {
 /** A billing read the host classified as a failure. */
 function refused(
   reason: CompanyBilling["unavailableReason"],
-  unavailable = "TinyHumans refused this company's key.",
+  unavailable = "The hosted service refused this company's key.",
 ): CompanyBilling {
   return reason === undefined
     ? { configured: true, unavailable }
@@ -147,7 +147,7 @@ describe("accountShape keeps an unreadable store apart from an empty one", () =>
 describe("accountSubline says which tier actually answers", () => {
   it("names the company's own account", () => {
     expect(accountSubline("ready", status({ source: "company" }), null)).toContain(
-      "this company's own TinyHumans account",
+      "this company's own hosted service account",
     );
   });
 
@@ -161,7 +161,7 @@ describe("accountSubline says which tier actually answers", () => {
     }
   });
 
-  // `source` comes from `company_key::resolve` and reports which TinyHumans
+  // `source` comes from `company_key::resolve` and reports which the hosted service
   // identity won — nothing about who pays for thinking, which `inference/config`
   // and `inference/key` decide independently on the LLM page. A company on
   // `source: "company"` can be thinking on its own OpenRouter key; one on the
@@ -181,7 +181,7 @@ describe("accountSubline says which tier actually answers", () => {
   });
 
   // The defect this page's pass exists to remove: the row said "Acting as this
-  // company's own TinyHumans account" directly above the hub's refusal of that
+  // company's own hosted service account" directly above the hub's refusal of that
   // same key. `source` says which tier is stored; only the billing read has
   // ever presented the key to anyone.
   it("stops claiming the company is acting as its own account once the key is refused", () => {
@@ -196,7 +196,7 @@ describe("accountSubline says which tier actually answers", () => {
   // rather than to set a first one — which is what separates this row from the
   // empty state.
   it("keeps the refused row apart from having no key at all", () => {
-    expect(REJECTED_SUBLINE).not.toContain("No TinyHumans account");
+    expect(REJECTED_SUBLINE).not.toContain("No hosted service account");
     expect(accountSubline("ready", status({ source: "company" }), refused("unreachable"))).toContain(
       "Acting as this company's own",
     );
@@ -218,7 +218,7 @@ describe("accountSubline says which tier actually answers", () => {
   // named.
   it("states the absence without claiming the company has stopped", () => {
     const line = accountSubline("ready", status({ configured: false, source: "none" }), null);
-    expect(line).toBe("No TinyHumans account for this company");
+    expect(line).toBe("No hosted service account for this company");
   });
 
   it("never claims agents cannot think, in any state", () => {
@@ -233,7 +233,7 @@ describe("accountSubline says which tier actually answers", () => {
   it("does not claim there is no key when the host could not answer", () => {
     const line = accountSubline("error", null, null);
     expect(line).toContain("not the same as having no key");
-    expect(line).not.toContain("No TinyHumans account");
+    expect(line).not.toContain("No hosted service account");
   });
 
   it("falls back to what the row is when a host names an unknown tier", () => {
@@ -270,7 +270,7 @@ describe("headerActions offers the page's one way to connect", () => {
 
   // One option whatever the host: the sign-in grant was removed from the page
   // (operator request, 2026-09-14), so `hubLink` no longer changes the offer.
-  it("offers Connect to TinyHumans alone, with or without a hub", () => {
+  it("offers Connect to the hosted service alone, with or without a hub", () => {
     expect(headerActions(status({ configured: false, source: "none", hubLink: true }), true)).toEqual(
       { key: true },
     );
@@ -361,7 +361,7 @@ describe("balanceLine", () => {
     expect(say("rejected")).toContain("replace");
     expect(say("unreachable")).toContain("could not be reached");
     expect(say("unreachable")).not.toContain("refused");
-    expect(say("noHub")).toContain("not part of a TinyHumans ecosystem");
+    expect(say("noHub")).toContain("not part of a hosted service ecosystem");
     expect(say("unknown")).toContain("could not be read");
 
     // An older host that classified nothing gets the cautious line, never the
@@ -388,7 +388,7 @@ describe("the removal confirmation says only what removal does", () => {
   // copy thinking on the same account; it copies nothing now, and a managed
   // turn resolves through `tinyhumans/key` itself. So the honest sentence is
   // the fallback the resolver actually takes, not a reassurance — and not the
-  // opposite overclaim either, since a TinyHumans key on the LLM page outranks
+  // opposite overclaim either, since a hosted service key on the LLM page outranks
   // this one and goes on working.
   it("describes what the resolver does next, not a reassurance", () => {
     expect(REMOVAL_AND_THINKING).toContain("resolve through this same key");
@@ -408,8 +408,8 @@ describe("the removal confirmation says only what removal does", () => {
   });
 
   // Conditional at the top, because the outcome is: only a company whose
-  // models are set to TinyHumans is standing on this key at all.
+  // models are set to the hosted service is standing on this key at all.
   it("states the thinking half as the conditional it is", () => {
-    expect(REMOVAL_AND_THINKING).toContain("where this company's models are set to TinyHumans");
+    expect(REMOVAL_AND_THINKING).toContain("where this company's models are set to the hosted service");
   });
 });

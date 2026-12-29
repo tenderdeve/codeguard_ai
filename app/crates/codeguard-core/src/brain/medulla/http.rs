@@ -71,7 +71,7 @@ impl HttpSocketTransport {
         let response = self
             .client
             .post(self.endpoint(path))
-            // `HttpSocketTransport` always targets the TinyHumans-owned
+            // `HttpSocketTransport` always targets the hosted-owned
             // Medulla endpoint (`base_url` is `https://api.tinyhumans.ai`),
             // never a third party, so tagging it is unconditional. This is a
             // bespoke `reqwest::Client`, not one built through

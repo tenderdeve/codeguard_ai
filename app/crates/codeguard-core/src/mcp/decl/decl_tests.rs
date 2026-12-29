@@ -310,7 +310,7 @@ fn a_reserved_server_name_is_refused_in_any_case() {
 
 #[test]
 fn a_manifest_declaring_a_reserved_server_name_fails_validation() {
-    let problems = validate_servers(&[server("Codeguard", "https://mcp.example/mcp")]);
+    let problems = validate_servers(&[server("Desk", "https://mcp.example/mcp")]);
     assert!(
         problems.iter().any(|problem| problem.contains("reserved")),
         "{problems:?}"

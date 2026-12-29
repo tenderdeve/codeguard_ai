@@ -97,7 +97,7 @@ fn fingerprint_moves_when_the_route_changes() {
 
 /// Under BYOK the config carries a *second* live credential — the
 /// managed-chain bearer `list_toolkits` fetches OpenHuman's curated catalog
-/// with. Rotating a company's TinyHumans key while BYOK is active changes
+/// with. Rotating a company's hosted service key while BYOK is active changes
 /// neither `mode` nor the Composio `credential`, so this bearer is the only
 /// thing that moves; if the fingerprint did not cover it, the roster would
 /// keep the stale one until some unrelated change happened to rebuild it,
@@ -224,7 +224,7 @@ async fn byok_keeps_the_managed_credential_for_the_curated_catalog_only() {
     );
 }
 
-/// With no managed tier at all — a standalone host carrying no TinyHumans
+/// With no managed tier at all — a standalone host carrying no hosted service
 /// identity — there is no curated list to fetch, and the config says so
 /// rather than presenting the Composio key to the OpenHuman backend.
 #[tokio::test]

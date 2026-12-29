@@ -138,7 +138,7 @@ fn router_with_console(state: AppState, console_dir: Option<PathBuf>) -> Router 
         .merge(crate::server::sso::router())
         .merge(crate::server::admin_password::router())
         .merge(crate::server::graphql::router())
-        // Unauthenticated TinyHumans key-grant return leg, for a host with no
+        // Unauthenticated the hosted service key-grant return leg, for a host with no
         // console at its own origin (the desktop). Trust is the parked state.
         .merge(crate::server::hub_link_callback::router());
     #[cfg(feature = "acp")]
@@ -232,7 +232,7 @@ fn router_with_console(state: AppState, console_dir: Option<PathBuf>) -> Router 
 async fn console_config() -> Response {
     use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HeaderValue};
 
-    // Blank or unset falls back to the TinyHumans collector; the render below
+    // Blank or unset falls back to the hosted collector; the render below
     // still requires a hosted tenant with `CODEGUARD_ANALYTICS=on`. Read
     // through `var_os`, not `var`: the latter maps a non-Unicode configured
     // value to the same `Err` as an unset one, which would silently publish

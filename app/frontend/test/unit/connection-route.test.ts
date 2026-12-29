@@ -222,7 +222,7 @@ describe("connectRoute", () => {
   });
 
   it("routes on whether a Composio credential exists, not on which tier it is", () => {
-    // Issue #586 adds a `company` tier (the company's own TinyHumans key)
+    // Issue #586 adds a `company` tier (the company's own hosted service key)
     // alongside `attested` and `static`. `connectRoute` names only the two
     // tiers that describe the LOCAL host, so a new Composio tier is additive
     // by construction and needs no case here.

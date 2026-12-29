@@ -1318,7 +1318,7 @@ pub enum CompanyEvent {
         ///
         /// The `credential_*` pair is the **Composio** token
         /// ([`ops::composio`](crate::server::ops::composio)); the `company_key_*`
-        /// pair is the company's own TinyHumans identity
+        /// pair is the company's own hosted service identity
         /// ([`ops::company_key`](crate::server::ops::company_key), issue #586).
         /// Two vocabularies rather than one because the changes have different
         /// blast radii — swapping a Composio token repoints one integration,

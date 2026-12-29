@@ -38,7 +38,7 @@
 //! of this table. The table stays presentation-free.
 //!
 //! `openhuman` — their managed first-party backend — is not a row here. Our
-//! equivalent, TinyHumans, **is** a row (slug `tinyhumans`): its OpenRouter
+//! equivalent, the hosted service, **is** a row (slug `tinyhumans`): its OpenRouter
 //! proxy, its bearer key, its paged catalog (keys rework, issue #2306, slice
 //! 2a). The legacy managed *chain* — the fallback that resolves with no row at
 //! all, from an account key or the instance identity — keeps its own auth path
@@ -54,16 +54,16 @@ pub enum CatalogShape {
     PagedEnvelope,
 }
 
-/// The path the TinyHumans OpenRouter proxy is served under.
+/// The path the hosted OpenRouter proxy is served under.
 pub const TINYHUMANS_PROXY_PATH: &str = "/agent-integrations/openrouter";
 
-/// The TinyHumans OpenRouter proxy base for the platform this instance talks
+/// the hosted OpenRouter proxy base for the platform this instance talks
 /// to: `api_url` (the resolved `TINYHUMANS_API_URL` / `config.toml` `api_url`)
 /// with [`TINYHUMANS_PROXY_PATH`] appended.
 ///
 /// The catalogue row's `endpoint` is the production host, and it stays that
 /// way — it is a static table. But the row a company *stores* must follow the
-/// same platform every other TinyHumans surface on this instance already
+/// same platform every other the hosted service surface on this instance already
 /// follows (Composio, the key-grant link, billing all derive from `api_url`),
 /// or a staging or local platform mints an account key that Codeguard then
 /// probes against production, where it is unknown. With the default `api_url`
@@ -361,13 +361,13 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
         auth: AuthStyle::Bearer,
         key_placeholder: Some("ms-..."),
     },
-    // Keys rework (#2306), slice 2a: TinyHumans as an ordinary cloud row on its
+    // Keys rework (#2306), slice 2a: The hosted service as an ordinary cloud row on its
     // OpenRouter proxy. Must stay the LAST entry — `the_console_mirror_lists_the_same_cloud_providers`
     // compares this table against `frontend/src/inference/catalogue.ts` row by
     // row, and both tables append it last.
     CloudProvider {
         slug: "tinyhumans",
-        label: "TinyHumans",
+        label: "Hosted service",
         endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
         auth: AuthStyle::Bearer,
         key_placeholder: Some("th-..."),
@@ -1056,7 +1056,7 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 /// Managed is deliberately not in the catalogue — it is a chain, not a vendor —
 /// but it does have a slug, and that slug is an address: `provider/tinyhumans/key`
 /// is where its credential lives, and `managed` is the word the route grammar
-/// uses. A custom provider named "TinyHumans" slugified straight into the first
+/// uses. A custom provider named "The hosted service" slugified straight into the first
 /// of those, so adding it stored a vendor key where managed reads, a managed
 /// test presented it to the platform endpoint, and removing the custom row took
 /// managed's credential with it.
@@ -1068,7 +1068,7 @@ pub fn is_reserved_slug(slug: &str) -> bool {
 ///
 /// `tinyhumans` (`super::MANAGED_SLUG`) is also a cloud row now (slice 2a): it
 /// stays listed here too, so reservation does not depend on the table — a
-/// custom provider named "TinyHumans" is refused whether or not a `tinyhumans`
+/// custom provider named "The hosted service" is refused whether or not a `tinyhumans`
 /// row has been added yet.
 const INTERNAL_SLUGS: &[&str] = &[super::MANAGED_SLUG, super::LEGACY_MANAGED];
 

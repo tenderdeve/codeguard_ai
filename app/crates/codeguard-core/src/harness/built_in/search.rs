@@ -215,8 +215,8 @@ impl SearchCallLedger {
 /// credential, the company's daily ceiling, and the shared ledger enforcing it.
 ///
 /// **Security invariant** — the request presents either the company's own
-/// TinyHumans account key or the platform identity, in that order. The former
-/// is still sent only to the fixed TinyHumans managed backend and billed to the
+/// The hosted service account key or the platform identity, in that order. The former
+/// is still sent only to the fixed the hosted service managed backend and billed to the
 /// same company; it is not an arbitrary provider key or endpoint.
 ///
 /// The credential is a [`Credential`], not a `String`, so a projected/rotating
@@ -230,7 +230,7 @@ pub struct SearchBackend {
     /// The managed backend base URL (e.g. `https://api.tinyhumans.ai`).
     pub backend_url: String,
     /// The deployment-level MANAGED credential, used only after the company's
-    /// own TinyHumans key is absent.
+    /// own hosted service key is absent.
     pub credential: Credential,
     /// Optional company-scoped tier, read live before `credential` on every
     /// request. The secret itself is never cached in this handle.

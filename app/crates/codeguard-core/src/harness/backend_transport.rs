@@ -1,6 +1,6 @@
-//! The TinyHumans backend transport, installed once per process.
+//! the hosted backend transport, installed once per process.
 //!
-//! At the 1ecf1b0 OpenHuman pin the core reaches the hosted TinyHumans
+//! At the 1ecf1b0 OpenHuman pin the core reaches the hosted the hosted service
 //! backend only through an installed [`BackendTransport`]
 //! (`openhuman_core::backend::transport`), and `openhuman-embed` alone installs
 //! none: managed search, Composio, media generation — every `IntegrationClient`
@@ -38,7 +38,7 @@ pub fn ensure_installed() -> Option<Arc<dyn BackendTransport>> {
     match openhuman_tinyhumans::install(options) {
         Ok(transport) => Some(transport as Arc<dyn BackendTransport>),
         Err(err) => {
-            tracing::warn!(%err, "[backend-transport] could not install the TinyHumans transport");
+            tracing::warn!(%err, "[backend-transport] could not install the hosted transport");
             None
         }
     }

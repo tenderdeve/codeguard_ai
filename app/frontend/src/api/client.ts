@@ -1305,7 +1305,7 @@ export class CodeguardClient {
   /**
    * One page of the shared feedback board.
    *
-   * Rejects with a 404 `tinyhumans_no_board` on a host with no TinyHumans
+   * Rejects with a 404 `tinyhumans_no_board` on a host with no hosted service
    * credential — there is no board to show, which is a different thing from an
    * empty one, so the caller hides the surface instead of rendering "nobody has
    * asked for anything yet".
@@ -1350,7 +1350,7 @@ export class CodeguardClient {
   /**
    * The host's runtime spec. Unauthenticated and company-agnostic, so it sits
    * outside `scope()`; the console reads `cycles_available` from it to tell
-   * whether this instance is provisioned with a TinyHumans credential.
+   * whether this instance is provisioned with a hosted service credential.
    */
   spec(): Promise<AppSpec> {
     return this.request<AppSpec>("GET", "/spec");

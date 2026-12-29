@@ -1211,7 +1211,7 @@ export interface FeedbackSummary {
 /**
  * The shared feedback board (`GET .../feedback/board`).
  *
- * The board is not this host's: it lives on the TinyHumans hub, where every
+ * The board is not this host's: it lives on the hosted hub, where every
  * product's operators file into the same list, and the host proxies it so the
  * console never holds a hub credential. An instance with no credential has no
  * board and every board route 404s with `tinyhumans_no_board` — the console
@@ -1291,7 +1291,7 @@ export interface AppSpec {
   api_url: string;
   /**
    * Whether hosted cognition can run, which is true exactly when this instance
-   * has a TinyHumans credential and a hosted brain. The console uses it as the
+   * has a hosted service credential and a hosted brain. The console uses it as the
    * "is this instance provisioned" signal. No secret bytes are surfaced.
    */
   cycles_available: boolean;
@@ -1925,7 +1925,7 @@ export interface InboxMessageDto {
  * - `attested` — this instance carries a platform-minted identity, so
  *   connections are the platform's to run. Nothing to register here, and the
  *   console offers no local Connect.
- * - `company` — this company's own TinyHumans credential (issue #586). Reported
+ * - `company` — this company's own hosted service credential (issue #586). Reported
  *   by the Composio plane, which brokers through it. The native OAuth catalog
  *   does **not** route through the company key today, so this value does not
  *   appear on a native-only provider — see `api/credential.ts`.
@@ -2223,7 +2223,7 @@ export interface CapabilityStatusDto {
    * the same `credentialSource` the Composio status route reports:
    *
    * * `attested` — the instance's platform identity (nothing stored here);
-   * * `company` — the company's own TinyHumans key;
+   * * `company` — the company's own hosted service key;
    * * `static` — a pasted BYO token, or a static instance key;
    * * `none` — nothing resolves, so no tools are wired.
    *

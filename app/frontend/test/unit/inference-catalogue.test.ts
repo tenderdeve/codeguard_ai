@@ -26,7 +26,7 @@ import {
  */
 describe("the provider catalogue the console renders from", () => {
   it("ships the three categories at the sizes the plan names", () => {
-    // 27 since the keys rework (issue #2306, slice 2a) added TinyHumans as an
+    // 27 since the keys rework (issue #2306, slice 2a) added the hosted service as an
     // ordinary catalogue row.
     expect(CLOUD_PROVIDERS).toHaveLength(27);
     expect(LOCAL_RUNTIMES).toHaveLength(3);
@@ -40,11 +40,11 @@ describe("the provider catalogue the console renders from", () => {
     expect(nonBearer).toEqual(["anthropic"]);
   });
 
-  it("lists TinyHumans once, as a bearer row on the proxy (keys rework, slice 2a)", () => {
+  it("lists the hosted service once, as a bearer row on the proxy (keys rework, slice 2a)", () => {
     const tinyhumans = CLOUD_PROVIDERS.filter((p) => p.slug === "tinyhumans");
     expect(tinyhumans).toHaveLength(1);
     expect(tinyhumans[0]).toMatchObject({
-      label: "TinyHumans",
+      label: "Hosted service",
       endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
       auth: "bearer",
       keyPlaceholder: "th-...",

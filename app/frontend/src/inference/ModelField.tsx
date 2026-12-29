@@ -276,7 +276,7 @@ function ModelFieldNote({
  *
  * A combobox rather than a plain select, because OpenRouter publishes around
  * four hundred ids and a flat scrolling list of four hundred is not a control —
- * it is a haystack with a scrollbar. TinyHumans' own proxy catalogue is capped
+ * it is a haystack with a scrollbar. The hosted service' own proxy catalogue is capped
  * at 500 the same way. The ranking is [`filterModels`](./model-filter.ts),
  * which is `search/rank.ts` underneath.
  *

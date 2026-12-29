@@ -122,7 +122,7 @@ const STEP_ONE_FOR: Record<SetupWay, string> = {
 const BRANCH_STEP_IDS: readonly string[] = ["setup-way", ...Object.values(STEP_ONE_FOR)];
 
 /**
- * The route a TinyHumans account key serves — the managed branch's only one.
+ * The route a hosted service account key serves — the managed branch's only one.
  *
  * Not a provider the company declares. A key tested against this is stored as
  * the company's own credential and fanned out from there, where every other
@@ -616,7 +616,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
     const fields = status ? changedFields(status, values) : {};
     // A key typed here is never a host-wide config write. A BYOK/local
     // credential belongs to the new company's write-only inference store, and
-    // a TinyHumans one is that company's own account key — fanned out to
+    // a hosted service one is that company's own account key — fanned out to
     // Composio and the LLM row the moment it lands. `tinyhumans_api_key` is
     // the instance's identity for companies that have none of their own, it
     // is read once at boot, and writing the same bytes there would duplicate
@@ -629,7 +629,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
    * Whether the managed way can actually be completed on this host.
    *
    * Two host-reported facts, both of which the managed branch dead-ends
-   * without: the TinyHumans route has to be on offer at all, and the host has
+   * without: the hosted route has to be on offer at all, and the host has
    * to accept a key for it from this operator rather than owning that field
    * from the environment. Null status counts as offered — the read has not
    * landed, and a branch that appears once it does is better than one that
@@ -676,7 +676,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
       setComposioDraft(null);
       setRoster(null);
     }
-    // Managed is TinyHumans, so its step 1 has no provider to pick — and the
+    // Managed is the hosted service, so its step 1 has no provider to pick — and the
     // probe it runs has to reach the managed endpoint rather than whichever
     // route the host happened to seed.
     if (way === "managed") setProvider(MANAGED_PROVIDER);
@@ -763,7 +763,7 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
    * for them and the design pass is told to return its curated team outright
    * rather than reaching for a credential that is not there.
    *
-   * Asked of all three ways a model can arrive — a proved TinyHumans key, a
+   * Asked of all three ways a model can arrive — a proved the hosted service key, a
    * host that answers for itself, a staged provider — rather than of a single
    * verdict. It used to be `tested.kind === "skipped"`, one option in a picker
    * that no longer exists; keyed on that alone it would have silently stopped
@@ -782,16 +782,16 @@ export function SetupWizard({ client, onDone, onCancel, expectsShellRemount }: P
   const writesInference =
     tested.kind === "ok" && provider !== MANAGED_PROVIDER && operatorConfiguredInference;
   /**
-   * Whether finishing will store this key as the new company's own TinyHumans
+   * Whether finishing will store this key as the new company's own hosted service
    * credential, for the host to fan out.
    *
    * The other half of {@link writesInference}: every tested key goes to
-   * exactly one of the two, because a TinyHumans key is an account identity
+   * exactly one of the two, because a hosted service key is an account identity
    * that fills the model, Composio and search slots at once, where every other
    * route's key is a single provider's and belongs on the manifest. Asked as
    * "which route passed the probe" rather than "which branch was chosen", so
    * an operator who took the self-managed way and left the picker on
-   * TinyHumans still gets the account-key treatment their key actually needs.
+   * The hosted service still gets the account-key treatment their key actually needs.
    */
   const writesAccountKey =
     tested.kind === "ok" &&

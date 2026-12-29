@@ -672,7 +672,7 @@ const PROBE_BODY_CAP: usize = 64 * 1024;
 /// for the Edit-flow's live model list — one limit, so an operator meets the
 /// same behaviour connecting a provider and editing one, and a catalog that
 /// exceeds it is refused with an explicit error rather than silently read as
-/// empty. A page of the TinyHumans paged envelope has its own, smaller
+/// empty. A page of the hosted paged envelope has its own, smaller
 /// [`super::paged_catalog::PAGE_BODY_CAP`] (4 MiB) for the same reason at a
 /// tighter budget, since it never needs to hold more than one page.
 pub(crate) const CATALOG_BODY_CAP: usize = 16 * 1024 * 1024;
@@ -759,7 +759,7 @@ impl ProbeFailure {
         }
     }
 
-    /// A page of the TinyHumans paged catalog that connected but did not parse
+    /// A page of the hosted paged catalog that connected but did not parse
     /// (keys rework, issue #2306, slice 2a).
     ///
     /// Classified `Unknown`, never `Auth`: the request reached the endpoint and
@@ -844,7 +844,7 @@ pub fn apply_auth(
 /// `shape` (keys rework, issue #2306, slice 2a) picks the envelope this reads:
 /// [`catalogue::CatalogShape::OpenAi`] is the single-response body this
 /// function always read; [`catalogue::CatalogShape::PagedEnvelope`] pages the
-/// TinyHumans proxy's `{success, data:{data,total,limit,offset}}` shape to
+/// The hosted service proxy's `{success, data:{data,total,limit,offset}}` shape to
 /// `total`, via [`super::paged_catalog`].
 pub async fn probe_models(
     base_url: &str,
@@ -900,7 +900,7 @@ pub async fn probe_models(
         .build()
         .map_err(|e| ProbeFailure::from_raw(format!("could not build the probe client: {e}")))?;
 
-    // Keys rework (#2306), slice 2a: the TinyHumans proxy pages, and a page is
+    // Keys rework (#2306), slice 2a: the hosted proxy pages, and a page is
     // its own GET with its own success/failure classification — `probe_get`
     // below is what both this branch and the plain OpenAI-shaped read call.
     // `origin` (above) is the first page's URL, and every later page shares
@@ -935,13 +935,13 @@ pub async fn probe_models(
 }
 
 /// One GET, classified on failure. Shared by the plain OpenAI-shaped read and
-/// every page of the TinyHumans paged read (keys rework, issue #2306, slice
+/// every page of the hosted paged read (keys rework, issue #2306, slice
 /// 2a) — the request, transport-error and HTTP-failure handling used to live
 /// inline in [`probe_models`]; extracted so a page is not a second copy of it.
 ///
 /// `success_cap` bounds a **successful** body — [`CATALOG_BODY_CAP`] for the
 /// plain OpenAI-shaped read, [`super::paged_catalog::PAGE_BODY_CAP`] for one
-/// page of the TinyHumans envelope; a failure body always reads at the
+/// page of the hosted envelope; a failure body always reads at the
 /// smaller [`PROBE_BODY_CAP`], because nothing needs more of an error to
 /// classify it. A success body that runs past `success_cap` is refused
 /// outright (bug KR-L1-01) rather than parsed truncated.
@@ -1140,7 +1140,7 @@ fn base64_standard(input: &[u8]) -> String {
 /// Chunk by chunk rather than `text()`, because `text()` trusts the endpoint to
 /// stop sending. A `Content-Length` header is not a promise either — it is
 /// whatever the far side wrote. `cap` used to be fixed at [`PROBE_BODY_CAP`];
-/// it is now a parameter so a successful TinyHumans catalog page (keys rework,
+/// it is now a parameter so a successful the hosted service catalog page (keys rework,
 /// slice 2a) can read up to [`super::paged_catalog::PAGE_BODY_CAP`] while a
 /// failure body still reads at the smaller, fixed cap.
 /// Reads at most `cap` bytes, and says whether there was more.

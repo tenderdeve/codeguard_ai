@@ -13,7 +13,7 @@ use crate::ports::types::CompanyId;
 /// from this field verbatim (which is what keeps the select and the header
 /// beside it from naming different providers), so the operator pressed Save,
 /// got "Inference updated", and watched the card go straight back to
-/// OpenRouter — taking the Connect-TinyHumans button, which only the managed
+/// OpenRouter — taking the Connect-the hosted service button, which only the managed
 /// route renders, with it.
 ///
 /// A save that cannot be observed is indistinguishable from one that did not

@@ -1,7 +1,7 @@
 //! BYOK Composio: the company's **own** Composio account, reached directly.
 //!
 //! [`composio`](crate::harness::composio) is the managed route — every call
-//! goes to the OpenHuman/TinyHumans backend, which holds the Composio API key,
+//! goes to the OpenHuman/the hosted service backend, which holds the Composio API key,
 //! enforces its own toolkit allowlist, bills the margin, and derives the
 //! Composio entity from the bearer it is handed. That is the default and needs
 //! no configuration.

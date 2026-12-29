@@ -1,4 +1,4 @@
-//! `proxy_base_url` tests: a fan-out that derives the TinyHumans OpenRouter
+//! `proxy_base_url` tests: a fan-out that derives the hosted OpenRouter
 //! proxy base from this instance's `api_url` rather than the catalogue's
 //! static production endpoint, and migrates an existing row when that base
 //! changes (split out of `fan_out_tests.rs`).
@@ -61,7 +61,7 @@ async fn proxy_base_url_override_lands_on_the_stored_row() {
 /// `proxy_base_url` the request carried, so a staging/local deployment with a
 /// pre-existing row kept probing and pointing at whatever the row was first
 /// created against, typically production (Codex review: "migrate existing
-/// TinyHumans rows to the configured platform"). A save now refreshes the
+/// The hosted service rows to the configured platform"). A save now refreshes the
 /// row's `base_url` in place — and only that field, so the row's model and
 /// enabled state survive untouched — and probes the *new* endpoint rather
 /// than the stale stored one.

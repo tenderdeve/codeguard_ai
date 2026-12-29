@@ -477,7 +477,7 @@ async fn matrix_m5_plus_auth() {
     let note = fan_out_note(false, &report, None);
     assert!(
         note.contains(
-            "TinyHumans on the LLM page still uses your previous key, because the new key \
+            "The hosted service on the LLM page still uses your previous key, because the new key \
              was rejected for LLM use."
         ),
         "{note}"

@@ -158,7 +158,7 @@ async fn resolve_prefers_the_stored_token_then_the_token_source_then_fails_close
     assert_eq!(staged.backend_url, "https://staging-api.tinyhumans.ai");
 }
 
-/// Issue #586: the company's own TinyHumans key sits between its pasted
+/// Issue #586: the company's own hosted service key sits between its pasted
 /// Composio token and the instance's identity, and it is enough on its own —
 /// a company with a key set connects providers with no Composio token and no
 /// per-tenant provider app.

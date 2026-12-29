@@ -76,7 +76,7 @@ export function ComposioView({ client, company }: Props) {
         )}
 
         {/* The company-credential card used to sit here, above the rows: the
-            general answer (one TinyHumans key authorising every brokered
+            general answer (one hosted service key authorising every brokered
             surface) over the Composio-specific one. It is gone from THIS page,
             and the Account page no longer renders it either: that page states
             the key as one row with a paste dialog behind it (#2279), so the card
@@ -84,7 +84,7 @@ export function ComposioView({ client, company }: Props) {
 
             Two surfaces for one credential is the reason. The card carried its
             own paste field and Save for the company key, and the rows below
-            carry a managed route whose "Billed to this company's TinyHumans
+            carry a managed route whose "Billed to this company's hosted service
             account" sub-line reports that same key — so the page asked for one
             credential twice, in two visual languages, and an operator reading
             it had to work out whether they were two different keys. Retiring

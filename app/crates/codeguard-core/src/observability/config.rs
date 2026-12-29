@@ -14,7 +14,7 @@ use crate::app::deployment::Deployment;
 /// [`DEFAULT_HOSTED_TENANT_DSN`].
 pub const DSN_ENV: &str = "CODEGUARD_SENTRY_DSN";
 
-/// The TinyHumans `codeguard-core` project's DSN, used **only** by a
+/// the hosted `codeguard-core` project's DSN, used **only** by a
 /// [`Deployment::HostedTenant`] whose `CODEGUARD_SENTRY_DSN` is unset or
 /// blank.
 ///
@@ -24,7 +24,7 @@ pub const DSN_ENV: &str = "CODEGUARD_SENTRY_DSN";
 /// desktop app compiles it (and has its own project and DSN, see
 /// `codeguard-app/src/crash.rs`), and a self-hoster can compile it into
 /// `deploy/Dockerfile` through `CODEGUARD_FEATURES`. Neither of those may
-/// report to TinyHumans' project on a default nobody chose, so for them an
+/// report to the hosted service' project on a default nobody chose, so for them an
 /// absent DSN is still [`Silence::NoDsn`]. A DSN's public key only authorizes
 /// writes to this one project, and it already ships in the tenant image.
 pub const DEFAULT_HOSTED_TENANT_DSN: &str = "http://off@127.0.0.1:9/10";

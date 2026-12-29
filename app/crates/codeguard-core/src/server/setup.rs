@@ -245,7 +245,7 @@ pub struct InferenceReadyDto {
     /// automatically safe to show, because it can carry userinfo. See
     /// [`redact_endpoint`](crate::company::inference::catalogue::redact_endpoint).
     pub base_url: Option<String>,
-    /// Where an operator mints a TinyHumans key by hand — the API-keys tab of
+    /// Where an operator mints a hosted service key by hand — the API-keys tab of
     /// the dashboard belonging to the platform **this host is on**. The wizard
     /// runs before any company exists, so the one-click grant (which the host
     /// scopes to a company) cannot; a link is what is left, and it has to be a
@@ -347,7 +347,7 @@ pub struct SetupRequest {
     /// stays for `desktop::bootstrap_companies` and for any caller that still
     /// wants a preset.
     pub company: Option<SetupCompany>,
-    /// The TinyHumans account key the wizard's managed branch collected, to be
+    /// the hosted account key the wizard's managed branch collected, to be
     /// stored against the company this call seeds.
     ///
     /// Write-only, and never a `config.toml` write: this is the **company's**
@@ -393,7 +393,7 @@ pub struct SetupRequest {
     ///
     /// Two shapes, one field, because the Connections dialog is one form with
     /// two routes: a company's own Composio API key (which also selects the
-    /// BYOK mode), or a token for the TinyHumans-managed route.
+    /// BYOK mode), or a token for the hosted route.
     ///
     /// Travels on the apply for the same reason the others do — both writes are
     /// per company, and the company is what this call creates.
@@ -417,7 +417,7 @@ pub enum ComposioCredential {
     /// This company's own Composio account key, which also selects BYOK.
     #[serde(rename = "composio-api-key")]
     ApiKey,
-    /// A token for the TinyHumans-managed route.
+    /// A token for the hosted route.
     #[serde(rename = "composio-token")]
     Token,
 }
@@ -1322,9 +1322,7 @@ async fn store_composio_credential(
         }
         ComposioCredential::Token => {
             match crate::company::composio::store_token(&id, secrets.as_ref(), value).await {
-                Ok(()) => {
-                    "A Composio token is stored for the TinyHumans-managed route.".to_string()
-                }
+                Ok(()) => "A Composio token is stored for the hosted route.".to_string(),
                 Err(err) => format!("The Composio credential could not be stored: {err}"),
             }
         }
@@ -1395,7 +1393,7 @@ async fn rebuild_after_provider(
     }
 }
 
-/// Stores the wizard's TinyHumans key as the seeded company's own credential,
+/// Stores the wizard's hosted service key as the seeded company's own credential,
 /// through the same fan-out `PUT …/credential` runs.
 ///
 /// Reuse, not a parallel path: [`fan_out_and_evict`] and [`rebuild_if_pending`]
@@ -1920,7 +1918,7 @@ async fn probe_inference<E: EnvSource + Sync>(
 
     let candidates = probe_model_candidates(models);
 
-    // TinyHumans owns both proxy surfaces. Their model catalog is authenticated,
+    // The hosted service owns both proxy surfaces. Their model catalog is authenticated,
     // so a successful read already proves the key; a second chat request proves
     // only that the account has credit and consumes provider capacity. Let setup
     // accept the credential here. The first real turn will then report an

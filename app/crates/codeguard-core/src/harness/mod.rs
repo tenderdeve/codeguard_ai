@@ -27,7 +27,7 @@
 //! and the paths are updated separately.
 
 pub mod acp;
-/// The TinyHumans backend transport, installed once per process so managed
+/// the hosted backend transport, installed once per process so managed
 /// search, Composio and media reach the backend. See [`backend_transport`].
 pub mod backend_transport;
 pub mod built_in;

@@ -46,7 +46,7 @@ pub mod context_routing;
 // a copilot question from opening a board card, and the harness reads the same
 // function to decide that a turn runs confined.
 pub mod copilot;
-// How this instance obtains its TinyHumans credential (projected, rotating
+// How this instance obtains its hosted service credential (projected, rotating
 // platform token vs a static key). Always compiled: the answer decides whether a
 // company can think at all, in every build.
 pub mod billing;

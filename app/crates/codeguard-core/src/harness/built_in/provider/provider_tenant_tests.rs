@@ -147,7 +147,7 @@ async fn request_plan_omits_bearer_for_keyless_ollama() {
 }
 
 /// The positive half of issue #376 (AC #1): a **proxied** config targets a
-/// TinyHumans-owned endpoint, so [`request_plan`] must attach our
+/// The hosted service-owned endpoint, so [`request_plan`] must attach our
 /// `x-sdk-name: codeguard` product header alongside the tier's other
 /// headers.
 ///

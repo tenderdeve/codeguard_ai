@@ -293,7 +293,7 @@ fn destination(decision: &Decision) -> Option<&str> {
 }
 
 /// A hosted tenant with no DSN (unset or blank) reports to the compiled-in
-/// TinyHumans project, tagged as a hosted tenant.
+/// The hosted service project, tagged as a hosted tenant.
 #[test]
 fn a_hosted_tenant_without_a_dsn_uses_the_default() {
     for pairs in [&[][..], &[(DSN_ENV, "  ")][..]] {

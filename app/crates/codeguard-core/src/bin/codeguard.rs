@@ -810,7 +810,7 @@ fn attach_harness(builder: RuntimeBuilder, config: &AppConfig) -> RuntimeBuilder
     codeguard::app::attach_harness(builder, config)
 }
 
-/// Routes feedback to the TinyHumans hub when this instance is provisioned with
+/// Routes feedback to the hosted hub when this instance is provisioned with
 /// a credential, so reports are recorded on behalf of the credential's owner
 /// instead of being filed as issues from here.
 ///
@@ -821,14 +821,14 @@ fn attach_tinyhumans_feedback(builder: RuntimeBuilder, _config: &AppConfig) -> R
     builder
 }
 
-/// Wires the hub exchange behind the TinyHumans key grant, when this build can
+/// Wires the hub exchange behind the hosted key grant, when this build can
 /// reach the hub.
 ///
 /// Rides the existing `tinyhumans` feature rather than earning one of its own:
 /// that flag already means "this instance talks to the hub about its
 /// credential's owner", and asking the hub for a key is the same conversation.
 ///
-/// Unwired, the Connections Account page offers no "Connect TinyHumans" button
+/// Unwired, the Connections Account page offers no "Connect the hosted service" button
 /// — which is the right answer for a self-hosted host with no hub. Sign-in is
 /// never involved either way: a company's login is its own, not the hub's.
 #[cfg(not(feature = "tinyhumans"))]
@@ -1724,7 +1724,7 @@ async fn async_main(sso_secret: Option<codeguard::ports::types::SecretValue>) ->
                 codeguard::app::journal::pin_keyring(&journal).summary()
             );
             // Tag every request the embedded openhuman_core makes to the
-            // TinyHumans backend as codeguard's, not the vendored
+            // The hosted service backend as codeguard's, not the vendored
             // runtime's own `openhuman` default (issue #376). This must run
             // here — before any company runtime, agent harness or HTTP
             // listener exists — because core's `IntegrationClient` reads the

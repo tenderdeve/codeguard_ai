@@ -248,7 +248,7 @@ export interface ManagedState {
    * Which step of the chain answers.
    *
    * `instance` and `companyAccount` are separate on purpose: one bills the
-   * company's own TinyHumans account and the other bills whoever runs the
+   * company's own hosted service account and the other bills whoever runs the
    * server, and that is the decision an operator is here to make.
    */
   source: "provider_key" | "company_account" | "instance" | "none";
@@ -273,7 +273,7 @@ export interface ManagedState {
    * Whether the console renders this separate legacy Managed row (keys rework,
    * issue #2306). `false` once `providers` already lists a `tinyhumans` row —
    * an added row, or entry zero on a managed config — because that row is then
-   * the one TinyHumans row this page ever shows (decision Q3: exactly one).
+   * the one hosted service row this page ever shows (decision Q3: exactly one).
    * Optional because an older host does not send it; absent reads as
    * `configured`, which is today's behaviour.
    */
@@ -299,7 +299,7 @@ export interface ManagedState {
  *
  * @deprecated keys-rework #2306, decision X6: the console no longer calls the
  * legacy single-provider `PUT …/inference` route this describes — every
- * provider, including TinyHumans, goes through `addProvider`/`editProvider`
+ * provider, including the hosted service, goes through `addProvider`/`editProvider`
  * instead. Kept because the route and the entry-zero row it describes are
  * still real on the host (not touched by this rework).
  */
@@ -698,7 +698,7 @@ export function listProviderModels(
  * and is deliberately not duplicated here.
  *
  * @deprecated keys-rework #2306, decision X6: the console no longer calls this
- * to add or replace a key — TinyHumans is an ordinary catalogue row now
+ * to add or replace a key — the hosted service is an ordinary catalogue row now
  * (slice 2a), and every provider connects through `addProvider`/`editProvider`.
  * Its one remaining caller clears a pre-row legacy credential with no row to
  * `editProvider` against; see `use-inference.ts`'s `saveManagedKey`.

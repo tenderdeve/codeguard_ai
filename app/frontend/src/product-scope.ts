@@ -54,14 +54,14 @@ export const HOST_SETTINGS_HIDDEN = true;
  * step.
  *
  * It used to gate the company-credential card as well, which made it one flag
- * doing two jobs — hiding a *Composio route* and hiding the *TinyHumans key*
+ * doing two jobs — hiding a *Composio route* and hiding the *the hosted service key*
  * surface. Those came apart when the grant landed and the card started deciding
  * its own visibility from the host's answer (that card has since been deleted,
  * #2306). What is left here is the route, and the route is now offered.
  *
  * What this turns back on: `composioRows` returns a managed row that can be
  * selected rather than only reported, and `IntegrationStep` names the
- * TinyHumans account key alongside a Composio token as ways to finish
+ * The hosted service account key alongside a Composio token as ways to finish
  * onboarding.
  */
 export const COMPOSIO_MANAGED_HIDDEN = true;
@@ -70,7 +70,7 @@ export const COMPOSIO_MANAGED_HIDDEN = true;
  * Hides the managed inference provider, leaving the operator to name one.
  *
  * Off for the same reason as {@link COMPOSIO_MANAGED_HIDDEN}: "Managed
- * (TinyHumans)" was hidden while choosing it meant going and minting a key by
+ * (The hosted service)" was hidden while choosing it meant going and minting a key by
  * hand, which made OpenRouter the honestly easier option. With the grant it is
  * one click, and it is the only option that also arms the company's connections
  * in the same step.

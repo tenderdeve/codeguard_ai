@@ -36,7 +36,7 @@ async fn clearing_the_token_clears_both_addresses() {
 }
 
 /// A blank new-address token AND a blank (whitespace-only) legacy address
-/// must fall all the way through to the company's own TinyHumans key
+/// must fall all the way through to the company's own hosted service key
 /// (`company_key::resolve`) — never read as "not configured" and never
 /// cross the two address pairs (P2-3). The legacy value is written as
 /// whitespace rather than left absent, so this also proves trimming: an

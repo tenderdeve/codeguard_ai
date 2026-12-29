@@ -74,8 +74,8 @@ fn a_client_secret_is_neither_required_nor_read() {
     assert_eq!(with_leftover, id_only);
 }
 
-/// **A hosted tenant with nothing configured reports to the TinyHumans
-/// collector as the TinyHumans client** — the compiled-in defaults, so the
+/// **A hosted tenant with nothing configured reports to the hosted
+/// collector as the hosted client** — the compiled-in defaults, so the
 /// tenant image needs no injected analytics configuration.
 #[test]
 fn a_hosted_tenant_without_configuration_uses_the_defaults() {
@@ -253,7 +253,7 @@ fn the_unusable_credential_reason_never_quotes_the_credential() {
 /// or id is silence with its own reason.**
 ///
 /// A self-hoster who opts in with `CODEGUARD_ANALYTICS=on` has asked to
-/// report to *their* collector; the TinyHumans default would be somebody
+/// report to *their* collector; the hosted default would be somebody
 /// else's, so it never applies to them.
 #[test]
 fn an_absent_endpoint_is_silence_rather_than_a_default() {

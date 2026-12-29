@@ -132,7 +132,7 @@ async fn the_composio_verdict_walks_every_credential_tier() {
          answer different questions, which is why the panel needs both"
     );
 
-    // The company's own TinyHumans key outranks the instance identity.
+    // The company's own hosted service key outranks the instance identity.
     company_key::store_key(runtime.id(), secrets.as_ref(), "th_company")
         .await
         .unwrap();

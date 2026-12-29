@@ -485,7 +485,7 @@ export function sanitizeEvent(event: ErrorEvent): ErrorEvent {
 // ---------------------------------------------------------------------------
 
 /**
- * The TinyHumans console (`codeguard-frontend`) project's DSN, used by a
+ * the hosted console (`codeguard-frontend`) project's DSN, used by a
  * production bundle built without `VITE_SENTRY_DSN`. A browser DSN is public by
  * construction; it authorizes writes to this one project only. Build with
  * `VITE_SENTRY_DSN=off` for a bundle that reports nothing.

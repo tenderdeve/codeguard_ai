@@ -84,21 +84,21 @@ export function accountFillLine(fills: AccountFills | null): string | null {
   const llm = fills.llm && !fills.llmHasModel;
   if (llm && fills.composio) {
     if (fills.search) {
-      return "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — connects it for Composio, and uses it as this company's managed Search credential.";
+      return "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — connects it for Composio, and uses it as this company's managed Search credential.";
     }
-    return "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — and connects it for Composio.";
+    return "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — and connects it for Composio.";
   }
   if (llm) {
     if (fills.search) {
-      return "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next — and uses it as this company's managed Search credential.";
+      return "Saving also adds this key to the hosted service on the LLM page, with the model you choose next — and uses it as this company's managed Search credential.";
     }
-    return "Saving also adds this key to TinyHumans on the LLM page, with the model you choose next.";
+    return "Saving also adds this key to the hosted service on the LLM page, with the model you choose next.";
   }
   if (fills.composio && fills.search) {
-    return "Saving also connects TinyHumans for Composio and uses this key as the company's managed Search credential.";
+    return "Saving also connects the hosted service for Composio and uses this key as the company's managed Search credential.";
   }
   if (fills.composio) {
-    return "Saving also connects TinyHumans for Composio.";
+    return "Saving also connects the hosted service for Composio.";
   }
   if (fills.search) {
     return "Saving also uses this key as the company's managed Search credential.";
@@ -108,5 +108,5 @@ export function accountFillLine(fills: AccountFills | null): string | null {
 
 /** The model step's heading: whether the model chosen there also becomes the company default. */
 export function modelStepTitle(setsDefault: boolean): string {
-  return setsDefault ? "Choose the model new work uses" : "Choose the model TinyHumans uses";
+  return setsDefault ? "Choose the model new work uses" : "Choose the model the hosted service uses";
 }

@@ -1,5 +1,5 @@
 //! Live smoke: build one company agent on the embedded OpenHuman runtime and
-//! run a single turn against the hosted TinyHumans inference endpoint.
+//! run a single turn against the hosted the hosted service inference endpoint.
 //!
 //! This is the end-to-end proof for issue #9 — a company agent whose cognition
 //! runs on the real hosted brain, with the turn's token usage metered back.

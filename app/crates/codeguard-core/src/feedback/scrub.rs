@@ -69,7 +69,7 @@ const WALLET_ADDR_MIN: usize = 32;
 /// Scrubs a candidate issue `body` for one company, failing closed.
 ///
 /// * `secret_keys` — the [`SecretStore`] keys whose values must not appear
-///   (channel HMACs, GitHub/TinyHumans credentials). Any unreadable key aborts.
+///   (channel HMACs, GitHub/the hosted service credentials). Any unreadable key aborts.
 /// * `roster` — agent handles/names redacted to `⟨redacted:name⟩`.
 /// * `charter_terms` — literals replaced by structural descriptions.
 pub async fn scrub(

@@ -430,7 +430,7 @@ async fn the_managed_tier_is_reported_while_byok_is_selected() {
         "under managed the two fields come from the same resolver and cannot differ: {dto}"
     );
 
-    // Withdraw it over the company's own TinyHumans key: the chain falls
+    // Withdraw it over the company's own hosted service key: the chain falls
     // exactly one tier, and both fields follow it.
     store_token(runtime.id(), secrets.as_ref(), "")
         .await

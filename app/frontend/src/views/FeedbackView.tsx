@@ -45,7 +45,7 @@ interface Props {
  *    the machine until the operator has seen the exact text that would.
  * 2. **The shared board** — the hub's cross-product list of what has been
  *    asked for, with votes, replies and a triage status
- *    ([`FeedbackBoard`]). Absent on a host with no TinyHumans credential,
+ *    ([`FeedbackBoard`]). Absent on a host with no hosted service credential,
  *    which has no board to show.
  * 3. **Your reports** — this company's own captures, including the ones that
  *    never left.
@@ -107,7 +107,7 @@ export function FeedbackView({ client, company }: Props) {
             <CardTitle className="text-base">Flag something</CardTitle>
             <CardDescription>
               You&apos;ll preview exactly what gets shared before it leaves your machine.
-              {provisioned === true && !INFERENCE_MANAGED_HIDDEN && " Reports go to your TinyHumans account."}
+              {provisioned === true && !INFERENCE_MANAGED_HIDDEN && " Reports go to your hosted service account."}
               {provisioned === false && " Reports stay here until you choose to file them."}
             </CardDescription>
           </CardHeader>

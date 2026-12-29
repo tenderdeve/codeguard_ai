@@ -9,7 +9,7 @@
 //! `openhuman_embed::Agent` handles, the Jev transport, and the MCP server
 //! with its in-flight registry are gated with the harness (`openhuman`).
 
-/// Jev routing over the TinyHumans System One proxy: the host-owned
+/// Jev routing over the hosted System One proxy: the host-owned
 /// `SystemOneTransport` and the `jev_router` constructor (plan Phase 7).
 /// Gated with the harness whose credential seam it reads.
 #[cfg(feature = "openhuman")]

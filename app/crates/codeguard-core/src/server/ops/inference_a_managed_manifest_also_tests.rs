@@ -73,8 +73,8 @@ async fn a_platform_token_never_reads_as_a_console_set_key() {
     // Unlike plain `openrouter` (`keyless_openrouter_rides_the_subscription_
     // and_a_key_goes_direct`), a `managed` config never goes direct: its
     // whole reason to be a separate provider from `openrouter` is that its
-    // credential is a TinyHumans account key, valid only against the
-    // TinyHumans proxy, not a raw OpenRouter secret. `resolve_endpoint`'s
+    // credential is a hosted service account key, valid only against the
+    // The hosted service proxy, not a raw OpenRouter secret. `resolve_endpoint`'s
     // managed branch documents this ("the endpoint is always the
     // platform's") — the key changes which credential rides the request,
     // never the endpoint it rides to. The base URL must therefore stay the
@@ -359,7 +359,7 @@ async fn status_defaults_to_managed_then_switches_to_runtime() {
     assert!(dto.get("defaultTierModels").is_none(), "{dto}");
 }
 
-/// Keys rework (#2306) slice 2a, decision Q3: exactly one TinyHumans row
+/// Keys rework (#2306) slice 2a, decision Q3: exactly one hosted service row
 /// is ever shown. A `tinyhumans` row in the index hides the legacy row.
 #[tokio::test]
 async fn a_listed_tinyhumans_row_hides_the_legacy_managed_row() {
@@ -373,7 +373,7 @@ async fn a_listed_tinyhumans_row_hides_the_legacy_managed_row() {
         secrets,
         store::ProviderDraft {
             slug: inference::MANAGED_SLUG.to_string(),
-            label: "TinyHumans".to_string(),
+            label: "Hosted service".to_string(),
             kind: inference::MANAGED_SLUG.to_string(),
             base_url: "https://api.tinyhumans.ai/agent-integrations/openrouter".to_string(),
             models: crate::company::INFERENCE_TIERS
@@ -418,7 +418,7 @@ async fn a_listed_tinyhumans_row_hides_the_legacy_managed_row() {
     );
 }
 
-/// A company whose only TinyHumans credential is the account key
+/// A company whose only the hosted service credential is the account key
 /// (`tinyhumans/key`, no row) still shows the legacy Managed row — and it
 /// never reads as fully configured (D-key-without-row / X5).
 #[tokio::test]
@@ -443,7 +443,7 @@ async fn an_account_key_only_company_shows_the_legacy_managed_row() {
     assert!(dto.managed.configured);
     assert!(
         dto.managed.legacy_row,
-        "with no tinyhumans row, the legacy row is the only TinyHumans row"
+        "with no tinyhumans row, the legacy row is the only the hosted service row"
     );
     assert!(
         dto.managed.needs_model,
@@ -576,9 +576,9 @@ async fn a_legacy_managed_key_can_be_set_rotated_and_cleared() {
     // fix. `managed` used to normalize onto `openrouter` before the managed
     // branch was consulted, so a company that declared `managed` and stored
     // a key had its requests sent to `openrouter.ai` — carrying, in the
-    // credential-link flow that writes exactly this blob, a TinyHumans
+    // credential-link flow that writes exactly this blob, a hosted service
     // token. Declaring `managed` means the company pays for its own agents
-    // on the TinyHumans brain, which is what this route's own header has
+    // on the hosted brain, which is what this route's own header has
     // said since #585 and what the code now does.
     assert_eq!(
         resp["status"]["baseUrl"],

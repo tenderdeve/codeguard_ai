@@ -2,7 +2,7 @@
 //! search connection (the follow-up issue #238 deferred).
 //!
 //! Managed search — `web_search` over the platform's backend, metered and
-//! daily-capped — uses the company's copied TinyHumans key before the instance
+//! daily-capped — uses the company's copied the hosted service key before the instance
 //! identity and is the effective default. A company can instead bring its own
 //! search-provider account: an operator opens Settings → Search, picks a
 //! provider, pastes the key, and every agent that already holds the `search`
@@ -18,7 +18,7 @@
 //! # Why credentials are company-scoped before the environment fallback
 //!
 //! A BYO provider key is billed directly by that provider. Managed search may
-//! instead use [`MANAGED_KEY_SECRET`], a copy of the company's own TinyHumans
+//! instead use [`MANAGED_KEY_SECRET`], a copy of the company's own hosted service
 //! account key, before falling through to the instance identity. That does not
 //! reintroduce an ambient credential paid for by somebody else: the company key
 //! belongs to, and is billed to, the same company whose agents present it.
@@ -54,11 +54,11 @@ pub const PROVIDER_SECRET: &str = "search/provider";
 /// pre-provider-list company does not silently lose search.
 pub const API_KEY_SECRET: &str = "search/api_key";
 
-/// The company's managed-search TinyHumans credential.
+/// The company's managed-search the hosted service credential.
 ///
 /// Filled by the account-key fan-out and intentionally not indexed as a search
 /// provider: Managed is the fallback row, has no company-owned endpoint, and
-/// always proxies through the TinyHumans backend.
+/// always proxies through the hosted backend.
 pub const MANAGED_KEY_SECRET: &str = "search/managed/key";
 
 /// Reads the company-scoped managed-search key, treating blank as unset.

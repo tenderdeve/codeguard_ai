@@ -189,7 +189,7 @@ pub const MAX_TOOL_ITERATIONS: usize = 25;
 
 /// Map a manifest cognition-tier hint to a hosted model/tier name.
 ///
-/// The manifest tier "never selects a model" (that is the TinyHumans backend's
+/// The manifest tier "never selects a model" (that is the hosted backend's
 /// job); this only picks the abstract hosted workload string the provider
 /// resolves. Unknown / absent tiers fall back to the conversational `chat-v1`.
 pub fn model_for_tier(tier: Option<&str>) -> String {
@@ -573,7 +573,7 @@ pub fn build_agent_with_model(
     //     surface; it must opt in by name.
     //  2. a resolved credential on the deps (`deps.composio`), produced by
     //     `HarnessPool::ensure` through `composio::resolve_credential` — the BYO
-    //     `composio/tinyhumans/key` override, else the company's own TinyHumans key, else
+    //     `composio/tinyhumans/key` override, else the company's own hosted service key, else
     //     this instance's platform identity (issue #586). The backend derives the
     //     Composio entity from whichever tier answered, so this resolution is the
     //     entire tenant-isolation lever. It is NOT "a stored token": on a hosted
@@ -614,7 +614,7 @@ pub fn build_agent_with_model(
                 agent = %manifest_agent.id,
                 // Issue #886: the gate is `deps.composio.is_none()`, which is a
                 // *resolver* outcome over three tiers (BYO `composio/tinyhumans/key`,
-                // the company's TinyHumans key, this instance's platform
+                // the company's hosted service key, this instance's platform
                 // identity) — not "no token is stored". Naming the stored token
                 // sent operators to paste one they did not need.
                 "[build] agent explicitly grants `composio` but no Composio credential could be resolved for this company; composio tools NOT wired (fail-closed)"
@@ -708,7 +708,7 @@ pub fn build_agent_with_model(
     //     catch-all `*` does NOT confer it, following `media` / `composio`,
     //     because each call is a priced request on the managed platform.
     //  2. a MANAGED backend credential on the deps (`deps.search`), resolved
-    //     from the company's copied TinyHumans key first and the deployment
+    //     from the company's copied the hosted service key first and the deployment
     //     credential second.
     //
     // Granted-but-uncredentialed wires nothing and warns (fail-closed), which
@@ -1657,7 +1657,7 @@ fn withhold_openhuman_docs(config: &mut oh::config::Config) {
 /// `build_composio_client` — a Composio-specific client. It is now
 /// `resolve_composio_route(config).is_ok()`, which in backend mode needs only
 /// `build_client` — *any* integration client. Every Codeguard instance has one
-/// of those, because the TinyHumans key that satisfies it is the same key
+/// of those, because the hosted key that satisfies it is the same key
 /// inference runs on. So upstream's tools went from never registering here to
 /// always registering.
 ///

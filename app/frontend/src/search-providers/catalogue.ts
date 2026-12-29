@@ -73,7 +73,7 @@ export function entry(slug: string): CatalogueEntry | undefined {
       category: "account",
       endpoint: "",
       keySource: null,
-      keyHint: "Your TinyHumans account key",
+      keyHint: "Your hosted service account key",
     };
   }
   return CATALOGUE.find((item) => item.slug === slug);

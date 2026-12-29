@@ -219,7 +219,7 @@ function FeedbackResult({
       )}
       {/*
         The prefilled link is a GitHub fallback. On a provisioned instance the
-        report went to TinyHumans and there is no issue for the operator to file
+        report went to the hosted service and there is no issue for the operator to file
         themselves, so offering the link would only cause a duplicate.
       */}
       {!result.filed && result.destination !== "tinyhumans" && result.prefilled_url && (

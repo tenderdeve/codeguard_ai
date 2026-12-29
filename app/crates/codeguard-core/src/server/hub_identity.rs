@@ -1,4 +1,4 @@
-//! The TinyHumans hub, scoped to the two things this host asks of it: a key
+//! the hosted hub, scoped to the two things this host asks of it: a key
 //! grant, and the billing standing of the key it was granted.
 //!
 //! ## What is deliberately not here
@@ -113,7 +113,7 @@ fn percent_encode(value: &str) -> String {
 /// `AppState` seam (`with_hub_identity`) and every caller stay put.
 #[async_trait]
 pub trait HubIdentityExchange: Send + Sync {
-    /// Trades a one-time grant `code` and its `verifier` for a TinyHumans key.
+    /// Trades a one-time grant `code` and its `verifier` for a hosted service key.
     ///
     /// The other half of [`key_grant_url`]. Returns the plaintext key, which the
     /// hub emits exactly once and cannot reissue — so a caller that drops it has
@@ -222,7 +222,7 @@ impl MockHubIdentityExchange {
 /// of them; inventing a finer distinction here would be this tenant guessing
 /// at a fact only the hub holds.
 fn rejected() -> crate::error::CodeguardError {
-    crate::error::CodeguardError::TinyHumans {
+    crate::error::CodeguardError::HostedService {
         code: "http_401".to_string(),
         message: "The hub did not recognize that credential".to_string(),
     }
@@ -232,7 +232,7 @@ fn rejected() -> crate::error::CodeguardError {
 impl HubIdentityExchange for MockHubIdentityExchange {
     async fn redeem_key_grant(&self, code: &str, verifier: &str) -> Result<String> {
         if self.unreachable {
-            return Err(crate::error::CodeguardError::TinyHumans {
+            return Err(crate::error::CodeguardError::HostedService {
                 code: "unreachable".to_string(),
                 message: "connection refused".to_string(),
             });
@@ -248,7 +248,7 @@ impl HubIdentityExchange for MockHubIdentityExchange {
 
     async fn billing_summary(&self, key: &str) -> Result<BillingSummary> {
         if self.unreachable {
-            return Err(crate::error::CodeguardError::TinyHumans {
+            return Err(crate::error::CodeguardError::HostedService {
                 code: "unreachable".to_string(),
                 message: "connection refused".to_string(),
             });
@@ -323,7 +323,7 @@ mod http {
     }
 
     /// A [`HubIdentityExchange`] backed by the hub's own `POST /auth/keys` and
-    /// `GET /payments/summary`, through the TinyHumans SDK.
+    /// `GET /payments/summary`, through the hosted SDK.
     pub struct HttpHubIdentityExchange {
         api_url: String,
     }
@@ -339,7 +339,7 @@ mod http {
 
         /// An SDK client for one call, tagged with our product identity.
         ///
-        /// `api_url` is the TinyHumans backend itself, so this is our own
+        /// `api_url` is the hosted backend itself, so this is our own
         /// backend and is tagged like every other call we make to it — the SDK
         /// client is not built through `openhuman_core`'s `IntegrationClient`,
         /// so it never inherits the header `set_product_identity` attaches
@@ -365,11 +365,11 @@ mod http {
                 tinyhumans_sdk::Error::Http(e) => ("unreachable".to_string(), e.to_string()),
                 other => ("decode".to_string(), other.to_string()),
             };
-            CodeguardError::TinyHumans { code, message }
+            CodeguardError::HostedService { code, message }
         }
 
         fn decode<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Result<T> {
-            serde_json::from_value(value).map_err(|e| CodeguardError::TinyHumans {
+            serde_json::from_value(value).map_err(|e| CodeguardError::HostedService {
                 code: "decode".to_string(),
                 message: e.to_string(),
             })

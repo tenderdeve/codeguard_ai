@@ -527,7 +527,7 @@ pub fn desk_routing_dto(record: &CompanyRecord, desk_id: &str, router: Router) -
     }
 }
 
-/// Which router this host would route a desk with: Jev when a TinyHumans
+/// Which router this host would route a desk with: Jev when a hosted service
 /// credential resolves, else the deterministic fallback.
 ///
 /// The default build carries no Jev transport (it lives behind `openhuman`),
