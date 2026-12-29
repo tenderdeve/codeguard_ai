@@ -186,14 +186,14 @@ describe("a host reached over a tunnel", () => {
 });
 
 describe("which connectors a runtime can offer", () => {
-  it("offers all four where a process can be started", () => {
-    expect(availableConnectors(true)).toEqual(["local", "cloud", "remote", "ssh"]);
+  it("offers all three where a process can be started", () => {
+    expect(availableConnectors(true)).toEqual(["local", "remote", "ssh"]);
   });
 
-  it("offers a browser only the two it can honour", () => {
+  it("offers a browser only the one it can honour", () => {
     // `local` and `ssh` both need a process on this machine. A browser build
     // has no core to start one in, so a tab for either would do nothing.
-    expect(availableConnectors(false)).toEqual(["cloud", "remote"]);
+    expect(availableConnectors(false)).toEqual(["remote"]);
   });
 });
 
@@ -212,7 +212,7 @@ describe("somebody with no host at all", () => {
     // into a fault report about a computer that was never going to run one.
     const copy = firstHostCopy(false);
     expect(copy.body).not.toContain("didn't start");
-    expect(copy.body).toContain("Choose where your company runs");
+    expect(copy.body).toContain("Connect the gateway your company runs on");
   });
 
   it("gives both a control, rather than naming one elsewhere", () => {

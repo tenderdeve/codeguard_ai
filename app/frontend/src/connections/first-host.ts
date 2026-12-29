@@ -56,8 +56,7 @@ export function firstHostCopy(desktop: boolean): FirstHostCopy {
   return {
     title: "No company connected yet",
     body:
-      "Choose where your company runs: hosted for you on TinyHumans Cloud, or a gateway " +
-      "you run yourself.",
+      "Connect the gateway your company runs on.",
     action: "Choose where to run",
   };
 }

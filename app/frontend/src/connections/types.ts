@@ -208,7 +208,7 @@ export const DEFAULT_CONNECTOR: Connector = { kind: "remote" };
  * report the failure through, so it would simply do nothing.
  */
 export function availableConnectors(desktop: boolean): ConnectorKind[] {
-  return desktop ? ["local", "cloud", "remote", "ssh"] : ["cloud", "remote"];
+  return desktop ? ["local", "remote", "ssh"] : ["remote"];
 }
 
 /**
@@ -221,7 +221,7 @@ export function availableConnectors(desktop: boolean): ConnectorKind[] {
  */
 export const CONNECTOR_LABELS: Record<ConnectorKind, string> = {
   local: "On this computer",
-  cloud: "TinyHumans Cloud",
+  cloud: "Hosted",
   remote: "Another gateway",
   ssh: "Over SSH",
 };
