@@ -82,13 +82,13 @@ describe("accent preset CSS shape", () => {
     }
   });
 
-  it("keeps the violet preset byte-identical to :root's own ramp", () => {
+  it("keeps the spruce preset byte-identical to :root's own ramp", () => {
     // accent-preset-picker.tsx paints the Default swatch (which has no CSS
-    // block of its own — see the registry test) with the "violet" preset's
+    // block of its own — see the registry test) with the "spruce" preset's
     // block instead, on the strength of this exact invariant. If violet ever
     // drifts from :root, the Default swatch silently starts lying.
     const rootBlock = blockBody(indexCss.indexOf(":root {"));
-    const violetBlock = presetBlock("violet");
+    const violetBlock = presetBlock("spruce");
     // Numeric comparison, not string equality: the file's own formatting drops
     // a trailing zero inconsistently (`0.841` vs `0.8410`), which is the same
     // number and not a drift worth failing on.

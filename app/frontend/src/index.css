@@ -4,15 +4,16 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/archivo/wdth.css";
+@import "@fontsource-variable/source-serif-4";
+@import "@fontsource-variable/spline-sans-mono";
 
 @plugin "@tailwindcss/typography";
 
 @custom-variant dark (&:is(.dark *));
 
 /* ============================================================================
- * OpenCompany design tokens
+ * Codeguard design tokens
  *
  * Three layers, in this order, and nothing skips a layer:
  *
@@ -52,16 +53,16 @@
        500 is the value the brand guide names; every other step holds this
        ramp's original lightness cadence and hue drift, with chroma scaled so
        500 lands exactly on it. Every step verified in sRGB gamut. */
-    --brand-50: oklch(0.9522 0.0230 295.71); /* #F0ECFD */
-    --brand-100: oklch(0.9124 0.0427 295.48); /* #E4DDFC */
-    --brand-200: oklch(0.841 0.0794 294.74); /* #CEC1FA */
-    --brand-300: oklch(0.7488 0.1287 292.75); /* #B09DF8 */
-    --brand-400: oklch(0.6614 0.1769 289.73); /* #937BF6 */
-    --brand-500: oklch(0.5649 0.2236 285.51); /* #7153F0 — the brand */
-    --brand-600: oklch(0.5141 0.2088 284.97); /* #6247D7 */
-    --brand-700: oklch(0.4453 0.1828 284.88); /* #5038B2 */
-    --brand-800: oklch(0.369 0.1496 285.32); /* #3C2A89 */
-    --brand-900: oklch(0.2957 0.1142 286.51); /* #2B1E62 */
+    --brand-50: oklch(0.9638 0.0091 161.35); /* #EEF5F1 */
+    --brand-100: oklch(0.9266 0.0192 162.91); /* #DCEBE3 */
+    --brand-200: oklch(0.8421 0.0222 162.96); /* #BFD0C7 */
+    --brand-300: oklch(0.8631 0.1434 89.60); /* #F7CD55 */
+    --brand-400: oklch(0.8254 0.1645 86.68); /* #F4BD1A */
+    --brand-500: oklch(0.3692 0.0615 177.23); /* #0F4A3F */
+    --brand-600: oklch(0.3359 0.0548 178.32); /* #0D4037 */
+    --brand-700: oklch(0.2913 0.0457 178.95); /* #0B332C */
+    --brand-800: oklch(0.2478 0.0380 177.84); /* #082721 */
+    --brand-900: oklch(0.2070 0.0295 179.73); /* #061C18 */
 
     /* Signature — the graph's and the charts' own violet, held apart from
        `--brand-*` on purpose (issue #2493). Both start equal to
@@ -69,8 +70,8 @@
        overrides `--brand-*` and must never reach here: the knowledge graph's
        "AI agents" colour and chart slot 1 are identity, not interaction, and
        stay this one violet regardless of preset. */
-    --signature-500: oklch(0.5649 0.2236 285.51); /* #7153F0 */
-    --signature-400: oklch(0.6614 0.1769 289.73); /* #937BF6 */
+    --signature-500: oklch(0.3692 0.0615 177.23); /* #0F4A3F */
+    --signature-400: oklch(0.8254 0.1645 86.68); /* #F4BD1A */
 
     /* Canvas/chrome tint — the opposite decoupling from `--signature-*` above.
        That pair holds a value apart from an operator's accent choice; these
@@ -83,10 +84,10 @@
        `--surface-dark-2`, unchanged — the operator's chosen accent hue
        overrides only these four, at their existing lightness and chroma, so
        selecting the shipped default reproduces today's pixels exactly. */
-    --canvas-tint-light: oklch(0.9776 0.0066 286.28);
-    --canvas-tint-dark: oklch(0.1395 0.0048 262.8);
-    --chrome-tint-light: oklch(0.9427 0.012 286.17);
-    --chrome-tint-dark: oklch(0.1865 0.0044 264.46);
+    --canvas-tint-light: oklch(0.9760 0.0051 145.54); /* #F5F8F5 */
+    --canvas-tint-dark: oklch(0.2913 0.0457 178.95); /* #0B332C */
+    --chrome-tint-light: oklch(0.9346 0.0125 156.99); /* #E3ECE6 */
+    --chrome-tint-dark: oklch(0.2627 0.0404 179.07); /* #092B25 */
 
     /* Accent tint — the same decoupling, for `--accent` (the menu-row/
        list-item/settings-rail hover-active tint, `--accent` below and dark
@@ -97,8 +98,8 @@
        scope: `theme-system-decision-addendum-2.md`). Values below are those
        primitives' own today, unchanged, so the shipped default still
        reproduces today's pixels exactly. */
-    --accent-tint-light: oklch(0.942 0.0256 293.15);
-    --accent-tint-dark: oklch(0.2396 0.019 284.87);
+    --accent-tint-light: oklch(0.9266 0.0192 162.91); /* #DCEBE3 */
+    --accent-tint-dark: oklch(0.4067 0.0659 175.92); /* #175548 */
 
     /*
      * Surfaces — the six-rung ladder, stated per theme.
@@ -118,20 +119,20 @@
      *
      * Every value below is the guide's, unchanged.
      */
-    --surface-light-bg: oklch(0.9776 0.0066 286.28); /* #F7F7FC */
-    --surface-light-1: oklch(1 0 0); /* #FFFFFF */
-    --surface-light-2: oklch(0.9601 0.0093 286.22); /* #F1F1F8 */
-    --surface-light-3: oklch(0.9339 0.0134 286.14); /* #E8E8F2 */
-    --surface-light-4: oklch(0.8916 0.0149 286.09); /* #DADAE5 */
-    --surface-light-input: oklch(0.62 0.0149 286.09); /* #85858F  3.07:1 on light active */
-    --surface-light-active: oklch(0.942 0.0256 293.15); /* #ECE9FC */
+    --surface-light-bg: oklch(0.9760 0.0051 145.54); /* #F5F8F5 */
+    --surface-light-1: oklch(0.9920 0.0034 145.55); /* #FBFDFB */
+    --surface-light-2: oklch(0.9615 0.0083 157.09); /* #EEF4F0 */
+    --surface-light-3: oklch(0.9346 0.0125 156.99); /* #E3ECE6 */
+    --surface-light-4: oklch(0.8421 0.0222 162.96); /* #BFD0C7 */
+    --surface-light-input: oklch(0.6217 0.0410 168.23); /* #6F8F82 */
+    --surface-light-active: oklch(0.9266 0.0192 162.91); /* #DCEBE3 */
 
-    --surface-dark-bg: oklch(0.1395 0.0048 262.8); /* #08090B */
-    --surface-dark-1: oklch(0.1588 0.0045 264.44); /* #0C0D0F */
-    --surface-dark-2: oklch(0.1865 0.0044 264.46); /* #121315 */
-    --surface-dark-3: oklch(0.1886 0.008 285.6); /* #131317 */
-    --surface-dark-4: oklch(0.2044 0.0043 264.47); /* #161719 */
-    --surface-dark-active: oklch(0.2396 0.019 284.87); /* #1E1E28 */
+    --surface-dark-bg: oklch(0.2913 0.0457 178.95); /* #0B332C */
+    --surface-dark-1: oklch(0.3223 0.0521 177.30); /* #0D3C33 */
+    --surface-dark-2: oklch(0.3692 0.0615 177.23); /* #0F4A3F */
+    --surface-dark-3: oklch(0.3529 0.0577 177.62); /* #0F453B */
+    --surface-dark-4: oklch(0.4347 0.0667 176.57); /* #1F5D50 */
+    --surface-dark-active: oklch(0.4067 0.0659 175.92); /* #175548 */
 
     /*
      * Window chrome — the surface the whole console is mounted on.
@@ -155,7 +156,7 @@
      * layer, it is a rendering artefact. Stepping *up* to #121315 gives
      * 1.07:1, and the card's hairline and inset highlight carry the rest.
      */
-    --surface-light-chrome: oklch(0.9427 0.012 286.17); /* #EBEBF4 */
+    --surface-light-chrome: oklch(0.9346 0.0125 156.99); /* #E3ECE6 */
 
     /*
      * Ink — the five text levels, stated per theme.
@@ -184,17 +185,17 @@
      * on (bg, surface 1, active); rungs 2–4 are strokes and icon circles, not
      * text grounds. See `docs/design-system/color.md` for the full table.
      */
-    --ink-light-primary: oklch(0.1505 0.0214 283.53); /* #0A0A14  16.53:1 */
-    --ink-light-secondary: oklch(0.391 0.0388 284.77); /* #43435A   8.05:1 */
-    --ink-light-tertiary: oklch(0.436 0.0165 244.9); /* #4A535A   6.59:1 */
-    --ink-light-hint: oklch(0.481 0.0131 259.82); /* #5A5E65   5.47:1 */
-    --ink-light-muted: oklch(0.526 0.0155 286.04); /* #6A6973   4.54:1 */
+    --ink-light-primary: oklch(0.2913 0.0457 178.95); /* #0B332C */
+    --ink-light-secondary: oklch(0.3915 0.0423 177.21); /* #2B4D45 */
+    --ink-light-tertiary: oklch(0.4312 0.0371 175.38); /* #3A574F */
+    --ink-light-hint: oklch(0.4600 0.0368 175.61); /* #425F57 */
+    --ink-light-muted: oklch(0.4723 0.0340 177.00); /* #47625B */
 
-    --ink-dark-primary: oklch(1 0 0); /* #FFFFFF  16.52:1 */
-    --ink-dark-secondary: oklch(0.754 0.0185 285.78); /* #AEAEBB   7.53:1 */
-    --ink-dark-tertiary: oklch(0.709 0.0181 248.18); /* #99A2AC   6.38:1 */
-    --ink-dark-hint: oklch(0.664 0.018 285.78); /* #92929E   5.37:1 */
-    --ink-dark-muted: oklch(0.619 0.0163 285.78); /* #858590   4.53:1 */
+    --ink-dark-primary: oklch(0.9657 0.0107 158.85); /* #EEF6F1 */
+    --ink-dark-secondary: oklch(0.8914 0.0219 163.00); /* #CFE0D7 */
+    --ink-dark-tertiary: oklch(0.8521 0.0255 164.33); /* #C0D4CA */
+    --ink-dark-hint: oklch(0.8154 0.0292 165.29); /* #B2C9BE */
+    --ink-dark-muted: oklch(0.7921 0.0312 167.22); /* #A9C2B7 */
 
     /* Status hues.
        Each ships in three weights because one value cannot do all three
@@ -210,9 +211,9 @@
     --amber-text: oklch(0.5538 0.1207 66.44); /* #A16207  4.80:1 */
     --amber-bright: oklch(0.8537 0.1572 84.13); /* #FFC53D  dark mode */
 
-    --red-mark: oklch(0.6256 0.1933 23.03); /* #E5484D  3.29:1 on light active */
-    --red-text: oklch(0.5409 0.1916 25.1); /* #C62A2F  5.43:1 */
-    --red-bright: oklch(0.7013 0.1901 21.2); /* #FF6369  dark mode */
+    --red-mark: oklch(0.5597 0.1638 11.12); /* #C0405C */
+    --red-text: oklch(0.4928 0.1527 11.79); /* #A5304A */
+    --red-bright: oklch(0.7819 0.1309 9.86); /* #FF93A5 */
 
     --cyan-mark: oklch(0.61 0.1479 237.32); /* #008DD0  3.08:1 on light active */
     --cyan-text: oklch(0.5103 0.1085 236.98); /* #0A6E9C  5.50:1 */
@@ -398,7 +399,7 @@
        the brand-100 selected row was the loudest thing on screen. Selection
        and hover are ink at low alpha, so they sit on any of these fills. */
     --page: var(--background);
-    --sidebar-float: oklch(0.982 0.0016 286);
+    --sidebar-float: oklch(0.9615 0.0083 157.09); /* #EEF4F0 */
     --sidebar-float-border: oklch(0 0 0 / 0.08);
     /* Selection is the accent, solid: the open conversation, the open settings
        page and the active tab read in the company's colour with white ink on
@@ -416,14 +417,14 @@
 
     /* Corner radius. 10px at `lg` — the whole scale derives from it, so a
        single edit re-rounds the app. */
-    --radius: 0.625rem;
+    --radius: 0.25rem;
 
     /* Elevation. Tinted with the neutral hue rather than pure black:
        a black shadow over a hue-tinted surface goes muddy. Four steps,
        each pairing a tight contact shadow with a wider ambient one.
        `xs` is a hairline lift for inputs; `lg` is for anything that
        floats over the page (dialogs, popovers, command palette). */
-    --shadow-color: 285deg 25% 12%;
+    --shadow-color: 168deg 40% 12%;
     --shadow-xs: 0 1px 2px 0 hsl(var(--shadow-color) / 0.05);
     --shadow-sm: 0 1px 2px -1px hsl(var(--shadow-color) / 0.08),
         0 1px 3px 0 hsl(var(--shadow-color) / 0.06);
@@ -680,13 +681,13 @@
  * ========================================================================== */
 
 @theme inline {
-    --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+    --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
     --font-heading: var(--font-sans);
     /* Data type. Numbers that change in place — token counts, durations,
        run ids, timestamps — must not reflow as their digits change.
        Geist Mono is picked up automatically if the fontsource package is
        installed; until then this falls through to the platform mono. */
-    --font-mono: "Geist Mono Variable", ui-monospace, "SF Mono", "Menlo",
+    --font-mono: "Spline Sans Mono Variable", ui-monospace, "SF Mono", "Menlo",
         monospace;
 
     --color-background: var(--background);
@@ -1326,6 +1327,19 @@
  * CI run, so a hand-edit here cannot silently regress one.
  * ========================================================================== */
 
+[data-accent-preset="spruce"] {
+    --brand-50: oklch(0.9638 0.0091 161.35); /* #EEF5F1 */
+    --brand-100: oklch(0.9266 0.0192 162.91); /* #DCEBE3 */
+    --brand-200: oklch(0.8421 0.0222 162.96); /* #BFD0C7 */
+    --brand-300: oklch(0.8631 0.1434 89.60); /* #F7CD55 */
+    --brand-400: oklch(0.8254 0.1645 86.68); /* #F4BD1A */
+    --brand-500: oklch(0.3692 0.0615 177.23); /* #0F4A3F */
+    --brand-600: oklch(0.3359 0.0548 178.32); /* #0D4037 */
+    --brand-700: oklch(0.2913 0.0457 178.95); /* #0B332C */
+    --brand-800: oklch(0.2478 0.0380 177.84); /* #082721 */
+    --brand-900: oklch(0.2070 0.0295 179.73); /* #061C18 */
+}
+
 [data-accent-preset="violet"] {
     /* Deliberately identical to :root's own ramp — the current default, named
        so it stays choosable if a future brand decision ever moves the default
@@ -1531,4 +1545,16 @@
   border-radius: inherit;
   box-shadow: inset 0 0 0 1px oklch(0.2 0.02 286 / 0.14);
   pointer-events: none;
+}
+
+@layer base {
+    h1,
+    h2 {
+        font-stretch: 116%;
+        font-weight: 720;
+        letter-spacing: -0.02em;
+    }
+    .prose {
+        font-family: "Source Serif 4 Variable", Georgia, serif;
+    }
 }

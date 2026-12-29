@@ -81,6 +81,7 @@ export const DEFAULT_ACCENT_PRESET = "default";
  */
 export const ACCENT_PRESETS: readonly AccentPreset[] = [
   { id: DEFAULT_ACCENT_PRESET, label: "Default" },
+  { id: "spruce", label: "Spruce" },
   { id: "violet", label: "Violet" },
   { id: "indigo", label: "Indigo" },
   { id: "blue", label: "Blue" },

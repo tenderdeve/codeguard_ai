@@ -216,12 +216,12 @@ describe("canvas/chrome auto-tint", () => {
   // the anchor *source values* Default falls back to, so a future edit to
   // one of them is caught here.
   it("keeps index.css's own anchor values as the fallback \"default\" reproduces (via clearing, not approximation)", () => {
-    expect(readVarOklch("--canvas-tint-light")).toEqual({ L: 0.9776, C: 0.0066, H: 286.28 });
-    expect(readVarOklch("--canvas-tint-dark")).toEqual({ L: 0.1395, C: 0.0048, H: 262.8 });
-    expect(readVarOklch("--chrome-tint-light")).toEqual({ L: 0.9427, C: 0.012, H: 286.17 });
-    expect(readVarOklch("--chrome-tint-dark")).toEqual({ L: 0.1865, C: 0.0044, H: 264.46 });
-    expect(readVarOklch("--accent-tint-light")).toEqual({ L: 0.942, C: 0.0256, H: 293.15 });
-    expect(readVarOklch("--accent-tint-dark")).toEqual({ L: 0.2396, C: 0.019, H: 284.87 });
+    expect(readVarOklch("--canvas-tint-light")).toEqual({ L: 0.976, C: 0.0051, H: 145.54 });
+    expect(readVarOklch("--canvas-tint-dark")).toEqual({ L: 0.2913, C: 0.0457, H: 178.95 });
+    expect(readVarOklch("--chrome-tint-light")).toEqual({ L: 0.9346, C: 0.0125, H: 156.99 });
+    expect(readVarOklch("--chrome-tint-dark")).toEqual({ L: 0.2627, C: 0.0404, H: 179.07 });
+    expect(readVarOklch("--accent-tint-light")).toEqual({ L: 0.9266, C: 0.0192, H: 162.91 });
+    expect(readVarOklch("--accent-tint-dark")).toEqual({ L: 0.4067, C: 0.0659, H: 175.92 });
   });
 
   it("computeTintedNeutrals at violet's hue is a close but not exact approximation of the anchors (documents why Default clears instead)", () => {

@@ -733,7 +733,7 @@ function TypeSection() {
   return (
     <Section
       title="Typography"
-      hint="Geist Variable for everything the operator reads. Mono only for values that change in place — ids, durations, token counts — so digits do not reflow."
+      hint="Archivo Variable for everything the operator reads. Mono only for values that change in place — ids, durations, token counts — so digits do not reflow."
     >
       <Card>
         <CardContent className="divide-y divide-border">

@@ -32,13 +32,13 @@ import {
  * against and silently inherit whatever preset happens to be active on
  * `<html>` — wrong for exactly the same reason `bg-primary` is wrong (below).
  *
- * `"violet"` is the fix: its block is authored to hold the *exact* values
+ * `"spruce"` is the fix: its block is authored to hold the *exact* values
  * `:root` itself declares (see its comment in `index.css`), so painting the
  * Default swatch with it is indistinguishable from painting it with the true
  * default — without needing a block that the registry test says must not
  * exist.
  */
-const DEFAULT_SWATCH_PRESET_ID = "violet";
+const DEFAULT_SWATCH_PRESET_ID = "spruce";
 
 /**
  * The accent-preset picker — a `role="radiogroup"` of named swatches, one per
