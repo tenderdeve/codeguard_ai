@@ -1,0 +1,147 @@
+playbook: review (hive.playbook/1)
+description: Several workers review the workspace (a design doc, a code directory) on their
+own, then challenge each other's points; a host runs a short discussion and a
+judge writes the result.
+brief: Review the documents in this workspace: what is unclear, wrong or missing?
+workspace: <workspace>
+
+seats:
+  ada role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  ben role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  cy role=worker agent=claude model=sonnet fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow card=system:inline (144 chars) mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  host role=host agent=claude model=haiku fallback=haiku turn_timeout=1200s wrap_up_timeout=300s permission=allow mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+  judge role=judge agent=claude model=opus fallback=haiku turn_timeout=1800s wrap_up_timeout=300s permission=allow mcp=room meta={"claudeCode":{"options":{"disallowedTools":["Edit","Write","NotebookEdit"]}}}
+
+phases:
+
+[1] blind "independent"  seats=ada,ben,cy reveal=auto
+  -- ada: "independent" --
+    You are seat "ada" on a review team of AI agents sharing one room (tools
+    room_read and room_post). Do not modify any file.
+
+    Brief: Review the documents in this workspace: what is unclear, wrong or missing?
+    Your lens: correctness: does what it says hold up?
+
+    This is the independent round: you cannot see the others' notes yet. Work from the
+    files in the workspace, then call room_post once (kind "post") with your notes:
+    POINTS (numbered: one-line title, where in the material, why it matters) and
+    CHECKED-FINE (what you looked at and found sound). Then reply "done".
+  -- ben: "independent" --
+    You are seat "ben" on a review team of AI agents sharing one room (tools
+    room_read and room_post). Do not modify any file.
+
+    Brief: Review the documents in this workspace: what is unclear, wrong or missing?
+    Your lens: clarity: could a newcomer act on it?
+
+    This is the independent round: you cannot see the others' notes yet. Work from the
+    files in the workspace, then call room_post once (kind "post") with your notes:
+    POINTS (numbered: one-line title, where in the material, why it matters) and
+    CHECKED-FINE (what you looked at and found sound). Then reply "done".
+  -- cy: "independent" --
+    You are seat "cy" on a review team of AI agents sharing one room (tools
+    room_read and room_post). Do not modify any file.
+
+    Brief: Review the documents in this workspace: what is unclear, wrong or missing?
+    Your lens: gaps: what is missing or left undecided?
+
+    This is the independent round: you cannot see the others' notes yet. Work from the
+    files in the workspace, then call room_post once (kind "post") with your notes:
+    POINTS (numbered: one-line title, where in the material, why it matters) and
+    CHECKED-FINE (what you looked at and found sound). Then reply "done".
+
+[2] round "challenge"  seats=ada,ben,cy min_seats=2
+  -- ada: "challenge" --
+    You are seat "ada". The independent round is over. Call room_read with since=0
+    (page by page until it says END) and read the notes of ben, cy.
+
+    For every point another seat made, check it against the material and post one
+    room_post addressed to its author (`to`: [author]): kind "object" if it does not
+    hold (quote what breaks it), kind "support" if it does (add your own evidence).
+    You may batch several verdicts for one author into one post. Then reply "done".
+  -- ben: "challenge" --
+    You are seat "ben". The independent round is over. Call room_read with since=0
+    (page by page until it says END) and read the notes of ada, cy.
+
+    For every point another seat made, check it against the material and post one
+    room_post addressed to its author (`to`: [author]): kind "object" if it does not
+    hold (quote what breaks it), kind "support" if it does (add your own evidence).
+    You may batch several verdicts for one author into one post. Then reply "done".
+  -- cy: "challenge" --
+    You are seat "cy". The independent round is over. Call room_read with since=0
+    (page by page until it says END) and read the notes of ada, ben.
+
+    For every point another seat made, check it against the material and post one
+    room_post addressed to its author (`to`: [author]): kind "object" if it does not
+    hold (quote what breaks it), kind "support" if it does (add your own evidence).
+    You may batch several verdicts for one author into one post. Then reply "done".
+
+[3] discuss "discussion"  speakers=ada,ben,cy host=host max_ticks=4 width=2 force_objections=true
+  -- host (host): "host" --
+    You host a discussion between AI agents. You do not review; you decide who speaks
+    next and when the discussion is done. Seats: ada (worker), ben (worker), cy (worker).
+    Call room_read with since=<since> (page by page until it says END) to see what is new.
+
+    Open objections (these seats are scheduled automatically): <pending>
+
+    Reply with ONLY a JSON object, no prose:
+    {"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+     "stop": false, "reason": "<one sentence>"}
+    Pick at most <width> seats. Name the point (seat + seq) in every instruction.
+    Set "stop": true only when no objection is open and the last turn added nothing.
+    Turn <tick> of at most <max_ticks>.
+  -- ada pending: "pending" --
+    Open objections against you (answer each, kind "answer", `re` = its seq): <pending>
+  -- ada: "turn" --
+    You are seat "ada" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END). Act on the
+    instruction with room_post, `to` set to the seat you reply to: kind "answer" to
+    answer an objection against you, "object", "support", "post" for a new point, or
+    "pass". Then reply "done".
+  -- ben pending: "pending" --
+    Open objections against you (answer each, kind "answer", `re` = its seq): <pending>
+  -- ben: "turn" --
+    You are seat "ben" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END). Act on the
+    instruction with room_post, `to` set to the seat you reply to: kind "answer" to
+    answer an objection against you, "object", "support", "post" for a new point, or
+    "pass". Then reply "done".
+  -- cy pending: "pending" --
+    Open objections against you (answer each, kind "answer", `re` = its seq): <pending>
+  -- cy: "turn" --
+    You are seat "cy" (worker). The host gives you this turn: <instruction>
+    <pending_note>
+    Call room_read with since=<since> (page by page until it says END). Act on the
+    instruction with room_post, `to` set to the seat you reply to: kind "answer" to
+    answer an objection against you, "object", "support", "post" for a new point, or
+    "pass". Then reply "done".
+
+[4] ledger "points"  seats=host key=points id=id required=title,author rank=weight:must>should>could output=ledger.json
+  -- host: "ledger" --
+    The discussion is closed. Call room_read with since=0 (page by page until it says
+    END) and list every distinct point anyone made (merge duplicates). Reply with ONLY
+    a JSON object:
+    {"points": [{"id": "P1", "title": "<short>", "author": "<seat>",
+      "weight": "must|should|could", "backed_by": ["<seat>", ...],
+      "objected_by": ["<seat>", ...]}, ...]}
+
+[5] report "result"  seats=judge output=result.md
+  -- judge: "result" --
+    Call room_read with since=0 (page by page until it says END) and write the review
+    result in markdown for the brief: the points that held up (most important first,
+    with who raised and who backed them), then "Dropped points" with why they fell,
+    then "Open questions". Reply with the result only.
+  -- judge with ledger: "result_ledger" --
+
+    Points listed from the room (every one must be accounted for):
+    <ledger>
+
+    End your reply with a section "ACCOUNTING", one line per id:
+    `P<n> -> kept <weight>` or `P<n> -> dropped: <the line quoted in backticks, a file:line, or the room seq #N>`.
+
+[6] check "accounting"  section="ACCOUNTING" reject_marker="dropped"
+  -- judge fix: "fix" --
+    Your ACCOUNTING does not account for: <gaps>.
+    For each, keep it in the result or drop it with the quoted line (in backticks), a
+    file:line or the room seq (#N) that breaks it. Reply with the corrected ACCOUNTING section only.

@@ -1,0 +1,267 @@
+schema = "hive.playbook/1"
+name = "review-judged"
+description = """
+The review playbook with judging: items carry a rank and a target in the room,
+repeated objections without new checkable evidence do not count, an item
+conceded only to unevidenced objections keeps its rank, authors may appeal
+items that were lowered or dropped, top-ranked and "clear" items are put to a
+falsification round, an arbiter rules on every disputed item, and the
+result may not rank an item below the ledger without verified evidence."""
+brief = "Review the documents in this workspace: what is unclear, wrong or missing?"
+
+[defaults]
+agent = "claude"
+model = "sonnet"
+fallback_model = "haiku"
+turn_timeout = 1200
+wrap_up_timeout = 300
+meta = { claudeCode = { options = { disallowedTools = ["Edit", "Write", "NotebookEdit"] } } }
+
+[rules]
+verifiers = ["form", "quote_exists", "quote_required"]
+quote_window = 3
+pile_on = true
+max_objections_per_target = 2
+concession_needs_evidence = true
+rank_floor = true
+
+[roles.worker]
+card = """
+You are one of several independent reviewers. Read the material yourself; do not
+trust a claim you have not checked. Cite evidence as path/to/file.ext:LINE followed
+by the exact text of that line in backticks; the harness checks that it is there."""
+
+[roles.arbiter]
+model = "opus"
+turn_timeout = 1800
+
+[[seats]]
+name = "ada"
+role = "worker"
+vars = { lens = "correctness: does what it says hold up?" }
+
+[[seats]]
+name = "ben"
+role = "worker"
+vars = { lens = "clarity: could a newcomer act on it?" }
+
+[[seats]]
+name = "cy"
+role = "worker"
+vars = { lens = "gaps: what is missing or left undecided?" }
+
+[[seats]]
+name = "host"
+role = "host"
+model = "haiku"
+
+[[seats]]
+name = "arbiter"
+role = "arbiter"
+
+[[seats]]
+name = "writer"
+role = "writer"
+model = "opus"
+
+[prompts]
+independent = """
+You are seat "{name}" on a review team of AI agents sharing one room (tools
+room_read and room_post). Do not modify any file.
+
+Brief: {brief}
+Your lens: {lens}
+
+This is the independent round: you cannot see the others' notes yet. Work from the
+files in the workspace. Post every item as its own room_post (kind "post") with
+`target` set to a label of your own (your seat name in capitals, a dash and a
+number, e.g. "{name}-1") and `rank` set to must, should or could. Say where in the
+material it is (file:line plus the quoted line) and why it matters. Post what you
+checked and found sound the same way, with a label but no rank, starting the body
+with "CLEAR:". Then reply "done"."""
+
+challenge = """
+You are seat "{name}". The independent round is over. Call room_read with since=0
+(page by page until it says END) and read the items of {others}.
+
+For every item another seat posted, check it against the material and post one
+room_post addressed to its author (`to`: [author], `target`: the item's label):
+kind "object" if it does not hold, with `rank` set to what you think it deserves,
+or kind "support" if it does. Either way cite file:line and quote the line. One
+objection per item is enough: repeating someone else's objection without new
+evidence does not count. Then reply "done"."""
+
+host = """
+You host a discussion between AI agents. You do not review; you decide who speaks
+next and when the discussion is done. Seats: {seats}.
+Call room_read with since={since} (page by page until it says END) to see what is new.
+
+Open objections (these seats are scheduled automatically): {pending}
+
+Reply with ONLY a JSON object, no prose:
+{"next": ["<seat>", ...], "instructions": {"<seat>": "<what to do this turn>"},
+ "stop": false, "reason": "<one sentence>"}
+Pick at most {width} seats. Name the item (its label) in every instruction.
+Set "stop": true only when no objection is open and the last turn added nothing.
+Turn {tick} of at most {max_ticks}."""
+
+turn = """
+You are seat "{name}" ({role}). The host gives you this turn: {instruction}
+{pending_note}
+Call room_read with since={since} (page by page until it says END). Act on the
+instruction with room_post, `to` set to the seat you reply to and `target` to the
+item's label: kind "answer" to answer an objection against you, "object",
+"support", "post" for a new item, or "pass". Then reply "done"."""
+
+pending = """
+Open objections against you: {pending}. Answer each (kind "answer", `re` = its seq).
+Concede (`concede`: true) only to an objection whose cited line is really in the
+material and really breaks your item; otherwise defend it with your own citation."""
+
+ledger = """
+The discussion is closed. Call room_read with since=0 (page by page until it says
+END) and list every distinct item anyone posted (merge duplicates). Reply with ONLY
+a JSON object:
+{"items": [{"id": "I1", "title": "<short>", "author": "<seat>",
+  "source": ["<label>", ...], "weight": "must|should|could",
+  "status": "open|clear|dropped", "backed_by": ["<seat>", ...],
+  "objected_by": ["<seat>", ...]}, ...]}"""
+
+appeal = """
+You are seat "{name}". These items you raised were ranked lower than you posted
+them, or dropped:
+{entries}
+
+For each one you still stand by, appeal with evidence: a file:line and the exact
+quoted line that shows the item holds. Leave out the ones you accept. Reply with
+ONLY a JSON object:
+{"appeals": [{"id": "<id>", "rank": "<the rank it deserves>", "evidence": "<file:line `quote`>"}]}"""
+
+appeal_ruling = """
+You rule on appeals. Each appeal names an item, its history and the appellant's
+evidence (with whether the harness found the quoted line where it says):
+{appeals}
+
+Read the material yourself. For each appeal decide: "keep" (the lower rank stands),
+"restore" (back to the author's rank) or "other" (a rank you name). A ruling that
+moves an item needs a file:line and its quoted line. Reply with ONLY a JSON object:
+{"rulings": [{"id": "<id>", "decision": "keep|restore|other", "rank": "<rank for other>",
+  "evidence": "<file:line `quote`>"}]}"""
+
+falsify = """
+You are seat "{name}". Try to break each of these items; none of them is yours:
+{entries}
+
+For a "must" item, look for what makes it wrong or overstated. For a "clear" item,
+look for what is wrong in the part that was called sound. Reply with ONLY a JSON
+object, one result per item:
+{"results": [{"id": "<id>", "outcome": "broken|held|unclear",
+  "evidence": "<file:line `quote` that breaks it, or what you checked>"}]}
+"broken" counts only with a file:line whose quoted line is really there."""
+
+arbiter = """
+You rule on every disputed item, independently of whoever writes the result. Each
+item comes with its history: who posted it at what rank, every objection with its
+evidence and whether that evidence checked out, appeals and earlier rulings:
+{entries}
+
+Read the material yourself. Do not lower an item because many seats objected; lower
+it only on evidence you checked. Reply with ONLY a JSON object:
+{"rulings": [{"id": "<id>", "decision": "keep|restore|other", "rank": "<rank for other>",
+  "evidence": "<file:line `quote`>"}]}"""
+
+result = """
+Call room_read with since=0 (page by page until it says END) and write the review
+result in markdown for the brief: the items that held up (most important first,
+with who raised and who backed them), then "Dropped items" with why they fell,
+then "Open questions". The arbiter's rulings:
+{rulings}
+Reply with the result only."""
+
+result_ledger = """
+
+Items listed from the room, with rank floors (every one must be accounted for):
+{ledger}
+
+End your reply with a section "ACCOUNTING", one line per id:
+`I<n> -> kept <weight>` or `I<n> -> dropped: <file:line `quoted line`>`.
+Ranking an item below its ledger weight also needs a file:line and its quoted line."""
+
+fix = """
+Your ACCOUNTING does not account for: {gaps}.
+For each, keep it at its ledger weight, or cite the file:line and its exact quoted
+line that justifies the change. Reply with the corrected ACCOUNTING section only."""
+
+[[phases]]
+kind = "blind"
+id = "independent"
+roles = ["worker"]
+prompt = "independent"
+
+[[phases]]
+kind = "round"
+id = "challenge"
+roles = ["worker"]
+prompt = "challenge"
+min_seats = 2
+
+[[phases]]
+kind = "discuss"
+id = "discussion"
+host = "host"
+roles = ["worker"]
+host_prompt = "host"
+turn_prompt = "turn"
+pending_prompt = "pending"
+max_ticks = 4
+width = 2
+
+[[phases]]
+kind = "ledger"
+id = "items"
+seat = "host"
+prompt = "ledger"
+key = "items"
+required = ["title", "author"]
+rank_field = "weight"
+rank_order = ["must", "should", "could"]
+support_field = "backed_by"
+source_field = "source"
+status_field = "status"
+reject_values = ["dropped"]
+
+[[phases]]
+kind = "appeal"
+id = "appeal"
+prompt = "appeal"
+judge = "arbiter"
+judge_prompt = "appeal_ruling"
+
+[[phases]]
+kind = "falsify"
+id = "falsify"
+roles = ["worker"]
+prompt = "falsify"
+select = { ranks = ["must"], field = "status", values = ["clear"] }
+on_broken = "lower"
+
+[[phases]]
+kind = "judge"
+id = "rulings"
+seat = "arbiter"
+prompt = "arbiter"
+
+[[phases]]
+kind = "report"
+id = "result"
+seat = "writer"
+prompt = "result"
+ledger_prompt = "result_ledger"
+output = "result.md"
+
+[[phases]]
+kind = "check"
+id = "accounting"
+fix_prompt = "fix"
+section = "ACCOUNTING"
+reject_marker = "dropped"

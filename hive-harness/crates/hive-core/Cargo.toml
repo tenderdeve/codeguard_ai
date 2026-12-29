@@ -1,0 +1,31 @@
+[package]
+name = "hive-core"
+description = "Playbook-driven episode engine: seats, phases, turns, telemetry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+futures = "0.3.34"
+hive-acp = { path = "../hive-acp" }
+hive-room = { path = "../hive-room" }
+rand = "0.10.4"
+regex = "1.13.1"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+sha2 = "0.10.9"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["sync", "time", "rt", "macros", "fs"] }
+tokio-util = "0.7.20"
+toml = "0.9.12"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
+
+[dev-dependencies]
+tempfile = "3.27.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros"] }

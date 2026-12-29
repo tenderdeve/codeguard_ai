@@ -1,0 +1,70 @@
+schema = "hive.playbook/1"
+name = "fanout"
+description = """
+One worker per unit of a work list, all in one room; a lead reads the room and
+writes the summary. A serve client can pass its own `units`."""
+brief = "Read each unit of the workspace and note what needs attention."
+
+[vars]
+units = [
+    { name = "docs", path = "docs/", focus = "outdated or missing steps" },
+    { name = "api", path = "src/api/", focus = "error handling" },
+    { name = "cli", path = "src/cli/", focus = "unclear flags and messages" },
+]
+
+[serve]
+client_vars = ["units"]
+max_items = 16
+
+[defaults]
+agent = "claude"
+model = "sonnet"
+fallback_model = "haiku"
+turn_timeout = 900
+wrap_up_timeout = 300
+meta = { claudeCode = { options = { disallowedTools = ["Edit", "Write", "NotebookEdit"] } } }
+
+[[seats]]
+name = "unit"
+role = "worker"
+from = "units"
+key = "name"
+card = "You own {item.path} and nothing else. Stay inside it."
+
+[[seats]]
+name = "lead"
+role = "lead"
+model = "opus"
+
+[prompts]
+work = """
+You are seat "{name}" in a room of AI agents (tools room_read and room_post). Do
+not modify any file.
+
+Brief: {brief}
+Your unit: {item.path}. Look for: {item.focus}.
+
+Read the files of your unit, then call room_post once (kind "post", target
+"{item.name}") with your notes: what you checked, what needs attention and where.
+If nothing needs attention, post that too. Then reply "done"."""
+
+summary = """
+You are the lead. Call room_read with since=0 (page by page until it says END)
+and read every unit's notes. Units: {roster.worker}.
+
+Write a summary for the brief: one section per unit, the most important points
+first, and name any unit that posted nothing."""
+
+[[phases]]
+kind = "round"
+id = "units"
+roles = ["worker"]
+prompt = "work"
+width = 8
+
+[[phases]]
+kind = "report"
+id = "summary"
+seat = "lead"
+prompt = "summary"
+output = "summary.md"
