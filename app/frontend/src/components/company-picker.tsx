@@ -36,14 +36,9 @@ export function CompanyPicker({ companies, onPick, onCreate, onReset, canCreate 
             handle here, every white-label deployment has to patch this JSX and
             re-patch it on every update. */}
         <div data-slot="brand" className="flex items-center gap-2">
-          <div
-            data-slot="brand-mark"
-            className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
-          >
-            <Building2 className="size-4" />
-          </div>
+          <img data-slot="brand-mark" src="/favicon.svg" alt="" className="size-7" />
           <span data-slot="brand-name" className="text-sm font-semibold">
-            OpenCompany
+            Codeguard
           </span>
         </div>
         <ThemeToggle />

@@ -57,7 +57,7 @@ export const ANALYTICS_IP_NOTE =
 
 /** The first-launch notice. */
 export const DISCLOSURE = {
-  title: "Help improve OpenCompany",
+  title: "Share usage data",
   body: "This app shares anonymous usage data: your app version, operating system, counts such as how many companies you run, and how turns of work end and what they cost. Never your messages, files, names, emails or credentials.",
   where: "You can change this any time in Settings → Privacy.",
   turnOff: "Turn off",
@@ -70,7 +70,7 @@ export const PRIVACY = {
   title: "Privacy",
   toggleTitle: "Share anonymous usage data",
   toggleDescription:
-    "Helps us see which parts of OpenCompany work and which do not. Turning it off stops sending right away.",
+    "Goes to the developers of the open-source app Codeguard is built on. Turning it off stops sending right away.",
   toggleLabel: "Share anonymous usage data",
   restartNote:
     "Turning this on takes effect the next time you open the app. Nothing is sent until then.",

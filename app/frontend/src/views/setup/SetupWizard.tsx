@@ -2442,7 +2442,7 @@ function BusinessStep({
           What kind of company are you setting up?
         </Label>
         <p className="text-xs leading-snug text-muted-foreground">
-          Pick one of the teams bundled with OpenCompany. You can tailor it below.
+          Pick one of the teams bundled with Codeguard. You can tailor it below.
         </p>
         {templates.length > 0 ? (
           <select

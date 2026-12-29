@@ -173,7 +173,7 @@ export function ManageHostsPage() {
           <div className="flex-1">
             <h1 className="text-lg font-semibold">Hosts</h1>
             <p className="text-muted-foreground text-sm">
-              Every OpenCompany server this console is connected to. Renaming one or
+              Every Codeguard server this console is connected to. Renaming one or
               pointing it at a new address keeps its history here; forgetting one does
               not.
             </p>

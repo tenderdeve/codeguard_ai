@@ -103,7 +103,7 @@ export function AddHostPage() {
         <div className="space-y-1">
           <h1 className="text-xl font-semibold tracking-tight">Add a host</h1>
           <p className="text-sm text-muted-foreground">
-            A host is one OpenCompany server. Run one on this computer, use one hosted for
+            A host is one Codeguard server. Run one on this computer, use one hosted for
             you, or point at one somewhere else — over ssh if it is not on the open
             internet. Whichever you choose stays connected alongside the others, and it
             decides where a <em>new</em> company lives rather than moving one you have.

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
-  Building2,
   CheckCircle2,
   KeyRound,
   Loader2,
@@ -439,14 +438,9 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
             handle here, every white-label deployment has to patch this JSX and
             re-patch it on every update. */}
         <div data-slot="brand" className="flex items-center gap-2">
-          <div
-            data-slot="brand-mark"
-            className="flex size-7 items-center justify-center rounded-md bg-primary text-primary-foreground"
-          >
-            <Building2 className="size-4" />
-          </div>
+          <img data-slot="brand-mark" src="/favicon.svg" alt="" className="size-7" />
           <span data-slot="brand-name" className="text-sm font-semibold">
-            OpenCompany
+            Codeguard
           </span>
         </div>
         <ThemeToggle />
@@ -548,7 +542,7 @@ export function Login({ client, company, notice, onSignedIn }: Props) {
               <div className="space-y-1">
                 <p className="text-sm font-medium">There is no sign-in here</p>
                 <p className="text-sm text-muted-foreground">
-                  This company is used from the OpenCompany app on the computer
+                  This company is used from the Codeguard app on the computer
                   it runs on. It admits one person — whoever is at that machine —
                   and has no accounts to sign in with.
                 </p>

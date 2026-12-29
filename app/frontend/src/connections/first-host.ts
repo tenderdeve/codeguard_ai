@@ -48,7 +48,7 @@ export function firstHostCopy(desktop: boolean): FirstHostCopy {
     return {
       title: "No host to show",
       body:
-        "The host on this computer didn't start — another copy of OpenCompany may be " +
+        "The host on this computer didn't start — another copy of Codeguard may be " +
         "holding its data. Quit the other copy, then start it again.",
       action: "Start the host on this computer",
     };
