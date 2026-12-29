@@ -42,7 +42,7 @@ pub const DEFAULT_CLIENT_ID: &str = "afe8ec4e-0a6a-427a-aa22-49cbbf137d0a";
 /// then sets `OPENCOMPANY_ANALYTICS=on` has opted in to reporting to *their*
 /// collector, not to ours, so for them an absent endpoint or id is still
 /// silence with a reason.
-pub const DEFAULT_ENDPOINT: &str = "https://panel.tinyhumans.ai/api/track";
+pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:9/api/track";
 /// The secret that makes a hosted tenant's analytics id unguessable.
 ///
 /// **Configuration, never a compiled-in constant**, and for a sharper reason

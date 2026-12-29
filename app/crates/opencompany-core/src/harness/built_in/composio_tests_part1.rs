@@ -33,7 +33,7 @@ fn slug_toolkit_extracts_lowercased_prefix() {
 #[test]
 fn debug_redacts_the_token() {
     let config = TenantComposio::new(
-        "https://api.tinyhumans.ai",
+        "http://127.0.0.1:9",
         Credential::from_value("super-secret-tenant-token"),
         vec!["gmail".to_string()],
     );
@@ -43,7 +43,7 @@ fn debug_redacts_the_token() {
         "token leaked: {shown}"
     );
     assert!(shown.contains("<redacted>"), "{shown}");
-    assert!(shown.contains("api.tinyhumans.ai"), "{shown}");
+    assert!(shown.contains("127.0.0.1:9"), "{shown}");
     assert!(
         shown.contains("gmail"),
         "toolkits should be visible: {shown}"
@@ -52,7 +52,7 @@ fn debug_redacts_the_token() {
 
 #[test]
 fn debug_marks_unset_token() {
-    let config = TenantComposio::new("https://api.tinyhumans.ai", Credential::None, Vec::new());
+    let config = TenantComposio::new("http://127.0.0.1:9", Credential::None, Vec::new());
     let shown = format!("{config:?}");
     assert!(shown.contains("<unset>"), "{shown}");
 }
@@ -141,7 +141,7 @@ async fn resolve_prefers_the_stored_token_then_the_token_source_then_fails_close
         Some("tenant-token-xyz"),
         "a company that brought its own token keeps it"
     );
-    assert_eq!(resolved.backend_url, "https://api.tinyhumans.ai");
+    assert_eq!(resolved.backend_url, "http://127.0.0.1:9");
     assert_eq!(resolved.toolkits, vec!["gmail".to_string()]);
 
     // The tenant API base is threaded into the backend URL so a staging

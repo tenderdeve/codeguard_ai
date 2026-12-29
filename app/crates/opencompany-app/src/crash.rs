@@ -20,11 +20,11 @@ use opencompany::app::config::EnvSource;
 use opencompany::observability::config::DSN_ENV;
 
 /// The TinyHumans desktop (`opencompany-tauri`) project's DSN.
-pub const DESKTOP_DSN: &str = "https://b76bb868394f25c4e930a2c20bfcbc72@sentry.tinyhumans.ai/14";
+pub const DESKTOP_DSN: &str = "";
 
-/// The desktop project's DSN: always [`DESKTOP_DSN`].
+/// No crash reports leave this app unless `OPENCOMPANY_SENTRY_DSN` is set.
 pub fn baked_dsn() -> Option<&'static str> {
-    Some(DESKTOP_DSN)
+    None
 }
 
 /// An [`EnvSource`] that answers `OPENCOMPANY_SENTRY_DSN` from the baked DSN

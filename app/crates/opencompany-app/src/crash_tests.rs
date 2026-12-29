@@ -95,10 +95,10 @@ fn sentry_test_argument_is_recognised_exactly() {
 /// core accepts.
 #[test]
 fn the_desktop_dsn_is_compiled_in_and_usable() {
-    assert_eq!(baked_dsn(), Some(DESKTOP_DSN));
+    assert_eq!(baked_dsn(), None);
     let env = DesktopEnv::new(MapEnv::new(Vec::<(&str, &str)>::new()));
     assert_eq!(
         destination(&resolve(Deployment::Desktop, &env)).as_deref(),
-        Some(DESKTOP_DSN)
+        None
     );
 }

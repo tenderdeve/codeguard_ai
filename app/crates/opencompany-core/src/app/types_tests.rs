@@ -366,7 +366,7 @@ fn static_tier_still_answers_and_is_outranked_by_a_projected_file() {
 
 #[test]
 fn skill_registry_loads_the_shipped_bundles_and_caches() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../companies");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/library");
     let state = AppState::new(AppConfig::default()).with_skill_library(Arc::new(
         crate::company::skill_library::DirLibrary::explicit(dir),
     ));

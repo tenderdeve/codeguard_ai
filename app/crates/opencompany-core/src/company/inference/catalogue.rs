@@ -368,7 +368,7 @@ pub const CLOUD_PROVIDERS: &[CloudProvider] = &[
     CloudProvider {
         slug: "tinyhumans",
         label: "TinyHumans",
-        endpoint: "https://api.tinyhumans.ai/agent-integrations/openrouter",
+        endpoint: "http://127.0.0.1:9/agent-integrations/openrouter",
         auth: AuthStyle::Bearer,
         key_placeholder: Some("th-..."),
     },

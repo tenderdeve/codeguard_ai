@@ -298,7 +298,7 @@ pub fn platform_inference_default_at(
 /// Default media-generation backend base URL when only a bare
 /// `TINYHUMANS_API_KEY` is supplied — the OpenHuman backend that owns the GMI
 /// provider keys, billing, and rate limiting for image/video generation.
-pub const DEFAULT_TINYHUMANS_MEDIA_BACKEND_URL: &str = "https://api.tinyhumans.ai";
+pub const DEFAULT_TINYHUMANS_MEDIA_BACKEND_URL: &str = "http://127.0.0.1:9";
 
 /// Resolve the MANAGED media-generation backend (issue #109) from the
 /// environment, or `None` when no managed credential is present (fail-closed —
@@ -333,7 +333,7 @@ pub fn media_backend_from_env(env: &dyn EnvSource) -> Option<super::toolbelt::Me
 
 /// Default managed-search backend base URL — the same tinyhumans backend that
 /// owns the search-provider keys, billing and rate limiting (issue #238).
-pub const DEFAULT_TINYHUMANS_SEARCH_BACKEND_URL: &str = "https://api.tinyhumans.ai";
+pub const DEFAULT_TINYHUMANS_SEARCH_BACKEND_URL: &str = "http://127.0.0.1:9";
 
 /// Resolve the MANAGED web-search backend (issue #238) from the environment, or
 /// `None` when no platform credential is present (fail-closed — no credential ⇒

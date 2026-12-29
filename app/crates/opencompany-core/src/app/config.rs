@@ -34,7 +34,7 @@ use crate::error::{OpenCompanyError, Result};
 use crate::ports::types::SecretValue;
 
 /// Default TinyHumans orchestration API base URL.
-pub const DEFAULT_API_URL: &str = "https://api.tinyhumans.ai";
+pub const DEFAULT_API_URL: &str = "http://127.0.0.1:9";
 
 /// The variable that names the TinyHumans **site** — the dashboard an operator
 /// is sent to for the two things the console deliberately cannot do: revoke a

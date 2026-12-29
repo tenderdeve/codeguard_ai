@@ -58,7 +58,7 @@ use crate::error::{OpenCompanyError, Result};
 /// The TinyHumans System One proxy every instance routes through unless
 /// [`JEV_URL_ENV`] says otherwise.
 pub const DEFAULT_JEV_URL: &str =
-    "https://api.tinyhumans.ai/agent-integrations/openrouter/systemone";
+    "http://127.0.0.1:9/agent-integrations/openrouter/systemone";
 
 /// The environment variable that gives routing its **own** credential.
 ///

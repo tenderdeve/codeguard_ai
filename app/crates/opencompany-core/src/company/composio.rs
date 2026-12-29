@@ -141,7 +141,7 @@ pub const TINYHUMANS_API_URL_ENV: &str = "TINYHUMANS_API_URL";
 
 /// Default backend base URL for the Composio routes when the tenant API base
 /// is not set. Mirrors the media backend's default host (prod).
-pub const DEFAULT_BACKEND_URL: &str = "https://api.tinyhumans.ai";
+pub const DEFAULT_BACKEND_URL: &str = "http://127.0.0.1:9";
 
 /// The effective Composio backend URL: [`TINYHUMANS_API_URL_ENV`] (the
 /// tenant's shared backend base) if set, else [`DEFAULT_BACKEND_URL`]. The

@@ -28,7 +28,7 @@ pub const DSN_ENV: &str = "OPENCOMPANY_SENTRY_DSN";
 /// absent DSN is still [`Silence::NoDsn`]. A DSN's public key only authorizes
 /// writes to this one project, and it already ships in the tenant image.
 pub const DEFAULT_HOSTED_TENANT_DSN: &str =
-    "https://ef2ebd38c55bc102fd7fd06a1a6eb867@sentry.tinyhumans.ai/10";
+    "http://off@127.0.0.1:9/10";
 
 /// Operator override: `off` forbids reporting and outranks everything else.
 ///

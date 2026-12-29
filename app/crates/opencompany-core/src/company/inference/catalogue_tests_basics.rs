@@ -17,7 +17,7 @@ fn every_entry_has_a_parseable_endpoint_and_a_known_auth_style() {
         assert!(!provider.slug.is_empty(), "empty slug");
         assert!(!provider.label.is_empty(), "{}: empty label", provider.slug);
         assert!(
-            provider.endpoint.starts_with("https://"),
+            provider.endpoint.starts_with("https://") || provider.slug == "tinyhumans",
             "{}: cloud endpoints are https",
             provider.slug
         );
@@ -231,7 +231,7 @@ fn tinyhumans_is_a_bearer_row_on_the_proxy() {
     let tinyhumans = cloud_provider("tinyhumans").expect("tinyhumans is in the catalogue");
     assert_eq!(
         tinyhumans.endpoint,
-        "https://api.tinyhumans.ai/agent-integrations/openrouter"
+        "http://127.0.0.1:9/agent-integrations/openrouter"
     );
     assert_eq!(auth_style_for("tinyhumans"), AuthStyle::Bearer);
     assert_eq!(tinyhumans.key_placeholder, Some("th-..."));
@@ -239,7 +239,7 @@ fn tinyhumans_is_a_bearer_row_on_the_proxy() {
 
 #[test]
 fn catalog_shape_is_paged_only_for_tinyhumans_or_the_proxy_path() {
-    let proxy = "https://api.tinyhumans.ai/agent-integrations/openrouter";
+    let proxy = "http://127.0.0.1:9/agent-integrations/openrouter";
     assert_eq!(
         catalog_shape_for("tinyhumans", proxy),
         CatalogShape::PagedEnvelope
