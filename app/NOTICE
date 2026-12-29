@@ -4,4 +4,5 @@ A modified version of OpenCompany (https://github.com/tinyhumansai/opencompany),
 licensed under the GNU General Public License v3.0. See LICENSE.
 
 Changed on 2026-12-29: product name, logo and icons, the audit desk preset, and
-the auto-updater, which is off in this version.
+the auto-updater, which is off in this version. Hosted model, search, app and
+reporting services are removed; agents run only on local coding agents.

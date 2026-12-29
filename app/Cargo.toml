@@ -13,7 +13,6 @@
 #   `opencompany`), with its `src/`, `tests/`, `benches/`, `examples/` and
 #   `build.rs` beneath it. The data it embeds (`companies/`) and `vendor/`
 #   stay here at the root.
-# - `crates/opencompany-tui` — the terminal client, embedding the host.
 #
 # Excluded:
 # - `crates/opencompany-app` — the Tauri desktop shell — stays a detached
@@ -22,7 +21,7 @@
 # - `worktrees/` holds local git worktrees that must never be walked.
 [workspace]
 resolver = "3"
-members = ["crates/opencompany-core", "crates/opencompany-tui"]
+members = ["crates/opencompany-core"]
 exclude = ["vendor", "worktrees", "crates/opencompany-app"]
 
 [workspace.package]
