@@ -8,7 +8,7 @@
 <meta property="og:title" content="Codeguard: no proof, no critical">
 <meta property="og:description" content="An AI agent that audits smart contracts and has to prove every serious bug with a test that runs.">
 <meta property="og:type" content="website">
-<meta name="theme-color" content="#0b332c">
+<meta name="theme-color" content="#050706">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M8 3h16l6 26H2z' fill='%23f4bd1a'/%3E%3Cpath d='m10 17 4.5 5L23 12' fill='none' stroke='%230b332c' stroke-width='3.4'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,11 +23,11 @@
   --brick: #a5304a;
   --muted: #47625b;
   --line: #bfd0c7;
-  --page: #0b332c;
-  --band: #0d3c33;
-  --ink: #eef6f1;
-  --ink-muted: #bcd5c9;
-  --rule: #2c6557;
+  --page: #050706;
+  --band: #0b100e;
+  --ink: #f2f5f3;
+  --ink-muted: #aab8b1;
+  --rule: #1f2b26;
   --sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --serif: "Source Serif 4", Georgia, serif;
   --code: "Spline Sans Mono", Menlo, Consolas, monospace;
@@ -48,7 +48,8 @@ button { color: inherit; }
 :focus-visible { outline: 3px solid var(--marker); outline-offset: 3px; }
 .wrap { max-width: 1320px; margin: 0 auto; padding-inline: var(--gutter); }
 .sec { padding-block: clamp(76px, 11vw, 160px); }
-.dark { background: var(--spruce); color: #eef6f1; }
+.dark { background: var(--page); color: var(--ink); }
+#after { background: var(--spruce-deep); }
 .tent { clip-path: var(--tent); display: grid; place-items: center; background: var(--marker); color: var(--spruce-deep); }
 
 /* Bar that appears after the hero */
@@ -185,9 +186,9 @@ pre .k { color: #ffd970; }
 .tally-row b { display: block; font-size: clamp(2rem, 3.4vw, 3rem); font-stretch: 118%; line-height: 1; letter-spacing: -0.03em; margin-bottom: 8px; }
 .tally-row span { color: var(--ink-muted); font-size: 1rem; }
 .dots { display: grid; grid-template-columns: repeat(auto-fill, minmax(24px, 1fr)); gap: 9px; }
-.dots i { height: 29px; background: #1f5d50; clip-path: var(--tent); }
-.dots i.on { background: var(--marker); transform: none; transition: background-color 0.1s var(--d), transform 0.45s var(--d) cubic-bezier(0.2, 1.6, 0.4, 1); }
-.dots.wait i.on { background: #1f5d50; transform: scale(0.45); }
+.dots i { height: 29px; background: #1b2823; clip-path: var(--tent); }
+.dots i.on { background: #2e8c70; transform: none; transition: background-color 0.1s var(--d), transform 0.45s var(--d) cubic-bezier(0.2, 1.6, 0.4, 1); }
+.dots.wait i.on { background: #1b2823; transform: scale(0.45); }
 .note { font-size: 1.04rem; color: var(--ink-muted); max-width: 44em; }
 .detail { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: clamp(36px, 6vw, 96px); margin-top: 60px; }
 .detail h3 { font-size: 1.5rem; font-stretch: 112%; margin-bottom: 14px; }
@@ -204,12 +205,12 @@ tbody th { font-weight: 660; }
 .split > div:first-child p { margin: 24px 0 0; max-width: 27em; }
 .phases { list-style: none; margin: 0; padding: 0; position: relative; --p: 0px; }
 .phases::before, .phases::after { content: ""; position: absolute; left: 21px; top: 24px; width: 6px; }
-.phases::before { bottom: 90px; background: repeating-linear-gradient(#3f7566 0 7px, transparent 7px 14px); }
-.phases::after { height: var(--p); background: #dcebe3; }
+.phases::before { bottom: 90px; background: repeating-linear-gradient(#2a3a34 0 7px, transparent 7px 14px); }
+.phases::after { height: var(--p); background: #2e8c70; }
 .phases li { position: relative; padding: 0 0 54px 84px; }
 .phases li:last-child { padding-bottom: 0; }
-.phases li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 48px; height: 52px; background: #3f7566; clip-path: var(--tent); transition: background-color 0.3s; }
-.phases li.lit::before { background: #dcebe3; }
+.phases li::before { content: ""; position: absolute; z-index: 1; left: 0; top: 0; width: 48px; height: 52px; background: #2a3a34; clip-path: var(--tent); transition: background-color 0.3s; }
+.phases li.lit::before { background: #2e8c70; }
 .phases li.now.lit::before { background: var(--marker); }
 .phases .state { font: 560 1.02rem/1.3 var(--sans); color: var(--ink-muted); }
 .phases .now .state { display: inline-block; background: var(--marker); color: var(--spruce-deep); padding: 4px 10px; border-radius: 3px; font-weight: 660; margin-bottom: 6px; }
@@ -656,7 +657,7 @@ const field = (() => {
   const cv = $("#field"), cx = cv.getContext("2d");
   const GAP = 34;
   let W, H, cells = [], ripples = [], mouse = null, live = true, sweep = 0, last = 0, queued = false;
-  const color = { base: "160,200,184", suspect: "244,189,26", proven: "245,248,245" };
+  const color = { base: "46,140,112", suspect: "244,189,26", proven: "245,248,245" };
   function size() {
     const r = cv.getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2);
     W = r.width; H = r.height;
